@@ -349,7 +349,22 @@ pub fn capture_page_screenshot(
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "android")]
+pub fn capture_page_screenshot(
+    _webview: &wry::WebView,
+    _downloads_dir: std::path::PathBuf,
+    _page_url: String,
+    proxy: EventLoopProxy<UserEvent>,
+    zh: bool,
+) {
+    let script = format!(
+        "if(window.__fynexo_android__&&typeof window.__fynexo_android__.captureScreenshot==='function'){{window.__fynexo_android__.captureScreenshot(false,{});}}",
+        if zh { "true" } else { "false" }
+    );
+    let _ = proxy.send_event(UserEvent::EvalScript { win_id: 1, script });
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "android")))]
 pub fn capture_page_screenshot(
     _webview: &wry::WebView,
     _downloads_dir: std::path::PathBuf,
@@ -454,7 +469,24 @@ pub fn print_page_to_pdf(
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "android")]
+pub fn print_page_to_pdf(
+    _webview: &wry::WebView,
+    _downloads_dir: std::path::PathBuf,
+    page_title: String,
+    _page_url: String,
+    proxy: EventLoopProxy<UserEvent>,
+    _zh: bool,
+) {
+    let title_json = serde_json::to_string(&page_title).unwrap_or_else(|_| "\"Fynexo Page\"".to_string());
+    let script = format!(
+        "if(window.__fynexo_android__&&typeof window.__fynexo_android__.printPage==='function'){{window.__fynexo_android__.printPage({});}}",
+        title_json
+    );
+    let _ = proxy.send_event(UserEvent::EvalScript { win_id: 1, script });
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "android")))]
 pub fn print_page_to_pdf(
     _webview: &wry::WebView,
     _downloads_dir: std::path::PathBuf,
@@ -558,7 +590,22 @@ pub fn capture_full_page_screenshot(
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "android")]
+pub fn capture_full_page_screenshot(
+    _webview: &wry::WebView,
+    _downloads_dir: std::path::PathBuf,
+    _page_url: String,
+    proxy: EventLoopProxy<UserEvent>,
+    zh: bool,
+) {
+    let script = format!(
+        "if(window.__fynexo_android__&&typeof window.__fynexo_android__.captureScreenshot==='function'){{window.__fynexo_android__.captureScreenshot(true,{});}}",
+        if zh { "true" } else { "false" }
+    );
+    let _ = proxy.send_event(UserEvent::EvalScript { win_id: 1, script });
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "android")))]
 pub fn capture_full_page_screenshot(
     _webview: &wry::WebView,
     _downloads_dir: std::path::PathBuf,
@@ -567,9 +614,9 @@ pub fn capture_full_page_screenshot(
     zh: bool,
 ) {
     let _ = proxy.send_event(UserEvent::Toast(if zh {
-        "整页长截图暂仅支持 Windows 桌面端".to_string()
+        "整页长截图暂仅支持 Windows 桌面端与 Android".to_string()
     } else {
-        "Full-page screenshot is currently Windows-only".to_string()
+        "Full-page screenshot is currently supported on Windows and Android".to_string()
     }));
 }
 
@@ -615,7 +662,16 @@ pub fn save_markdown_file(
     }
     std::thread::spawn(move || {
         let suggested = sanitize_markdown_filename(&title);
-        let dest = crate::config::unique_download_path_in(&downloads_dir, &suggested);
+        #[cfg(target_os = "android")]
+        let target_dir = {
+            let _ = &downloads_dir;
+            let d = crate::config::data_dir().join("exports");
+            let _ = std::fs::create_dir_all(&d);
+            d
+        };
+        #[cfg(not(target_os = "android"))]
+        let target_dir = downloads_dir;
+        let dest = crate::config::unique_download_path_in(&target_dir, &suggested);
         let fname = dest
             .file_name()
             .and_then(|s| s.to_str())
@@ -623,6 +679,11 @@ pub fn save_markdown_file(
             .to_string();
         match std::fs::write(&dest, markdown.as_bytes()) {
             Ok(()) => {
+                #[cfg(target_os = "android")]
+                let _ = proxy.send_event(UserEvent::EvalScript {
+                    win_id: 1,
+                    script: "if(window.__fynexo_android__&&typeof window.__fynexo_android__.flushPendingExports==='function'){window.__fynexo_android__.flushPendingExports();}".to_string(),
+                });
                 let sz = markdown.len() as u64;
                 let _ = proxy.send_event(UserEvent::DownloadUpdate {
                     id: 0,
@@ -760,7 +821,16 @@ pub fn save_image_url(
 
         match fetched {
             Ok((suggested, bytes)) => {
-                let dest = crate::config::unique_download_path_in(&downloads_dir, &suggested);
+                #[cfg(target_os = "android")]
+                let target_dir = {
+                    let _ = &downloads_dir;
+                    let d = crate::config::data_dir().join("exports");
+                    let _ = std::fs::create_dir_all(&d);
+                    d
+                };
+                #[cfg(not(target_os = "android"))]
+                let target_dir = downloads_dir;
+                let dest = crate::config::unique_download_path_in(&target_dir, &suggested);
                 let fname = dest
                     .file_name()
                     .and_then(|s| s.to_str())
@@ -768,6 +838,11 @@ pub fn save_image_url(
                     .to_string();
                 match std::fs::write(&dest, &bytes) {
                     Ok(()) => {
+                        #[cfg(target_os = "android")]
+                        let _ = proxy.send_event(UserEvent::EvalScript {
+                            win_id: 1,
+                            script: "if(window.__fynexo_android__&&typeof window.__fynexo_android__.flushPendingExports==='function'){window.__fynexo_android__.flushPendingExports();}".to_string(),
+                        });
                         let sz = bytes.len() as u64;
                         let _ = proxy.send_event(UserEvent::DownloadUpdate {
                             id: 0,

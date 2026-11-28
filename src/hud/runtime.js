@@ -1510,6 +1510,7 @@
       if (isInternalNewtab(rawUrl)) return 'siteNewtab';
       if (isInternalHistory(rawUrl)) return 'history';
       if (isInternalBookmarks(rawUrl)) return 'starFilled';
+      if (isInternalDownloads(rawUrl)) return 'download';
       if (!rawUrl || isInternalSettings(rawUrl)) return 'siteSettings';
       let host = '';
       try {
@@ -5974,6 +5975,7 @@
                ['fynexo://settings', zh ? '偏好设置' : 'Preferences', 'fynexo://settings settings preferences 设置 偏好'],
                ['fynexo://history', zh ? '浏览历史' : 'History', 'fynexo://history history 历史 历史记录'],
                ['fynexo://bookmarks', zh ? '书签管理' : 'Bookmarks', 'fynexo://bookmarks bookmarks 书签 收藏夹'],
+               ['fynexo://downloads', zh ? '下载管理' : 'Downloads', 'fynexo://downloads downloads 下载 管理 文件'],
                ['fynexo://newtab', zh ? '起始页' : 'Start Page', 'fynexo://newtab newtab start home 起始页 主页'],
             ];
             for (let i = 0; i < internalPages.length; i++) {
@@ -13249,11 +13251,12 @@
          mobileBar.appendChild(mbMore);
          shell.appendChild(mobileBar);
 
-         // 2.1 Mobile Bottom-Bar Horizontal Swipe to Switch Tabs (address pill only, high threshold so taps never misfire)
+         // 2.1 Mobile Bottom-Bar Gestures: Horizontal Swipe to Switch Tabs + Swipe Up to Open Tab Switcher
          (() => {
             let swStartX = 0;
             let swStartY = 0;
             let swTracking = false;
+            let swAxis = ''; // 'x' | 'y'
             let swMoved = false;
             let swTriggered = false;
             mbPillTrigger.addEventListener(
@@ -13261,10 +13264,10 @@
                (e) => {
                   if (!isMobilePlatform() && window.innerWidth > 768) return;
                   if (!e.touches || e.touches.length !== 1) return;
-                  if (!tabState.tabs || tabState.tabs.length < 2) return;
                   swStartX = e.touches[0].clientX;
                   swStartY = e.touches[0].clientY;
                   swTracking = true;
+                  swAxis = '';
                   swMoved = false;
                   swTriggered = false;
                },
@@ -13276,15 +13279,30 @@
                   if (!swTracking || !e.touches || e.touches.length !== 1) return;
                   const dx = e.touches[0].clientX - swStartX;
                   const dy = e.touches[0].clientY - swStartY;
-                  if (Math.abs(dy) > 26 && Math.abs(dy) > Math.abs(dx)) {
-                     swTracking = false;
-                     if (swMoved) {
-                        swMoved = false;
-                        mbPill.style.transform = '';
+                  const dockAtTop =
+                     ((styles.mobile_bar && styles.mobile_bar.position) || 'bottom').toLowerCase() === 'top';
+                  const pullTowardCenter = dockAtTop ? dy : -dy;
+                  if (!swAxis) {
+                     if (pullTowardCenter > 22 && Math.abs(dy) > Math.abs(dx) * 1.35) {
+                        swAxis = 'y';
+                     } else if (Math.abs(dx) > 24 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+                        swAxis = 'x';
+                     } else if (pullTowardCenter < -24 && Math.abs(dy) > Math.abs(dx)) {
+                        swTracking = false;
+                        return;
+                     } else {
+                        return;
                      }
-                     return;
                   }
-                  if (Math.abs(dx) > 28 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+                  if (swAxis === 'y') {
+                     if (pullTowardCenter > 16) {
+                        swMoved = true;
+                        const delta = Math.min(18, (pullTowardCenter - 16) * 0.35);
+                        const shiftY = dockAtTop ? delta : -delta;
+                        mbPill.style.transition = 'none';
+                        mbPill.style.transform = `translateY(${shiftY}px)`;
+                     }
+                  } else if (swAxis === 'x' && tabState.tabs && tabState.tabs.length >= 2) {
                      swMoved = true;
                      const clamped = Math.max(-34, Math.min(34, (dx > 0 ? dx - 24 : dx + 24) * 0.45));
                      mbPill.style.transition = 'none';
@@ -13295,7 +13313,9 @@
             );
             const finishSwipe = (endX, endY) => {
                if (!swTracking) return;
+               const axis = swAxis;
                swTracking = false;
+               swAxis = '';
                if (swMoved) {
                   swMoved = false;
                   mbPill.style.transition = 'transform 0.16s ease';
@@ -13303,7 +13323,23 @@
                }
                const dx = endX - swStartX;
                const dy = endY - swStartY;
-               if (Math.abs(dx) >= 60 && Math.abs(dx) > Math.abs(dy) * 1.5 && tabState.tabs.length >= 2) {
+               const dockAtTop =
+                  ((styles.mobile_bar && styles.mobile_bar.position) || 'bottom').toLowerCase() === 'top';
+               const pullTowardCenter = dockAtTop ? dy : -dy;
+               if (axis === 'y' && pullTowardCenter >= 44 && Math.abs(dy) > Math.abs(dx) * 1.3) {
+                  swTriggered = true;
+                  triggerAndroidHaptic('tick');
+                  mbTabs.click();
+                  setTimeout(() => { swTriggered = false; }, 220);
+                  return;
+               }
+               if (
+                  axis === 'x' &&
+                  Math.abs(dx) >= 60 &&
+                  Math.abs(dx) > Math.abs(dy) * 1.4 &&
+                  tabState.tabs &&
+                  tabState.tabs.length >= 2
+               ) {
                   swTriggered = true;
                   const curIdx = tabState.tabs.findIndex((t) => t.id === tabState.active_id);
                   if (curIdx !== -1) {

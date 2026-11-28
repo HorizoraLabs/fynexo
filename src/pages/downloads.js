@@ -266,12 +266,15 @@
                         sendIpc({ type: 'CANCEL_DOWNLOAD', id: Number(dl.id) || 0 });
                     }));
                 } else if (st === 'completed') {
-                    acts.appendChild(makeBtn(zh ? '打开文件' : 'Open', 'accent', () => {
+                    const isMobilePlatform = document.documentElement.dataset.fnxPlatform === 'mobile';
+                    acts.appendChild(makeBtn(zh ? (isMobilePlatform ? '打开下载' : '打开文件') : 'Open', 'accent', () => {
                         sendIpc({ type: 'OPEN_DOWNLOAD_FILE', id: Number(dl.id) || 0, filename: dl.name });
                     }));
-                    acts.appendChild(makeBtn(zh ? '定位文件夹' : 'Show in folder', '', () => {
-                        sendIpc({ type: 'REVEAL_DOWNLOAD_FILE', id: Number(dl.id) || 0, filename: dl.name });
-                    }));
+                    if (!isMobilePlatform) {
+                        acts.appendChild(makeBtn(zh ? '定位文件夹' : 'Show in folder', '', () => {
+                            sendIpc({ type: 'REVEAL_DOWNLOAD_FILE', id: Number(dl.id) || 0, filename: dl.name });
+                        }));
+                    }
                     acts.appendChild(makeBtn(zh ? '移除' : 'Remove', 'danger', () => {
                         sendIpc({ type: 'DELETE_DOWNLOAD_ENTRY', id: Number(dl.id) || 0, name: dl.name, updated_at: Number(dl.updated_at) || 0 });
                     }));
@@ -294,18 +297,39 @@
 
         const searchEl = document.getElementById('dlSearchInput');
         const clearEl = document.getElementById('dlClearSearch');
+        const kbdEl = document.getElementById('dlSearchKbd');
+        const syncSearchChrome = () => {
+            const hasVal = searchQuery.length > 0;
+            clearEl.classList.toggle('visible', hasVal);
+            if (kbdEl) kbdEl.style.display = hasVal ? 'none' : '';
+        };
         searchEl.oninput = () => {
             searchQuery = searchEl.value;
-            clearEl.classList.toggle('visible', searchQuery.length > 0);
+            syncSearchChrome();
             renderList();
         };
         clearEl.onclick = () => {
             searchEl.value = '';
             searchQuery = '';
-            clearEl.classList.remove('visible');
+            syncSearchChrome();
             renderList();
             searchEl.focus();
         };
+        document.addEventListener('keydown', (e) => {
+            if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                const tag = (document.activeElement && document.activeElement.tagName) || '';
+                if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
+                    e.preventDefault();
+                    searchEl.focus();
+                    searchEl.select();
+                }
+            } else if (e.key === 'Escape' && document.activeElement === searchEl && searchQuery) {
+                searchEl.value = '';
+                searchQuery = '';
+                syncSearchChrome();
+                renderList();
+            }
+        });
 
         document.querySelectorAll('#dlFilterChips .dl-chip').forEach((chip) => {
             chip.onclick = () => {

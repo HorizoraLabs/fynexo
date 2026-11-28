@@ -1015,6 +1015,42 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
         "SAVE_PAGE_PDF" => {
             let _ = proxy.send_event(UserEvent::SavePagePdf(source_win_id));
         }
+        "RECORD_ANDROID_DOWNLOAD" => {
+            let name = val["name"]
+                .as_str()
+                .unwrap_or("")
+                .trim()
+                .chars()
+                .take(180)
+                .collect::<String>();
+            if !name.is_empty() {
+                let status = match val["status"].as_str().unwrap_or("completed") {
+                    "downloading" => "downloading",
+                    "paused" => "paused",
+                    "cancelled" => "cancelled",
+                    "failed" => "failed",
+                    "interrupted" => "interrupted",
+                    _ => "completed",
+                }
+                .to_string();
+                let id = val["id"].as_u64().unwrap_or(0);
+                let bytes = val["bytes"].as_u64().unwrap_or(0);
+                let url = val["url"]
+                    .as_str()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+                let _ = proxy.send_event(UserEvent::DownloadUpdate {
+                    id,
+                    name,
+                    status,
+                    bytes_received: bytes,
+                    total_bytes: bytes,
+                    speed_bps: 0,
+                    saved_path: None,
+                    url,
+                });
+            }
+        }
         "SAVE_IMAGE_URL" => {
             let url = val["url"].as_str().unwrap_or("").trim().to_string();
             if url.starts_with("http://")

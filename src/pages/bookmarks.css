@@ -351,6 +351,7 @@
         }
 
         .bm-emblem {
+            position: relative;
             width: 28px;
             height: 28px;
             border-radius: var(--r-md);
@@ -362,6 +363,26 @@
             font-size: 12px;
             font-weight: 600;
             flex-shrink: 0;
+            overflow: hidden;
+        }
+        .bm-emblem-mono {
+            line-height: 1;
+        }
+        .bm-emblem.has-img .bm-emblem-mono {
+            display: none;
+        }
+        .bm-emblem img {
+            position: absolute;
+            width: 16px;
+            height: 16px;
+            border-radius: 3px;
+            object-fit: contain;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.14s ease;
+        }
+        .bm-emblem.has-img img {
+            opacity: 1;
         }
 
         .bm-row-main {
@@ -424,11 +445,16 @@
             align-items: center;
             justify-content: center;
             cursor: pointer;
-            opacity: 0.72;
+            opacity: 0.34;
             transition: background 0.1s ease, color 0.1s ease, opacity 0.1s ease;
         }
         .bm-row:hover .bm-act-btn {
             opacity: 1;
+        }
+        @media (hover: none) {
+            .bm-act-btn {
+                opacity: 0.72;
+            }
         }
         .bm-act-btn:hover {
             background: var(--bm-bg);

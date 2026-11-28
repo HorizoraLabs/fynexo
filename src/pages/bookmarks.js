@@ -75,6 +75,85 @@
             return palette[Math.abs(h) % palette.length];
         }
 
+        let googleFaviconFails = 0;
+        let googleFaviconBlocked = false;
+
+        function createBookmarkEmblem(rawUrl, title) {
+            const emblem = document.createElement('span');
+            emblem.className = 'bm-emblem';
+            const host = formatHost(rawUrl);
+            const mono = document.createElement('span');
+            mono.className = 'bm-emblem-mono';
+            mono.textContent = (host || title || '?').charAt(0).toUpperCase();
+            mono.style.color = monogramColor(host || rawUrl);
+            emblem.appendChild(mono);
+
+            let parsed = null;
+            try {
+                parsed = new URL(rawUrl);
+            } catch (_) {
+                parsed = null;
+            }
+            if (parsed && (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname) {
+                const googleSrc = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(parsed.hostname)}&sz=32`;
+                const directSrc = `${parsed.origin}/favicon.ico`;
+
+                const tryLoad = (src, timeoutMs, onFail) => {
+                    if (!emblem.isConnected) return;
+                    const img = document.createElement('img');
+                    img.alt = '';
+                    img.loading = 'lazy';
+                    img.decoding = 'async';
+                    img.referrerPolicy = 'no-referrer';
+                    let settled = false;
+                    const timer = setTimeout(() => {
+                        if (settled) return;
+                        settled = true;
+                        img.onload = null;
+                        img.onerror = null;
+                        img.src = '';
+                        img.remove();
+                        if (typeof onFail === 'function') onFail();
+                    }, timeoutMs);
+                    img.onload = () => {
+                        if (settled) return;
+                        settled = true;
+                        clearTimeout(timer);
+                        if (img.naturalWidth > 1) {
+                            emblem.classList.add('has-img');
+                        } else {
+                            img.remove();
+                            if (typeof onFail === 'function') onFail();
+                        }
+                    };
+                    img.onerror = () => {
+                        if (settled) return;
+                        settled = true;
+                        clearTimeout(timer);
+                        img.remove();
+                        if (typeof onFail === 'function') onFail();
+                    };
+                    img.src = src;
+                    emblem.appendChild(img);
+                };
+
+                setTimeout(() => {
+                    if (!emblem.isConnected) return;
+                    const startDirect = () => tryLoad(directSrc, 2500, null);
+                    if (googleFaviconBlocked) {
+                        startDirect();
+                    } else {
+                        tryLoad(googleSrc, 3000, () => {
+                            googleFaviconFails += 1;
+                            if (googleFaviconFails >= 2) googleFaviconBlocked = true;
+                            startDirect();
+                        });
+                    }
+                }, 0);
+            }
+            return emblem;
+        }
+
         function appendHighlighted(el, text, q) {
             const str = String(text || '');
             const needle = String(q || '').trim();
@@ -332,11 +411,8 @@
                     const row = document.createElement('div');
                     row.className = 'bm-row';
 
-                    const emblem = document.createElement('span');
-                    emblem.className = 'bm-emblem';
                     const host = formatHost(b.url);
-                    emblem.textContent = (host || b.title || '?').charAt(0).toUpperCase();
-                    emblem.style.color = monogramColor(host || b.url);
+                    const emblem = createBookmarkEmblem(b.url, b.title);
                     row.appendChild(emblem);
 
                     const main = document.createElement('div');
