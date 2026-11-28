@@ -1087,10 +1087,13 @@
             transition: opacity 0.12s ease, color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
         }
         .hist-row:hover .hist-kbd,
-        .hist-row:focus-visible .hist-kbd,
-        html.nt-alt-held .hist-kbd {
+        .hist-row:focus-visible .hist-kbd {
             opacity: 1;
             border-color: var(--nt-hairline-hover);
+        }
+        html.nt-alt-held .hist-kbd {
+            opacity: 0.78;
+            border-color: var(--nt-hairline);
         }
 
         /* On-Page Start Page Customizer FAB & Studio Drawer */

@@ -1784,6 +1784,15 @@
             }
         }
 
+        html[data-fnx-platform="mobile"] .desktop-only-sec,
+        html[data-fnx-platform="mobile"] .desktop-only-inline {
+            display: none !important;
+        }
+        html[data-fnx-platform="desktop"] .mobile-only-sec,
+        html[data-fnx-platform="desktop"] .mobile-only-inline {
+            display: none !important;
+        }
+
         @media (max-width: 768px) {
             html, body { height: auto; }
             #__fynexo_settings_app__ {
@@ -1821,7 +1830,7 @@
                 border-color: color-mix(in srgb, var(--fnx-accent) 45%, transparent);
                 background: color-mix(in srgb, var(--fnx-accent) 14%, var(--fnx-panel));
             }
-            .sidebar-footer, .desktop-only-sec, .desktop-only-inline { display: none !important; }
+            .sidebar-footer { display: none !important; }
             .workspace { height: auto; overflow: visible; scrollbar-gutter: auto; padding: 16px 16px 32px !important; }
             .sec-header {
                 position: static;

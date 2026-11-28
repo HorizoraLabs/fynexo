@@ -3294,8 +3294,8 @@
          const zh = isZh();
          if (internal) {
             bmAddBtn.appendChild(createIcon('settings'));
-            bmAddBtn.appendChild(document.createTextNode(zh ? '管理' : 'Manage'));
-            bmAddBtn.title = zh ? '在偏好设置中管理常用网站' : 'Manage shortcuts in Studio Preferences';
+            bmAddBtn.title = zh ? '管理书签 (fynexo://bookmarks)' : 'Manage bookmarks (fynexo://bookmarks)';
+            bmAddBtn.setAttribute('aria-label', zh ? '管理书签' : 'Manage bookmarks');
          } else {
             bmAddBtn.appendChild(createIcon(starred ? 'starFilled' : 'plus'));
             bmAddBtn.appendChild(
@@ -5704,8 +5704,11 @@
       const engId = (engObj && engObj.id) || config.search_engine || 'google';
       const results = [];
       const seen = Object.create(null);
+      const seenHistVisual = Object.create(null);
 
       function pushCandidate(item) {
+         const cleanUrl = item.url ? cleanTrackingUrlForCopy(item.url) : '';
+         const urlKey = cleanUrl ? normalizeUrlKey(cleanUrl) : '';
          const key =
             item.kind === 'tab'
                ? 'tab:' + item.tabId
@@ -5715,10 +5718,23 @@
                    ? 'bang:' + item.trigger
                    : item.kind === 'recent_search' || item.kind === 'suggest' || item.kind === 'search'
                      ? 'sq:' + String(item.query || item.title || '').toLowerCase()
-                     : normalizeUrlKey(item.url);
-         if (!key || seen[key]) return;
+                     : urlKey;
+         if (!key || seen[key]) return false;
+         if (item.kind === 'history') {
+            const visKey =
+               String(item.title || '').trim().toLowerCase() +
+               '|' +
+               String(formatHostLabel(cleanUrl || item.url || '')).toLowerCase();
+            if (visKey !== '|' && seenHistVisual[visKey]) return false;
+            seenHistVisual[visKey] = true;
+         }
          seen[key] = true;
+         // Prevent duplicate Saved/History rows when the exact same URL is already shown as Switch tab
+         if (item.kind === 'tab' && urlKey) {
+            seen[urlKey] = true;
+         }
          results.push(item);
+         return true;
       }
 
       const calc = evalSafeMathExpr(trimmed);
@@ -5891,14 +5907,17 @@
                      : t.id === tabState.active_id
                        ? (zh ? '当前标签' : 'Current')
                        : (zh ? '切换标签' : 'Switch tab');
-                  pushCandidate({
-                     kind: 'tab',
-                     tabId: t.id,
-                     title: title,
-                     url: url,
-                     badge: badgeTxt,
-                  });
-                  tabCount++;
+                  if (
+                     pushCandidate({
+                        kind: 'tab',
+                        tabId: t.id,
+                        title: title,
+                        url: url,
+                        badge: badgeTxt,
+                     })
+                  ) {
+                     tabCount++;
+                  }
                }
             }
          }
@@ -5912,13 +5931,16 @@
                const title = b.title || formatHostLabel(b.url);
                const url = b.url || '';
                if (!q || title.toLowerCase().includes(q) || url.toLowerCase().includes(q)) {
-                  pushCandidate({
-                     kind: 'bookmark',
-                     title: title,
-                     url: url,
-                     badge: zh ? '收藏' : 'Saved',
-                  });
-                  bmCount++;
+                  if (
+                     pushCandidate({
+                        kind: 'bookmark',
+                        title: title,
+                        url: url,
+                        badge: zh ? '收藏' : 'Saved',
+                     })
+                  ) {
+                     bmCount++;
+                  }
                }
             }
          }
@@ -5932,13 +5954,16 @@
                const title = h.title || formatHostLabel(h.url);
                const url = h.url || '';
                if (!q || title.toLowerCase().includes(q) || url.toLowerCase().includes(q)) {
-                  pushCandidate({
-                     kind: 'history',
-                     title: title,
-                     url: url,
-                     badge: zh ? '历史' : 'History',
-                  });
-                  histCount++;
+                  if (
+                     pushCandidate({
+                        kind: 'history',
+                        title: title,
+                        url: url,
+                        badge: zh ? '历史' : 'History',
+                     })
+                  ) {
+                     histCount++;
+                  }
                }
             }
          }
@@ -6020,7 +6045,8 @@
       }
 
       listEl.style.display = 'flex';
-      const frag = document.createDocumentFragment();
+      const rowsWrap = document.createElement('div');
+      rowsWrap.className = 'fnx-suggest-list-wrap';
       suggestItems.forEach((item, idx) => {
          const row = document.createElement('button');
          row.type = 'button';
@@ -6172,16 +6198,19 @@
                sendIpc({ type: 'NAVIGATE', url: item.url });
             }
          };
-         frag.appendChild(row);
+         rowsWrap.appendChild(row);
       });
+      listEl.appendChild(rowsWrap);
 
       if (showFilterBar) {
          const fBar = document.createElement('div');
          fBar.className = 'fnx-suggest-filters';
+         const fLeft = document.createElement('div');
+         fLeft.className = 'fnx-suggest-filters-left';
          const fLabel = document.createElement('span');
          fLabel.className = 'fnx-suggest-filter-label';
-         fLabel.textContent = zh ? '筛选范围：' : 'Filter:';
-         fBar.appendChild(fLabel);
+         fLabel.textContent = zh ? '筛选' : 'Filter';
+         fLeft.appendChild(fLabel);
 
          const scopes = [
             ['all', zh ? '全部' : 'All', null],
@@ -6202,12 +6231,18 @@
                renderOmniboxSuggestions(inputEl.value, listEl, inputEl, closeFn);
                inputEl.focus();
             };
-            fBar.appendChild(chip);
+            fLeft.appendChild(chip);
          });
-         frag.appendChild(fBar);
-      }
+         fBar.appendChild(fLeft);
 
-      listEl.appendChild(frag);
+         if (!isMobilePlatform()) {
+            const kbdHint = document.createElement('span');
+            kbdHint.className = 'fnx-suggest-kbd-hint';
+            kbdHint.textContent = zh ? '> 命令 · !快捷搜' : '> cmd · !bang';
+            fBar.appendChild(kbdHint);
+         }
+         listEl.appendChild(fBar);
+      }
    }
 
    function updateSuggestHighlight(listEl) {
@@ -8480,10 +8515,10 @@
          mainMenuEl.id = '__fynexo_main_menu__';
          mainMenuEl.className = 'fnx-nav-popover';
          mainMenuEl.setAttribute('role', 'menu');
-         mainMenuEl.style.width = '260px';
+         mainMenuEl.style.width = '272px';
 
          const menuI18nEntries = [];
-         function addMenuItem(iconName, label, shortcut, onClick, zhLabel) {
+         function addMenuItem(iconName, label, shortcut, onClick, zhLabel, targetParent) {
             const item = document.createElement('div');
             item.className = 'fnx-menu-item';
             item.setAttribute('role', 'menuitem');
@@ -8491,6 +8526,7 @@
             item.onkeydown = (ev) => {
                if (ev.key === 'Enter' || ev.key === ' ') {
                   ev.preventDefault();
+                  if (item.classList.contains('disabled')) return;
                   if (ev.isTrusted === false && !isInternalAny()) return;
                   closeAllNavPopovers();
                   onClick(ev);
@@ -8500,7 +8536,7 @@
                } else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
                   ev.preventDefault();
                   const list = Array.from(mainMenuEl.querySelectorAll('[role="menuitem"]')).filter(
-                     (el) => el.offsetParent !== null,
+                     (el) => el.offsetParent !== null && !el.classList.contains('disabled'),
                   );
                   const idx = list.indexOf(item);
                   if (idx >= 0 && list.length > 0) {
@@ -8511,7 +8547,7 @@
             };
             const leftWrap = document.createElement('div');
             leftWrap.style.cssText =
-               'display: flex; align-items: center; gap: 9px; min-width: 0;';
+               'display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1;';
             const iconSlot = document.createElement('span');
             iconSlot.className = 'fnx-menu-icon';
             if (iconName) {
@@ -8519,6 +8555,7 @@
             }
             leftWrap.appendChild(iconSlot);
             const labelSpan = document.createElement('span');
+            labelSpan.className = 'fnx-menu-label';
             labelSpan.textContent = label;
             leftWrap.appendChild(labelSpan);
             item.appendChild(leftWrap);
@@ -8532,48 +8569,48 @@
             }
             item.onclick = (e) => {
                e.stopPropagation();
+               if (item.classList.contains('disabled')) return;
                closeAllNavPopovers();
                onClick(e);
             };
-            mainMenuEl.appendChild(item);
+            (targetParent || mainMenuEl).appendChild(item);
             return item;
          }
 
-         function addMenuSep() {
+         function addMenuSep(targetParent) {
             const sep = document.createElement('div');
             sep.className = 'fnx-menu-sep';
-            mainMenuEl.appendChild(sep);
+            (targetParent || mainMenuEl).appendChild(sep);
          }
 
-         // Studio & Preferences
+         // ── 1. Tabs & Windows (Muscle-memory top group) ──
          addMenuItem(
-            'palette',
-            'UI & Site Studio',
-            '',
+            'plus',
+            'New tab',
+            keybinds.new_tab || 'Ctrl+T',
             () => {
-               toggleStudioPopover(btnMore, isInternalAny() ? 'ui' : 'ui');
+               if (!IS_HUD_SHELL) triggerProgress();
+               sendIpc({ type: 'NEW_TAB' });
             },
-            '外观与站点定制',
+            '新建标签页',
          );
-         addMenuItem(
-            'settings',
-            'Preferences',
-            keybinds.preferences || 'Ctrl+,',
+         const newWindowMenuItem = addMenuItem(
+            'workspace',
+            'New window',
+            keybinds.new_window || 'Ctrl+N',
             () => {
-               togglePreferences();
+               sendIpc({ type: 'NEW_WINDOW', incognito: false });
             },
-            '偏好设置',
+            '新建窗口',
          );
-
-         // Task Manager / Resource Monitor
-         addMenuItem(
-            'cpu',
-            'Resource Monitor',
-            '',
+         const newIncogWindowMenuItem = addMenuItem(
+            'shield',
+            'New InPrivate window',
+            keybinds.new_incognito_window || 'Ctrl+Shift+N',
             () => {
-               openTaskMgrPopover();
+               sendIpc({ type: 'NEW_WINDOW', incognito: true });
             },
-            '内存与资源监视',
+            '新建无痕窗口',
          );
 
          // Mobile-only quick popover launchers (desktop exposes these directly on topbar)
@@ -8641,17 +8678,141 @@
          mobSidePanelItem.classList.add('fnx-mobile-only-row');
          mobSidePanelItem.style.display = config.ext_side_panel ? '' : 'none';
 
+         addMenuSep();
+
+         // ── 2. Core Browser Hubs ──
+         addMenuItem(
+            'history',
+            'History',
+            'Ctrl+H',
+            () => {
+               if (openHistoryDrawerRef) openHistoryDrawerRef();
+            },
+            '浏览历史记录',
+         );
+         addMenuItem(
+            'star',
+            'Bookmarks',
+            '',
+            () => {
+               triggerProgress();
+               sendIpc({ type: 'NAVIGATE', url: 'fynexo://bookmarks' });
+            },
+            '书签管理',
+         );
+         const downloadsMenuItem = addMenuItem(
+            'download',
+            'Downloads',
+            'Ctrl+J',
+            () => {
+               sendIpc({ type: 'NEW_TAB', url: 'fynexo://downloads' });
+            },
+            '下载管理',
+         );
+         const btnOpenDlFolderInline = document.createElement('button');
+         btnOpenDlFolderInline.type = 'button';
+         btnOpenDlFolderInline.className = 'fnx-menu-inline-act fnx-desktop-only-row';
+         btnOpenDlFolderInline.appendChild(createIcon('folder'));
+         btnOpenDlFolderInline.title = 'Open downloads folder';
+         btnOpenDlFolderInline.onclick = (ev) => {
+            ev.stopPropagation();
+            if (ev.isTrusted === false && !isInternalAny()) return;
+            closeAllNavPopovers();
+            sendIpc({ type: 'OPEN_DOWNLOADS_DIR' });
+         };
+         downloadsMenuItem.appendChild(btnOpenDlFolderInline);
+
+         addMenuSep();
+
+         // ── 3. Zoom, Smart Dark & Browser Mode ──
+         const zoomRow = document.createElement('div');
+         zoomRow.style.cssText =
+            'display: flex; align-items: center; justify-content: space-between; padding: 4px 9px;';
+         const zoomLabel = document.createElement('span');
+         zoomLabel.style.cssText =
+            'font-size: 12.5px; color: var(--fnx-secondary);';
+         zoomLabel.textContent = 'Zoom';
+         zoomRow.appendChild(zoomLabel);
+         const zoomRight = document.createElement('div');
+         zoomRight.style.cssText =
+            'display: flex; align-items: center; gap: 6px;';
+         const zoomBtns = document.createElement('div');
+         zoomBtns.className = 'fnx-pop-seg';
+         zoomBtns.style.cssText =
+            'display: inline-flex; align-items: center; gap: 1px; padding: 2px;';
+         const btnZoomOut = makeDesktopIconBtn(
+            'minus',
+            `Zoom out (${keybinds.zoom_out || 'Ctrl+-'})`,
+            (e) => {
+               e.stopPropagation();
+               const cur = Number(config.default_zoom) || 1.0;
+               const next = Math.max(0.5, Number((cur - 0.1).toFixed(1)));
+               config.default_zoom = next;
+               applyAndroidZoomNow(next);
+               sendIpc({ type: 'SET_ZOOM', zoom: next });
+               zoomValSpan.textContent = Math.round(next * 100) + '%';
+            },
+         );
+         btnZoomOut.classList.add('fnx-zoom-step-btn');
+         const zoomValSpan = document.createElement('button');
+         zoomValSpan.type = 'button';
+         zoomValSpan.className = 'fnx-pop-link fnx-zoom-val-btn';
+         zoomValSpan.textContent =
+            Math.round((Number(config.default_zoom) || 1.0) * 100) + '%';
+         zoomValSpan.title = 'Click to reset zoom (100%)';
+         zoomValSpan.onclick = (e) => {
+            e.stopPropagation();
+            config.default_zoom = 1.0;
+            applyAndroidZoomNow(1.0);
+            sendIpc({ type: 'SET_ZOOM', zoom: 1.0 });
+            zoomValSpan.textContent = '100%';
+         };
+         const btnZoomIn = makeDesktopIconBtn(
+            'plus',
+            `Zoom in (${keybinds.zoom_in || 'Ctrl+='})`,
+            (e) => {
+               e.stopPropagation();
+               const cur = Number(config.default_zoom) || 1.0;
+               const next = Math.min(2.5, Number((cur + 0.1).toFixed(1)));
+               config.default_zoom = next;
+               applyAndroidZoomNow(next);
+               sendIpc({ type: 'SET_ZOOM', zoom: next });
+               zoomValSpan.textContent = Math.round(next * 100) + '%';
+            },
+         );
+         btnZoomIn.classList.add('fnx-zoom-step-btn');
+         const btnZoomFull = makeDesktopIconBtn(
+            'fullscreen',
+            `Fullscreen (${keybinds.fullscreen || 'F11'})`,
+            (e) => {
+               e.stopPropagation();
+               closeAllNavPopovers();
+               sendIpc({ type: 'TOGGLE_FULLSCREEN' });
+            },
+         );
+         btnZoomFull.classList.add('fnx-desktop-only-row');
+         btnZoomFull.style.cssText =
+            'width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--fnx-border); background: var(--fnx-surface);';
+         zoomBtns.appendChild(btnZoomOut);
+         zoomBtns.appendChild(zoomValSpan);
+         zoomBtns.appendChild(btnZoomIn);
+         zoomRight.appendChild(zoomBtns);
+         zoomRight.appendChild(btnZoomFull);
+         zoomRow.appendChild(zoomRight);
+         mainMenuEl.appendChild(zoomRow);
+
          // Smart Force Dark (live toggle switch)
          const darkItem = document.createElement('div');
          darkItem.className = 'fnx-menu-item';
          const darkLeft = document.createElement('div');
          darkLeft.style.cssText =
-            'display: flex; align-items: center; gap: 9px; min-width: 0;';
+            'display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1;';
          const darkIconSlot = document.createElement('span');
          darkIconSlot.className = 'fnx-menu-icon';
          darkIconSlot.appendChild(createIcon('moon'));
          darkLeft.appendChild(darkIconSlot);
          const darkLabel = document.createElement('span');
+         darkLabel.className = 'fnx-menu-label';
          darkLabel.textContent = 'Smart Force Dark';
          darkLeft.appendChild(darkLabel);
          darkItem.appendChild(darkLeft);
@@ -8660,13 +8821,498 @@
             ? 'fnx-pop-switch on'
             : 'fnx-pop-switch';
          darkItem.appendChild(darkSwitch);
+         darkItem.onclick = (e) => {
+            e.stopPropagation();
+            config.force_dark = !config.force_dark;
+            rawBaseConfig.force_dark = config.force_dark;
+            pageManualFeatureOverrides.force_dark = config.force_dark;
+            sendIpc({ type: 'PATCH_HUD_PREFS', force_dark: config.force_dark });
+            applyPageRules();
+            syncBookmarkButtons();
+            syncMainMenuUI();
+            if ((IS_HUD_SHELL ? !!remotePageMeta.page_is_dark : isPageAlreadyDark()) && config.force_dark) {
+               showHudToast(
+                  isZh()
+                     ? '智能深色：当前网页已是深色背景（已自动跳过）'
+                     : 'Smart Dark: Page is already dark (skipped)',
+               );
+            } else {
+               showHudToast(
+                  isZh()
+                     ? (config.force_dark ? '已开启智能夜间深色' : '已关闭智能夜间深色')
+                     : (config.force_dark ? 'Smart Force Dark enabled' : 'Smart Force Dark off'),
+               );
+            }
+         };
+         mainMenuEl.appendChild(darkItem);
+
+         // Mobile 1-Tap Desktop Site Toggle
+         const desktopSiteItem = document.createElement('div');
+         desktopSiteItem.className = 'fnx-menu-item fnx-mobile-only-row';
+         desktopSiteItem.setAttribute('role', 'menuitem');
+         desktopSiteItem.tabIndex = 0;
+         const desktopSiteLeft = document.createElement('div');
+         desktopSiteLeft.style.cssText =
+            'display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1;';
+         const desktopSiteIconSlot = document.createElement('span');
+         desktopSiteIconSlot.className = 'fnx-menu-icon';
+         desktopSiteIconSlot.appendChild(createIcon('globe'));
+         desktopSiteLeft.appendChild(desktopSiteIconSlot);
+         const desktopSiteLabel = document.createElement('span');
+         desktopSiteLabel.className = 'fnx-menu-label';
+         desktopSiteLabel.textContent = isZh() ? '桌面版网站' : 'Desktop site';
+         desktopSiteLeft.appendChild(desktopSiteLabel);
+         desktopSiteItem.appendChild(desktopSiteLeft);
+         const desktopSiteSwitch = document.createElement('span');
+         desktopSiteSwitch.className =
+            String(config.user_agent_mode || 'default').toLowerCase() === 'desktop'
+               ? 'fnx-pop-switch on'
+               : 'fnx-pop-switch';
+         desktopSiteItem.appendChild(desktopSiteSwitch);
+         desktopSiteItem.onclick = (e) => {
+            e.stopPropagation();
+            const isDeskNow =
+               String(config.user_agent_mode || 'default').toLowerCase() === 'desktop';
+            const nextUa = isDeskNow ? 'default' : 'desktop';
+            config.user_agent_mode = nextUa;
+            rawBaseConfig.user_agent_mode = nextUa;
+            sendIpc({ type: 'PATCH_HUD_PREFS', user_agent_mode: nextUa });
+            syncMainMenuUI();
+            closeAllNavPopovers();
+            const zh = isZh();
+            const internal = isInternalAny();
+            showHudToast(
+               nextUa === 'desktop'
+                  ? (zh
+                       ? (internal ? '已开启桌面版网站（访问外网时生效）' : '已切换桌面版网站，正在刷新...')
+                       : (internal ? 'Desktop site ON (applies to websites)' : 'Desktop site ON, reloading...'))
+                  : (zh
+                       ? (internal ? '已恢复移动版网站' : '已恢复移动版网站，正在刷新...')
+                       : (internal ? 'Mobile site restored' : 'Mobile site restored, reloading...')),
+            );
+            if (!internal) {
+               triggerProgress();
+            }
+            if (__fnxAndroidSetUaModeAndReload) {
+               try {
+                  __fnxAndroidSetUaModeAndReload(nextUa, !internal);
+                  return;
+               } catch (_) {}
+            }
+            if (__fnxAndroidSetUaMode) {
+               try {
+                  __fnxAndroidSetUaMode(nextUa);
+               } catch (_) {}
+            }
+            if (!internal) {
+               setTimeout(() => {
+                  try {
+                     window.location.reload();
+                  } catch (_) {}
+               }, 80);
+            }
+         };
+         mainMenuEl.appendChild(desktopSiteItem);
+
+         // Mobile 1-Tap Auto-Hide Bottom Bar on Scroll Toggle
+         const autoHideScrollItem = document.createElement('div');
+         autoHideScrollItem.className = 'fnx-menu-item fnx-mobile-only-row';
+         autoHideScrollItem.setAttribute('role', 'menuitem');
+         autoHideScrollItem.tabIndex = 0;
+         const autoHideScrollLeft = document.createElement('div');
+         autoHideScrollLeft.style.cssText =
+            'display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1;';
+         const autoHideScrollIconSlot = document.createElement('span');
+         autoHideScrollIconSlot.className = 'fnx-menu-icon';
+         autoHideScrollIconSlot.appendChild(createIcon('mobile'));
+         autoHideScrollLeft.appendChild(autoHideScrollIconSlot);
+         const autoHideScrollLabel = document.createElement('span');
+         autoHideScrollLabel.className = 'fnx-menu-label';
+         autoHideScrollLabel.textContent = isZh() ? '滚动隐藏底栏' : 'Auto-hide bar on scroll';
+         autoHideScrollLeft.appendChild(autoHideScrollLabel);
+         autoHideScrollItem.appendChild(autoHideScrollLeft);
+         const autoHideScrollSwitch = document.createElement('span');
+         autoHideScrollSwitch.className =
+            styles.mobile_bar && styles.mobile_bar.auto_hide_on_scroll
+               ? 'fnx-pop-switch on'
+               : 'fnx-pop-switch';
+         autoHideScrollItem.appendChild(autoHideScrollSwitch);
+         autoHideScrollItem.onclick = (e) => {
+            e.stopPropagation();
+            const nextVal = !(styles.mobile_bar && styles.mobile_bar.auto_hide_on_scroll);
+            styles.mobile_bar = Object.assign({}, styles.mobile_bar || {}, {
+               auto_hide_on_scroll: nextVal,
+            });
+            const mbEl = shadowRoot ? shadowRoot.getElementById('__fynexo_bottom_bar__') : null;
+            if (!nextVal && mbEl) mbEl.classList.remove('fnx-scroll-hidden');
+            sendIpc({ type: 'PATCH_HUD_PREFS', mobile_auto_hide_on_scroll: nextVal });
+            syncMainMenuUI();
+            showHudToast(
+               nextVal
+                  ? (isZh() ? '下滑自动隐藏底栏已开启' : 'Auto-hide bottom bar enabled')
+                  : (isZh() ? '已保持底栏常驻显示' : 'Bottom bar pinned'),
+            );
+         };
+         mainMenuEl.appendChild(autoHideScrollItem);
+
+         // Compact Contextual Mode Entry
+         const modeMenuRow = document.createElement('div');
+         modeMenuRow.className = 'fnx-menu-item';
+         modeMenuRow.setAttribute('role', 'menuitem');
+         modeMenuRow.tabIndex = 0;
+         const modeLeft = document.createElement('div');
+         modeLeft.style.cssText =
+            'display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1;';
+         const modeMenuIconSlot = document.createElement('span');
+         modeMenuIconSlot.className = 'fnx-menu-icon';
+         modeMenuIconSlot.appendChild(createIcon('spark'));
+         const modeTitleLbl = document.createElement('span');
+         modeTitleLbl.className = 'fnx-menu-label';
+         modeLeft.appendChild(modeMenuIconSlot);
+         modeLeft.appendChild(modeTitleLbl);
+         const modeActiveSub = document.createElement('span');
+         modeActiveSub.style.cssText =
+            'font-size: 11px; color: var(--fnx-accent); font-weight: 600; flex-shrink: 0; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;';
+         modeMenuRow.appendChild(modeLeft);
+         modeMenuRow.appendChild(modeActiveSub);
+         const openModeFromMenu = (ev) => {
+            if (ev && ev.stopPropagation) ev.stopPropagation();
+            const anchor =
+               modeTopPill && modeTopPill.style.display !== 'none'
+                  ? modeTopPill
+                  : btnMore;
+            if (typeof toggleModePopover === 'function') {
+               toggleModePopover(anchor);
+            }
+         };
+         modeMenuRow.onclick = openModeFromMenu;
+         modeMenuRow.onkeydown = (ev) => {
+            if (ev.key === 'Enter' || ev.key === ' ') {
+               ev.preventDefault();
+               openModeFromMenu(ev);
+            }
+         };
+         mainMenuEl.appendChild(modeMenuRow);
+
+         addMenuSep();
+
+         // ── 4. Compact 4-Tile Quick Page Tools Strip (Replaces 4 stacked rows) ──
+         const quickStrip = document.createElement('div');
+         quickStrip.className = 'fnx-menu-quick-strip';
+         function makeQuickTile(iconName, enLabel, zhLabel, onClick) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'fnx-menu-quick-btn';
+            b.appendChild(createIcon(iconName));
+            const sp = document.createElement('span');
+            sp.textContent = enLabel;
+            b.appendChild(sp);
+            menuI18nEntries.push([sp, enLabel, zhLabel]);
+            b.onclick = (e) => {
+               e.stopPropagation();
+               if (b.disabled) return;
+               closeAllNavPopovers();
+               onClick(e);
+            };
+            quickStrip.appendChild(b);
+            return b;
+         }
+         const qBtnTranslate = makeQuickTile('translate', 'Translate', '翻译', () => triggerPageTranslate());
+         const qBtnFullShot = makeQuickTile('camera', 'Full shot', '长截图', () => {
+            if (isMobilePlatform()) {
+               const cur = canonicalCurrentUrl();
+               if (cur && !isInternalAny(cur)) {
+                  const tObj = IS_HUD_SHELL ? getActiveTabObj() : null;
+                  const title = (tObj && tObj.title) || document.title || formatHostLabel(cur);
+                  if (__fnxAndroidShareUrl) {
+                     try { __fnxAndroidShareUrl(title, cur); return; } catch (_) {}
+                  }
+                  copyTextToClipboard(cleanTrackingUrlForCopy(cur), isZh() ? '已复制分享链接' : 'Link copied');
+               }
+               return;
+            }
+            sendIpc({ type: 'CAPTURE_FULL_SCREENSHOT' });
+         });
+         const qBtnMarkdown = makeQuickTile('markdown', 'Save MD', '存 MD', () => triggerExportMarkdown());
+         const qBtnQr = makeQuickTile('qr', 'QR code', '二维码', () => {
+            if (typeof openQrModalRef === 'function') openQrModalRef();
+         });
+         mainMenuEl.appendChild(quickStrip);
+
+         // Everyday Page Actions
+         const findMenuItem = addMenuItem(
+            'search',
+            'Find in page',
+            keybinds.find_in_page || 'Ctrl+F',
+            () => {
+               if (!isInternalSettings()) openFindBar();
+            },
+            '页内查找',
+         );
+         const splitMenuItem = addMenuItem(
+            'split',
+            'Split View',
+            '',
+            () => {
+               sendIpc({ type: 'TOGGLE_SPLIT_VIEW' });
+            },
+            '双栏分屏视图',
+         );
+         splitMenuItem.classList.add('fnx-desktop-only-row');
+
+         const printMenuItem = addMenuItem(
+            'printer',
+            'Print...',
+            'Ctrl+P',
+            () => {
+               if (IS_HUD_SHELL) {
+                  sendIpc({
+                     type: 'CONTENT_ACTION',
+                     action: 'print_page',
+                     payload: {},
+                  });
+               } else {
+                  triggerNativeOrWindowPrint();
+               }
+            },
+            '打印当前页面...',
+         );
+
+         addMenuSep();
+
+         // ── 5. Collapsible "More tools" Accordion (keeps menu compact & uncluttered) ──
+         let moreToolsExpanded = false;
+         const moreToolsRow = document.createElement('div');
+         moreToolsRow.className = 'fnx-menu-item';
+         moreToolsRow.setAttribute('role', 'menuitem');
+         moreToolsRow.tabIndex = 0;
+         const moreToolsLeft = document.createElement('div');
+         moreToolsLeft.style.cssText =
+            'display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1;';
+         const moreToolsIcon = document.createElement('span');
+         moreToolsIcon.className = 'fnx-menu-icon';
+         moreToolsIcon.appendChild(createIcon('grid'));
+         const moreToolsLabel = document.createElement('span');
+         moreToolsLabel.className = 'fnx-menu-label';
+         moreToolsLabel.textContent = 'More tools';
+         menuI18nEntries.push([moreToolsLabel, 'More tools', '更多工具']);
+         moreToolsLeft.append(moreToolsIcon, moreToolsLabel);
+         const moreToolsChev = document.createElement('span');
+         moreToolsChev.className = 'fnx-menu-chev';
+         moreToolsChev.appendChild(createIcon('chevronDown'));
+         moreToolsRow.append(moreToolsLeft, moreToolsChev);
+
+         const moreToolsDrawer = document.createElement('div');
+         moreToolsDrawer.className = 'fnx-menu-sub-drawer';
+         const toggleMoreTools = (e) => {
+            if (e && e.stopPropagation) e.stopPropagation();
+            moreToolsExpanded = !moreToolsExpanded;
+            moreToolsDrawer.classList.toggle('open', moreToolsExpanded);
+            moreToolsChev.classList.toggle('open', moreToolsExpanded);
+            scheduleSyncHudLayout();
+         };
+         moreToolsRow.onclick = toggleMoreTools;
+         moreToolsRow.onkeydown = (ev) => {
+            if (ev.key === 'Enter' || ev.key === ' ') {
+               ev.preventDefault();
+               toggleMoreTools(ev);
+            }
+         };
+         mainMenuEl.appendChild(moreToolsRow);
+         mainMenuEl.appendChild(moreToolsDrawer);
+
+         const screenshotMenuItem = addMenuItem(
+            'camera',
+            'Capture viewport',
+            '',
+            () => {
+               sendIpc({ type: 'CAPTURE_SCREENSHOT' });
+            },
+            '截取可见区域 (PNG)',
+            moreToolsDrawer,
+         );
+         screenshotMenuItem.classList.add('fnx-desktop-only-row');
+
+         const savePdfMenuItem = addMenuItem(
+            'fileText',
+            'Save page as PDF',
+            'Ctrl+S',
+            () => {
+               sendIpc({ type: 'SAVE_PAGE_PDF' });
+            },
+            '导出网页为 PDF',
+            moreToolsDrawer,
+         );
+         savePdfMenuItem.classList.add('fnx-desktop-only-row');
+
+         const shareMenuItem = addMenuItem(
+            'share',
+            'Share page',
+            '',
+            () => {
+               const zh = isZh();
+               const cur = canonicalCurrentUrl();
+               if (!cur || isInternalAny(cur)) {
+                  showHudToast(zh ? '仅支持分享外部网页链接' : 'Only web pages can be shared');
+                  return;
+               }
+               const clean = cleanTrackingUrlForCopy(cur);
+               const tObj = IS_HUD_SHELL ? getActiveTabObj() : null;
+               const title = (tObj && tObj.title) || document.title || formatHostLabel(clean);
+               if (__fnxAndroidShareUrl) {
+                  try {
+                     __fnxAndroidShareUrl(title, clean);
+                     return;
+                  } catch (_) {}
+               }
+               if (navigator.share && typeof navigator.share === 'function') {
+                  navigator.share({ title: title, url: clean }).catch(() => {
+                     copyTextToClipboard(clean, zh ? '已复制分享链接' : 'Link copied');
+                  });
+               } else {
+                  copyTextToClipboard(clean, zh ? '已复制分享链接' : 'Link copied');
+               }
+            },
+            '分享当前页面',
+            moreToolsDrawer,
+         );
+
+         const readerMenuItem = addMenuItem(
+            'reader',
+            'Reader mode',
+            keybinds.reader_mode || 'Alt+R',
+            () => {
+               toggleReaderMode();
+            },
+            '纯净阅读模式',
+            moreToolsDrawer,
+         );
+         readerMenuItem.style.display = config.ext_reader_mode ? '' : 'none';
+
+         function toggleBookmarksBarVisibility() {
+            const cur = ((styles.topbar && styles.topbar.bookmarks_bar) || 'always').toLowerCase();
+            styles.topbar = styles.topbar || {};
+            styles.topbar.bookmarks_bar = cur === 'hidden' ? 'always' : 'hidden';
+            syncAllStyles();
+            sendIpc({
+               type: 'PATCH_HUD_PREFS',
+               bookmarks_bar: styles.topbar.bookmarks_bar,
+            });
+            showHudToast(
+               isZh()
+                  ? (styles.topbar.bookmarks_bar === 'hidden' ? '已隐藏书签栏 (Ctrl+Shift+B)' : '已显示书签栏 (Ctrl+Shift+B)')
+                  : (styles.topbar.bookmarks_bar === 'hidden' ? 'Bookmarks bar hidden (Ctrl+Shift+B)' : 'Bookmarks bar visible (Ctrl+Shift+B)'),
+            );
+         }
+
+         const shortcutsMenuItem = addMenuItem(
+            'bookmarksBar',
+            'Bookmarks bar',
+            'Ctrl+Shift+B',
+            toggleBookmarksBarVisibility,
+            '显示 / 隐藏书签栏',
+            moreToolsDrawer,
+         );
+         shortcutsMenuItem.classList.add('fnx-desktop-only-row');
+
+         addMenuItem(
+            'palette',
+            'UI & Site Studio',
+            '',
+            () => {
+               toggleStudioPopover(btnMore, 'ui');
+            },
+            '外观与站点定制',
+            moreToolsDrawer,
+         );
+
+         addMenuItem(
+            'cpu',
+            'Resource Monitor',
+            '',
+            () => {
+               openTaskMgrPopover();
+            },
+            '内存与资源监视',
+            moreToolsDrawer,
+         );
+
+         addMenuItem(
+            'broom',
+            'Clear browsing data',
+            'Ctrl+Shift+Del',
+            () => {
+               if (typeof openClearDataModalRef === 'function') openClearDataModalRef();
+            },
+            '清除浏览数据',
+            moreToolsDrawer,
+         );
+
+         const devDrawerMenuItem = addMenuItem(
+            'code',
+            'Developer Drawer',
+            keybinds.dev_drawer || 'Ctrl+Shift+J',
+            () => {
+               if (typeof toggleDevDrawerRef === 'function') {
+                  toggleDevDrawerRef();
+               }
+            },
+            '开发者调试抽屉',
+            moreToolsDrawer,
+         );
+
+         addMenuSep();
+
+         // ── 6. Bottom Anchor: Preferences & Profile Strip ──
+         addMenuItem(
+            'settings',
+            'Preferences',
+            keybinds.preferences || 'Ctrl+,',
+            () => {
+               togglePreferences();
+            },
+            '偏好设置',
+         );
+
+         function renderMenuModesRow() {
+            const zh = isZh();
+            const pref = String(rawBaseConfig.active_mode || 'auto').toLowerCase();
+            modeTitleLbl.textContent = zh ? '场景模式' : 'Browser mode';
+            if (activeModeMatch && activeModeMatch.profile) {
+               const pr = activeModeMatch.profile;
+               const nm = String(
+                  (zh ? pr.name_zh || pr.name_en : pr.name_en || pr.name_zh) ||
+                     pr.name ||
+                     pr.id ||
+                     '',
+               );
+               modeActiveSub.textContent =
+                  nm + (activeModeMatch.auto ? (zh ? ' (自动)' : ' (Auto)') : '');
+            } else {
+               modeActiveSub.textContent =
+                  pref === 'default'
+                     ? (zh ? '标准' : 'Standard')
+                     : (zh ? '自动' : 'Auto');
+            }
+            if (modePopoverEl && typeof renderModePopoverUI === 'function') {
+               renderModePopoverUI();
+            }
+         }
+         renderMenuModesRow();
+
          function syncMainMenuUI() {
             const zh = isZh();
+            if (mainMenuEl.style.display !== 'flex' && moreToolsExpanded) {
+               moreToolsExpanded = false;
+               moreToolsDrawer.classList.remove('open');
+               moreToolsChev.classList.remove('open');
+            }
             for (let i = 0; i < menuI18nEntries.length; i++) {
                const [span, enTxt, zhTxt] = menuI18nEntries[i];
                span.textContent = zh ? zhTxt : enTxt;
             }
             darkLabel.textContent = zh ? '智能夜间深色' : 'Smart Force Dark';
+            btnOpenDlFolderInline.title = zh ? '打开下载文件夹' : 'Open downloads folder';
             if (typeof desktopSiteLabel !== 'undefined' && desktopSiteLabel) {
                desktopSiteLabel.textContent = zh ? '桌面版网站' : 'Desktop site';
             }
@@ -8689,6 +9335,28 @@
             zoomValSpan.textContent =
                Math.round((Number(config.default_zoom) || 1.0) * 100) + '%';
             const internal = isInternalAny();
+            const isWebPage = !internal && /^https?:\/\//i.test(canonicalCurrentUrl());
+
+            // Gracefully dim web-only actions on Start Page / internal pages
+            quickStrip.classList.toggle('is-disabled', !isWebPage);
+            [qBtnTranslate, qBtnFullShot, qBtnMarkdown, qBtnQr].forEach((btn) => {
+               btn.disabled = !isWebPage;
+            });
+            qBtnTranslate.title = zh ? '原地双语翻译当前网页' : 'Translate page in-place (bilingual)';
+            qBtnFullShot.lastChild.textContent = isMobilePlatform()
+               ? (zh ? '分享' : 'Share')
+               : (zh ? '长截图' : 'Full shot');
+            qBtnFullShot.title = isMobilePlatform()
+               ? (zh ? '分享当前网页链接' : 'Share current page')
+               : (zh ? '截取整页滚动长图 (PNG)' : 'Capture full-page scrolling screenshot (PNG)');
+            qBtnMarkdown.title = zh ? '提取正文并导出为 Markdown (.md)' : 'Export article as Markdown (.md)';
+            qBtnQr.title = zh ? '本地离线生成当前网页二维码' : 'Generate offline QR code for this page';
+            shareMenuItem.classList.toggle('disabled', !isWebPage);
+            findMenuItem.classList.toggle('disabled', isInternalSettings());
+            printMenuItem.classList.toggle('disabled', internal);
+            savePdfMenuItem.classList.toggle('disabled', internal);
+            readerMenuItem.style.display = config.ext_reader_mode && isWebPage ? '' : 'none';
+
             const showMultiWin =
                !isMobilePlatform() &&
                String(config.window_mode || 'multi').toLowerCase() !== 'single';
@@ -8784,564 +9452,6 @@
             }
          }
          syncMainMenuUIRef = syncMainMenuUI;
-         darkItem.onclick = (e) => {
-            e.stopPropagation();
-            config.force_dark = !config.force_dark;
-            rawBaseConfig.force_dark = config.force_dark;
-            pageManualFeatureOverrides.force_dark = config.force_dark;
-            sendIpc({ type: 'PATCH_HUD_PREFS', force_dark: config.force_dark });
-            applyPageRules();
-            syncBookmarkButtons();
-            syncMainMenuUI();
-            if ((IS_HUD_SHELL ? !!remotePageMeta.page_is_dark : isPageAlreadyDark()) && config.force_dark) {
-               showHudToast(
-                  isZh()
-                     ? '智能深色：当前网页已是深色背景（已自动跳过）'
-                     : 'Smart Dark: Page is already dark (skipped)',
-               );
-            } else {
-               showHudToast(
-                  isZh()
-                     ? (config.force_dark ? '已开启智能夜间深色' : '已关闭智能夜间深色')
-                     : (config.force_dark ? 'Smart Force Dark enabled' : 'Smart Force Dark off'),
-               );
-            }
-         };
-         mainMenuEl.appendChild(darkItem);
-
-         // Mobile 1-Tap Desktop Site Toggle (switches UA to Desktop Chrome & reloads current page)
-         const desktopSiteItem = document.createElement('div');
-         desktopSiteItem.className = 'fnx-menu-item fnx-mobile-only-row';
-         desktopSiteItem.setAttribute('role', 'menuitem');
-         desktopSiteItem.tabIndex = 0;
-         const desktopSiteLeft = document.createElement('div');
-         desktopSiteLeft.style.cssText =
-            'display: flex; align-items: center; gap: 9px; min-width: 0;';
-         const desktopSiteIconSlot = document.createElement('span');
-         desktopSiteIconSlot.className = 'fnx-menu-icon';
-         desktopSiteIconSlot.appendChild(createIcon('globe'));
-         desktopSiteLeft.appendChild(desktopSiteIconSlot);
-         const desktopSiteLabel = document.createElement('span');
-         desktopSiteLabel.textContent = isZh() ? '桌面版网站' : 'Desktop site';
-         desktopSiteLeft.appendChild(desktopSiteLabel);
-         desktopSiteItem.appendChild(desktopSiteLeft);
-         const desktopSiteSwitch = document.createElement('span');
-         desktopSiteSwitch.className =
-            String(config.user_agent_mode || 'default').toLowerCase() === 'desktop'
-               ? 'fnx-pop-switch on'
-               : 'fnx-pop-switch';
-         desktopSiteItem.appendChild(desktopSiteSwitch);
-         desktopSiteItem.onclick = (e) => {
-            e.stopPropagation();
-            const isDeskNow =
-               String(config.user_agent_mode || 'default').toLowerCase() === 'desktop';
-            const nextUa = isDeskNow ? 'default' : 'desktop';
-            config.user_agent_mode = nextUa;
-            rawBaseConfig.user_agent_mode = nextUa;
-            sendIpc({ type: 'PATCH_HUD_PREFS', user_agent_mode: nextUa });
-            syncMainMenuUI();
-            closeAllNavPopovers();
-            const zh = isZh();
-            const internal = isInternalAny();
-            showHudToast(
-               nextUa === 'desktop'
-                  ? (zh
-                       ? (internal ? '已开启桌面版网站（访问外网时生效）' : '已切换桌面版网站，正在刷新...')
-                       : (internal ? 'Desktop site ON (applies to websites)' : 'Desktop site ON, reloading...'))
-                  : (zh
-                       ? (internal ? '已恢复移动版网站' : '已恢复移动版网站，正在刷新...')
-                       : (internal ? 'Mobile site restored' : 'Mobile site restored, reloading...')),
-            );
-            if (!internal) {
-               triggerProgress();
-            }
-            if (__fnxAndroidSetUaModeAndReload) {
-               try {
-                  __fnxAndroidSetUaModeAndReload(nextUa, !internal);
-                  return;
-               } catch (_) {}
-            }
-            if (__fnxAndroidSetUaMode) {
-               try {
-                  __fnxAndroidSetUaMode(nextUa);
-               } catch (_) {}
-            }
-            if (!internal) {
-               setTimeout(() => {
-                  try {
-                     window.location.reload();
-                  } catch (_) {}
-               }, 80);
-            }
-         };
-         mainMenuEl.appendChild(desktopSiteItem);
-
-         // Mobile 1-Tap Auto-Hide Bottom Bar on Scroll Toggle
-         const autoHideScrollItem = document.createElement('div');
-         autoHideScrollItem.className = 'fnx-menu-item fnx-mobile-only-row';
-         autoHideScrollItem.setAttribute('role', 'menuitem');
-         autoHideScrollItem.tabIndex = 0;
-         const autoHideScrollLeft = document.createElement('div');
-         autoHideScrollLeft.style.cssText =
-            'display: flex; align-items: center; gap: 9px; min-width: 0;';
-         const autoHideScrollIconSlot = document.createElement('span');
-         autoHideScrollIconSlot.className = 'fnx-menu-icon';
-         autoHideScrollIconSlot.appendChild(createIcon('mobile'));
-         autoHideScrollLeft.appendChild(autoHideScrollIconSlot);
-         const autoHideScrollLabel = document.createElement('span');
-         autoHideScrollLabel.textContent = isZh() ? '滚动隐藏底栏' : 'Auto-hide bar on scroll';
-         autoHideScrollLeft.appendChild(autoHideScrollLabel);
-         autoHideScrollItem.appendChild(autoHideScrollLeft);
-         const autoHideScrollSwitch = document.createElement('span');
-         autoHideScrollSwitch.className =
-            styles.mobile_bar && styles.mobile_bar.auto_hide_on_scroll
-               ? 'fnx-pop-switch on'
-               : 'fnx-pop-switch';
-         autoHideScrollItem.appendChild(autoHideScrollSwitch);
-         autoHideScrollItem.onclick = (e) => {
-            e.stopPropagation();
-            const nextVal = !(styles.mobile_bar && styles.mobile_bar.auto_hide_on_scroll);
-            styles.mobile_bar = Object.assign({}, styles.mobile_bar || {}, {
-               auto_hide_on_scroll: nextVal,
-            });
-            const mbEl = shadowRoot ? shadowRoot.getElementById('__fynexo_bottom_bar__') : null;
-            if (!nextVal && mbEl) mbEl.classList.remove('fnx-scroll-hidden');
-            sendIpc({ type: 'PATCH_HUD_PREFS', mobile_auto_hide_on_scroll: nextVal });
-            syncMainMenuUI();
-            showHudToast(
-               nextVal
-                  ? (isZh() ? '下滑自动隐藏底栏已开启' : 'Auto-hide bottom bar enabled')
-                  : (isZh() ? '已保持底栏常驻显示' : 'Bottom bar pinned'),
-            );
-         };
-         mainMenuEl.appendChild(autoHideScrollItem);
-
-         // Bookmarks Manager Page (fynexo://bookmarks)
-         addMenuItem(
-            'star',
-            'Bookmarks Manager',
-            '',
-            () => {
-               triggerProgress();
-               sendIpc({ type: 'NAVIGATE', url: 'fynexo://bookmarks' });
-            },
-            '书签管理',
-         );
-
-         // Native Share Page (Android Share Sheet / Web Share / Copy fallback)
-         addMenuItem(
-            'share',
-            'Share page',
-            '',
-            () => {
-               const zh = isZh();
-               const cur = canonicalCurrentUrl();
-               if (!cur || isInternalAny(cur)) {
-                  showHudToast(zh ? '仅支持分享外部网页链接' : 'Only web pages can be shared');
-                  return;
-               }
-               const tObj = IS_HUD_SHELL ? getActiveTabObj() : null;
-               const title = (tObj && tObj.title) || document.title || formatHostLabel(cur);
-               if (__fnxAndroidShareUrl) {
-                  try {
-                     __fnxAndroidShareUrl(title, cur);
-                     return;
-                  } catch (_) {}
-               }
-               if (navigator.share && typeof navigator.share === 'function') {
-                  navigator.share({ title: title, url: cur }).catch(() => {
-                     copyTextToClipboard(cur, zh ? '已复制分享链接' : 'Link copied');
-                  });
-               } else {
-                  copyTextToClipboard(cur, zh ? '已复制分享链接' : 'Link copied');
-               }
-            },
-            '分享当前页面',
-         );
-
-         // Compact Contextual Mode Entry (opens dedicated Mode Switcher popover; no duplicated chip grid)
-         const modeMenuRow = document.createElement('div');
-         modeMenuRow.className = 'fnx-menu-item';
-         modeMenuRow.setAttribute('role', 'menuitem');
-         modeMenuRow.tabIndex = 0;
-         const modeLeft = document.createElement('div');
-         modeLeft.style.cssText =
-            'display: flex; align-items: center; gap: 9px; min-width: 0;';
-         const modeMenuIconSlot = document.createElement('span');
-         modeMenuIconSlot.className = 'fnx-menu-icon';
-         modeMenuIconSlot.appendChild(createIcon('spark'));
-         const modeTitleLbl = document.createElement('span');
-         modeLeft.appendChild(modeMenuIconSlot);
-         modeLeft.appendChild(modeTitleLbl);
-         const modeActiveSub = document.createElement('span');
-         modeActiveSub.style.cssText = 'font-size: 11px; color: var(--fnx-accent); font-weight: 600; flex-shrink: 0; max-width: 115px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;';
-         modeMenuRow.appendChild(modeLeft);
-         modeMenuRow.appendChild(modeActiveSub);
-         const openModeFromMenu = (ev) => {
-            if (ev && ev.stopPropagation) ev.stopPropagation();
-            const anchor =
-               modeTopPill && modeTopPill.style.display !== 'none'
-                  ? modeTopPill
-                  : btnMore;
-            if (typeof toggleModePopover === 'function') {
-               toggleModePopover(anchor);
-            }
-         };
-         modeMenuRow.onclick = openModeFromMenu;
-         modeMenuRow.onkeydown = (ev) => {
-            if (ev.key === 'Enter' || ev.key === ' ') {
-               ev.preventDefault();
-               openModeFromMenu(ev);
-            }
-         };
-         mainMenuEl.appendChild(modeMenuRow);
-
-         function renderMenuModesRow() {
-            const zh = isZh();
-            const pref = String(rawBaseConfig.active_mode || 'auto').toLowerCase();
-            modeTitleLbl.textContent = zh ? '场景模式' : 'Browser mode';
-            if (activeModeMatch && activeModeMatch.profile) {
-               const pr = activeModeMatch.profile;
-               const nm = String(
-                  (zh ? pr.name_zh || pr.name_en : pr.name_en || pr.name_zh) ||
-                     pr.name ||
-                     pr.id ||
-                     '',
-               );
-               modeActiveSub.textContent =
-                  nm + (activeModeMatch.auto ? (zh ? ' (自动)' : ' (Auto)') : '');
-            } else {
-               modeActiveSub.textContent =
-                  pref === 'default'
-                     ? (zh ? '标准' : 'Standard')
-                     : (zh ? '自动' : 'Auto');
-            }
-            if (modePopoverEl && typeof renderModePopoverUI === 'function') {
-               renderModePopoverUI();
-            }
-         }
-         renderMenuModesRow();
-
-         addMenuSep();
-
-         // New Tab
-         addMenuItem(
-            'plus',
-            'New tab',
-            keybinds.new_tab || 'Ctrl+T',
-            () => {
-               if (!IS_HUD_SHELL) triggerProgress();
-               sendIpc({ type: 'NEW_TAB' });
-            },
-            '新建标签页',
-         );
-
-         // New Window & New Incognito Window (shown in Multi-Window desktop mode)
-         const newWindowMenuItem = addMenuItem(
-            'workspace',
-            'New window',
-            keybinds.new_window || 'Ctrl+N',
-            () => {
-               sendIpc({ type: 'NEW_WINDOW', incognito: false });
-            },
-            '新建窗口',
-         );
-         const newIncogWindowMenuItem = addMenuItem(
-            'shield',
-            'New InPrivate window',
-            keybinds.new_incognito_window || 'Ctrl+Shift+N',
-            () => {
-               sendIpc({ type: 'NEW_WINDOW', incognito: true });
-            },
-            '新建无痕窗口',
-         );
-
-         // History Drawer
-         addMenuItem(
-            'history',
-            'History drawer',
-            '',
-            () => {
-               if (openHistoryDrawerRef) openHistoryDrawerRef();
-            },
-            '浏览历史记录',
-         );
-
-         // Shortcuts Bar (Desktop Topbar)
-         const shortcutsMenuItem = addMenuItem(
-            'bookmarksBar',
-            'Shortcuts bar',
-            '',
-            () => {
-               const cur = (styles.topbar.bookmarks_bar || 'always').toLowerCase();
-               styles.topbar.bookmarks_bar =
-                  cur === 'hidden' ? 'always' : 'hidden';
-               syncAllStyles();
-               sendIpc({
-                  type: 'PATCH_HUD_PREFS',
-                  bookmarks_bar: styles.topbar.bookmarks_bar,
-               });
-               showHudToast(
-                  isZh()
-                     ? (styles.topbar.bookmarks_bar === 'hidden' ? '已隐藏常用网站栏' : '已显示常用网站栏')
-                     : (styles.topbar.bookmarks_bar === 'hidden' ? 'Shortcuts bar hidden' : 'Shortcuts bar visible'),
-               );
-            },
-            '显示 / 隐藏书签栏',
-         );
-         shortcutsMenuItem.classList.add('fnx-desktop-only-row');
-
-         addMenuSep();
-
-         // Zoom controls
-         const zoomRow = document.createElement('div');
-         zoomRow.style.cssText =
-            'display: flex; align-items: center; justify-content: space-between; padding: 4px 9px;';
-         const zoomLabel = document.createElement('span');
-         zoomLabel.style.cssText =
-            'font-size: 12.5px; color: var(--fnx-secondary);';
-         zoomLabel.textContent = 'Zoom';
-         zoomRow.appendChild(zoomLabel);
-         const zoomRight = document.createElement('div');
-         zoomRight.style.cssText =
-            'display: flex; align-items: center; gap: 6px;';
-         const zoomBtns = document.createElement('div');
-         zoomBtns.className = 'fnx-pop-seg';
-         zoomBtns.style.cssText =
-            'display: inline-flex; align-items: center; gap: 1px; padding: 2px;';
-         const btnZoomOut = makeDesktopIconBtn(
-            'minus',
-            `Zoom out (${keybinds.zoom_out || 'Ctrl+-'})`,
-            (e) => {
-               e.stopPropagation();
-               const cur = Number(config.default_zoom) || 1.0;
-               const next = Math.max(0.5, Number((cur - 0.1).toFixed(1)));
-               config.default_zoom = next;
-               applyAndroidZoomNow(next);
-               sendIpc({ type: 'SET_ZOOM', zoom: next });
-               zoomValSpan.textContent = Math.round(next * 100) + '%';
-            },
-         );
-         btnZoomOut.classList.add('fnx-zoom-step-btn');
-         const zoomValSpan = document.createElement('button');
-         zoomValSpan.type = 'button';
-         zoomValSpan.className = 'fnx-pop-link fnx-zoom-val-btn';
-         zoomValSpan.textContent =
-            Math.round((Number(config.default_zoom) || 1.0) * 100) + '%';
-         zoomValSpan.title = 'Click to reset zoom (100%)';
-         zoomValSpan.onclick = (e) => {
-            e.stopPropagation();
-            config.default_zoom = 1.0;
-            applyAndroidZoomNow(1.0);
-            sendIpc({ type: 'SET_ZOOM', zoom: 1.0 });
-            zoomValSpan.textContent = '100%';
-         };
-         const btnZoomIn = makeDesktopIconBtn(
-            'plus',
-            `Zoom in (${keybinds.zoom_in || 'Ctrl+='})`,
-            (e) => {
-               e.stopPropagation();
-               const cur = Number(config.default_zoom) || 1.0;
-               const next = Math.min(2.5, Number((cur + 0.1).toFixed(1)));
-               config.default_zoom = next;
-               applyAndroidZoomNow(next);
-               sendIpc({ type: 'SET_ZOOM', zoom: next });
-               zoomValSpan.textContent = Math.round(next * 100) + '%';
-            },
-         );
-         btnZoomIn.classList.add('fnx-zoom-step-btn');
-         const btnZoomFull = makeDesktopIconBtn(
-            'fullscreen',
-            `Fullscreen (${keybinds.fullscreen || 'F11'})`,
-            (e) => {
-               e.stopPropagation();
-               closeAllNavPopovers();
-               sendIpc({ type: 'TOGGLE_FULLSCREEN' });
-            },
-         );
-         btnZoomFull.classList.add('fnx-desktop-only-row');
-         btnZoomFull.style.cssText =
-            'width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--fnx-border); background: var(--fnx-surface);';
-         zoomBtns.appendChild(btnZoomOut);
-         zoomBtns.appendChild(zoomValSpan);
-         zoomBtns.appendChild(btnZoomIn);
-         zoomRight.appendChild(zoomBtns);
-         zoomRight.appendChild(btnZoomFull);
-         zoomRow.appendChild(zoomRight);
-         mainMenuEl.appendChild(zoomRow);
-
-         addMenuSep();
-
-         // Find in page
-         addMenuItem(
-            'search',
-            'Find in page',
-            keybinds.find_in_page || 'Ctrl+F',
-            () => {
-               if (!isInternalSettings()) openFindBar();
-            },
-            '页内查找文字',
-         );
-
-         // Print Page (Ctrl+P)
-         addMenuItem(
-            'printer',
-            'Print page...',
-            'Ctrl+P',
-            () => {
-               if (IS_HUD_SHELL) {
-                  sendIpc({
-                     type: 'CONTENT_ACTION',
-                     action: 'print_page',
-                     payload: {},
-                  });
-               } else {
-                  triggerNativeOrWindowPrint();
-               }
-            },
-            '打印当前页面...',
-         );
-
-         // One-Click In-Place Translate Page
-         addMenuItem(
-            'translate',
-            'Translate page in-place',
-            '',
-            () => {
-               triggerPageTranslate();
-            },
-            '原地翻译此网页（双语）',
-         );
-
-         // Split View (Desktop)
-         const splitMenuItem = addMenuItem(
-            'split',
-            'Split View (Side-by-Side)',
-            '',
-            () => {
-               sendIpc({ type: 'TOGGLE_SPLIT_VIEW' });
-            },
-            '双栏分屏视图',
-         );
-         splitMenuItem.classList.add('fnx-desktop-only-row');
-
-         // Capture Screenshot (Desktop)
-         const screenshotMenuItem = addMenuItem(
-            'camera',
-            'Capture page screenshot',
-            '',
-            () => {
-               sendIpc({ type: 'CAPTURE_SCREENSHOT' });
-            },
-            '截取当前页面 (PNG)',
-         );
-         screenshotMenuItem.classList.add('fnx-desktop-only-row');
-
-         // Capture Full-Page Scrolling Screenshot (Desktop CDP)
-         const fullShotMenuItem = addMenuItem(
-            'camera',
-            'Full-page scrolling screenshot',
-            '',
-            () => {
-               sendIpc({ type: 'CAPTURE_FULL_SCREENSHOT' });
-            },
-            '截取整页长图 (PNG)',
-         );
-         fullShotMenuItem.classList.add('fnx-desktop-only-row');
-
-         // Export Article as Markdown (.md)
-         addMenuItem(
-            'markdown',
-            'Export article as Markdown',
-            '',
-            () => {
-               triggerExportMarkdown();
-            },
-            '导出文章为 Markdown (.md)',
-         );
-
-         // Local Zero-Network QR Code
-         addMenuItem(
-            'qr',
-            'QR code for this page',
-            '',
-            () => {
-               if (typeof openQrModalRef === 'function') openQrModalRef();
-            },
-            '本页二维码 (离线生成)',
-         );
-
-         // Save Page as PDF (Ctrl+S)
-         const savePdfMenuItem = addMenuItem(
-            'fileText',
-            'Save page as PDF',
-            'Ctrl+S',
-            () => {
-               sendIpc({ type: 'SAVE_PAGE_PDF' });
-            },
-            '导出当前网页为 PDF',
-         );
-         savePdfMenuItem.classList.add('fnx-desktop-only-row');
-
-         // Clear Browsing Data (Ctrl+Shift+Del)
-         addMenuItem(
-            'broom',
-            'Clear browsing data...',
-            'Ctrl+Shift+Del',
-            () => {
-               if (typeof openClearDataModalRef === 'function') openClearDataModalRef();
-            },
-            '按时间范围清除浏览数据…',
-         );
-
-         // Reader Mode
-         const readerMenuItem = addMenuItem(
-            'reader',
-            'Reader mode',
-            keybinds.reader_mode || 'Alt+R',
-            () => {
-               toggleReaderMode();
-            },
-            '纯净阅读模式',
-         );
-         readerMenuItem.style.display = config.ext_reader_mode ? '' : 'none';
-
-         // Downloads Manager (fynexo://downloads)
-         addMenuItem(
-            'download',
-            'Downloads manager',
-            'Ctrl+J',
-            () => {
-               sendIpc({ type: 'NEW_TAB', url: 'fynexo://downloads' });
-            },
-            '下载管理中心',
-         );
-
-         // Downloads Folder (Desktop OS)
-         const downloadsDirMenuItem = addMenuItem(
-            'download',
-            'Open downloads folder',
-            '',
-            (ev) => {
-               if (ev && ev.isTrusted === false && !isInternalAny()) return;
-               sendIpc({ type: 'OPEN_DOWNLOADS_DIR' });
-            },
-            '打开下载文件夹',
-         );
-         downloadsDirMenuItem.classList.add('fnx-desktop-only-row');
-
-         // Built-in Developer Drawer
-         const devDrawerMenuItem = addMenuItem(
-            'code',
-            'Developer Drawer',
-            keybinds.dev_drawer || 'Ctrl+Shift+J',
-            () => {
-               if (typeof toggleDevDrawerRef === 'function') {
-                  toggleDevDrawerRef();
-               }
-            },
-            '开发者调试抽屉',
-         );
 
          // Multi-Profile Switcher Strip (Desktop)
          const profileBox = document.createElement('div');
@@ -16314,15 +16424,11 @@
             dropdown.id = '__fynexo_inline_dropdown__';
             const inlineSuggest = document.createElement('div');
             inlineSuggest.id = '__fynexo_inline_suggest__';
-            const inlineQuick = document.createElement('div');
-            inlineQuick.id = '__fynexo_inline_quick__';
             dropdown.appendChild(inlineSuggest);
-            dropdown.appendChild(inlineQuick);
             shell.appendChild(dropdown);
 
             omniFilterScope = 'all';
             positionInlineDropdown(dropdown);
-            renderHudQuickBar(inlineQuick, deactivateInlineAddressBar);
             renderOmniboxSuggestions(
                '',
                inlineSuggest,
@@ -17067,6 +17173,21 @@
                      sendIpc({ type: 'HUD_ACTION', action: 'open_clear_data' });
                   } else if (typeof openClearDataModalRef === 'function') {
                      openClearDataModalRef();
+                  }
+                  return;
+               }
+               if (
+                  (e.ctrlKey || e.metaKey) &&
+                  e.shiftKey &&
+                  !e.altKey &&
+                  (e.key || '').toLowerCase() === 'b'
+               ) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (IS_CONTENT_TAB) {
+                     sendIpc({ type: 'HUD_ACTION', action: 'toggle_bookmarks_bar' });
+                  } else if (typeof toggleBookmarksBarVisibility === 'function') {
+                     toggleBookmarksBarVisibility();
                   }
                   return;
                }
@@ -19054,6 +19175,11 @@
                      break;
                   case 'toggle_bookmark':
                      toggleCurrentBookmark();
+                     break;
+                  case 'toggle_bookmarks_bar':
+                     if (typeof toggleBookmarksBarVisibility === 'function') {
+                        toggleBookmarksBarVisibility();
+                     }
                      break;
                   case 'copy_url':
                      copyCurrentUrl();

@@ -517,6 +517,7 @@ mod tests {
     fn record_download_tracks_transitions_without_progress_toast_spam() {
         crate::util::isolate_data_dir();
         let mut st = AppState::load();
+        st.recent_downloads.clear();
         assert_eq!(
             st.record_download(1, "a.zip".into(), "downloading".into(), 0, 1000, 0, None, Some("https://example.com/a.zip".into())),
             Some("downloading".to_string())

@@ -468,6 +468,10 @@
             color: var(--dl-muted);
         }
 
+        html[data-fnx-platform="mobile"] .dl-turbo-bar {
+            display: none !important;
+        }
+
         @media (max-width: 768px) {
             .dl-header-inner, .dl-filter-inner {
                 padding: 12px 14px;

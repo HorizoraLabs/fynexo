@@ -176,6 +176,7 @@ pub fn is_allowed_hud_action(action: &str) -> bool {
             | "open_qr"
             | "toggle_translate"
             | "toggle_bookmark"
+            | "toggle_bookmarks_bar"
             | "copy_url"
             | "toggle_preferences"
             | "toggle_force_dark"

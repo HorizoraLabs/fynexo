@@ -75,6 +75,17 @@
             ext_userscript_engine: true,
             ext_mouse_gestures: true,
             chrome_extensions_enabled: true,
+            https_first: true,
+            clean_urls: true,
+            selection_popup: true,
+            password_autosave: true,
+            general_autofill: true,
+            parallel_downloads: true,
+            download_threads: 8,
+            proxy_mode: 'system',
+            proxy_server: '',
+            page_font_family: '',
+            min_font_size: 0,
             site_overrides: {},
             search_engine: 'google',
             homepage: 'fynexo://newtab',
@@ -5057,14 +5068,14 @@
         const SECTION_SEARCH_ALIASES = {
             'sec-appearance': 'appearance theme color palette dark light 主题 外观 颜色 调色盘 深色 浅色 夜间 皮肤',
             'sec-styles': 'component studio topbar tab address bar omnibox bookmarks bar wallpaper newtab start page json layout vertical compact deck glass 顶栏 布局 标签栏 地址栏 书签栏 起始页 壁纸 模糊 圆角 宽度 竖排',
-            'sec-general': 'browsing tabs language homepage user agent ua mobile desktop zoom window download save as translate default browser restore session devtools console profile workspace snapshot 浏览 标签 语言 中文 英文 主页 起始页 伪装 手机 桌面 缩放 窗口 下载 另存为 翻译 默认浏览器 恢复 会话 开发者 账户 配置 多开 工作区 快照',
+            'sec-general': 'browsing tabs language homepage user agent ua mobile desktop zoom window download save as translate default browser restore session devtools console profile workspace snapshot font selection popup turbo idm thread 浏览 标签 语言 中文 英文 主页 起始页 伪装 手机 桌面 缩放 窗口 下载 另存为 翻译 默认浏览器 恢复 会话 开发者 账户 配置 多开 工作区 快照 字体 划词 浮窗 多线程 加速',
             'sec-performance': 'performance ram memory cpu gpu sleep efficiency cache trim hardware acceleration zero fx animation preset 性能 内存 占用 省电 休眠 睡眠 标签缓存 硬件加速 动画 流畅 极简 预设',
             'sec-modes': 'contextual mode auto trigger developer study focus media cinema domain 场景 模式 自动切换 开发 学习 专注 影音 域名',
             'sec-search': 'search engine google duckduckgo bing baidu bang trigger !gh !yt 搜索 引擎 快捷指令',
             'sec-bookmarks': 'shortcuts bookmarks favorites folder import export html 快捷方式 书签 收藏 文件夹 导入 导出',
             'sec-shortcuts': 'keybinds hotkeys keyboard shortcuts ctrl alt shift 快捷键 键盘 绑定 组合键',
             'sec-rules': 'adblock shield tracker block whitelist domain filter 广告 拦截 追踪 屏蔽 白名单 规则 盾牌',
-            'sec-privacy': 'privacy data https incognito private cache cookies history permissions camera microphone location notification clipboard backup bundle sync webdav gist cloud password autofill proxy socks5 http 隐私 数据 安全 无痕 缓存 历史记录 权限 摄像头 麦克风 定位 通知 剪贴板 备份 导出 导入 云同步 同步 密码 自动填充 代理',
+            'sec-privacy': 'privacy data https incognito private cache cookies history permissions camera microphone location notification clipboard backup bundle sync webdav gist cloud password autofill proxy socks5 http clearurls utm tracking redirect 隐私 数据 安全 无痕 缓存 历史记录 权限 摄像头 麦克风 定位 通知 剪贴板 备份 导出 导入 云同步 同步 密码 自动填充 代理 净化 追踪 参数 外链 中转',
             'sec-extensions': 'extensions scriptforge userscript gm chrome store crx zip cloud supabase reader side panel youtube github media booster gesture 扩展 插件 脚本 油猴 商店 侧边栏 阅读模式 音量 手势 云端',
         };
 
@@ -5209,11 +5220,16 @@
             }
 
             isSettingsSearchActive = true;
+            const isMobilePlat = document.documentElement.dataset.fnxPlatform === 'mobile';
             const tokens = q.split(/\s+/).filter(Boolean);
             let totalMatches = 0;
             let matchedSections = 0;
 
             viewBlocks.forEach((sec) => {
+                if (isMobilePlat && sec.classList.contains('desktop-only-sec')) {
+                    sec.classList.remove('active');
+                    return;
+                }
                 const secAliases = SECTION_SEARCH_ALIASES[sec.id] || '';
                 const secHeaderTxt = ((sec.querySelector('.sec-header')?.textContent || '') + ' ' + secAliases).toLowerCase();
                 const secHeaderHit = matchesAllTokens(secHeaderTxt, tokens);
@@ -5224,13 +5240,15 @@
 
                 const filterUnitsIn = (rootEl, revealAllIfHeaderHit) => {
                     const units = Array.from(rootEl.children).filter((ch) =>
-                        ch.classList.contains('set-row') ||
+                        !(isMobilePlat && ch.classList.contains('desktop-only-sec')) &&
+                        !(!isMobilePlat && ch.classList.contains('mobile-only-sec')) &&
+                        (ch.classList.contains('set-row') ||
                         ch.classList.contains('set-block') ||
                         ch.classList.contains('perf-ram-hero') ||
                         ch.classList.contains('perf-presets-grid') ||
                         ch.classList.contains('mode-cards-stack') ||
                         ch.id === 'builtinExtensionsList' ||
-                        ch.id === 'keybindsGrid'
+                        ch.id === 'keybindsGrid')
                     );
                     let rootHits = 0;
                     units.forEach((u) => {
@@ -5432,9 +5450,16 @@
             });
         });
 
+        const isMobileHostPage = document.documentElement.dataset.fnxPlatform === 'mobile';
+        const isSectionAllowed = (secId) => {
+            const target = viewBlocks.find(v => v.id === secId);
+            if (!target) return false;
+            if (isMobileHostPage && target.classList.contains('desktop-only-sec')) return false;
+            return true;
+        };
         const rawHash = (location.hash || '').replace(/^#/, '');
         const initialHash = rawHash === 'pane-siterules' ? 'sec-extensions' : rawHash;
-        if (initialHash && viewBlocks.some(v => v.id === initialHash)) {
+        if (initialHash && isSectionAllowed(initialHash)) {
             switchSettingsView(initialHash, false);
         } else {
             switchSettingsView('sec-appearance', false);
@@ -5443,7 +5468,7 @@
         window.addEventListener('hashchange', () => {
             const h = (location.hash || '').replace(/^#/, '');
             const mapped = h === 'pane-siterules' ? 'sec-extensions' : h;
-            if (mapped && viewBlocks.some(v => v.id === mapped)) {
+            if (mapped && isSectionAllowed(mapped)) {
                 switchSettingsView(mapped, false);
             }
         });

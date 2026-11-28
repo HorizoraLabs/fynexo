@@ -13,7 +13,13 @@ fn assemble_template() -> String {
         include_str!("../hud/i18n.js"),
     );
     let combined_css = format!("{}\n{}\n{}", FONTS_CSS, TOKENS_CSS, PAGE_CSS);
+    let platform = if cfg!(any(target_os = "android", target_os = "ios")) {
+        "mobile"
+    } else {
+        "desktop"
+    };
     PAGE_TEMPLATE
+        .replacen("__FNX_PLATFORM__", platform, 1)
         .replacen("__FNX_DOWNLOADS_CSS__", &combined_css, 1)
         .replacen("__FNX_DOWNLOADS_JS__", PAGE_JS, 1)
         .replacen("__FNX_DEFAULTS__;", &shared_prelude, 1)

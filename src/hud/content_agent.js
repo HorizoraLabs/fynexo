@@ -1954,6 +1954,12 @@
             sendIpc({ type: 'HUD_ACTION', action: 'open_clear_data' });
             return;
          }
+         if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && (e.key || '').toLowerCase() === 'b') {
+            e.preventDefault();
+            e.stopPropagation();
+            sendIpc({ type: 'HUD_ACTION', action: 'toggle_bookmarks_bar' });
+            return;
+         }
          if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && (e.key || '').toLowerCase() === 'c') {
             const sel = window.getSelection ? String(window.getSelection()) : '';
             if (!sel) {
