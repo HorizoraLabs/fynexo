@@ -350,6 +350,16 @@ pub fn capture_page_screenshot(
 }
 
 #[cfg(target_os = "android")]
+fn android_bridge_call_script(method: &str, arg1_js: &str, arg2_js: &str, direct_fallback: &str) -> String {
+    let tok = serde_json::to_string(super::security::bridge_token()).unwrap_or_else(|_| "\"\"".to_string());
+    let m = serde_json::to_string(method).unwrap_or_else(|_| "\"\"".to_string());
+    format!(
+        "if(typeof window.__fynexo_android_call__==='function'){{window.__fynexo_android_call__({},{},{},{});}}else if(window.__fynexo_android__&&typeof window.__fynexo_android__.{}==='function'){{window.__fynexo_android__.{};}}",
+        m, arg1_js, arg2_js, tok, method, direct_fallback
+    )
+}
+
+#[cfg(target_os = "android")]
 pub fn capture_page_screenshot(
     _webview: &wry::WebView,
     _downloads_dir: std::path::PathBuf,
@@ -357,9 +367,12 @@ pub fn capture_page_screenshot(
     proxy: EventLoopProxy<UserEvent>,
     zh: bool,
 ) {
-    let script = format!(
-        "if(window.__fynexo_android__&&typeof window.__fynexo_android__.captureScreenshot==='function'){{window.__fynexo_android__.captureScreenshot(false,{});}}",
-        if zh { "true" } else { "false" }
+    let z = if zh { "true" } else { "false" };
+    let script = android_bridge_call_script(
+        "captureScreenshot",
+        "false",
+        z,
+        &format!("captureScreenshot(false,{})", z),
     );
     let _ = proxy.send_event(UserEvent::EvalScript { win_id: 1, script });
 }
@@ -479,9 +492,11 @@ pub fn print_page_to_pdf(
     _zh: bool,
 ) {
     let title_json = serde_json::to_string(&page_title).unwrap_or_else(|_| "\"Fynexo Page\"".to_string());
-    let script = format!(
-        "if(window.__fynexo_android__&&typeof window.__fynexo_android__.printPage==='function'){{window.__fynexo_android__.printPage({});}}",
-        title_json
+    let script = android_bridge_call_script(
+        "printPage",
+        &title_json,
+        "null",
+        &format!("printPage({})", title_json),
     );
     let _ = proxy.send_event(UserEvent::EvalScript { win_id: 1, script });
 }
@@ -598,9 +613,12 @@ pub fn capture_full_page_screenshot(
     proxy: EventLoopProxy<UserEvent>,
     zh: bool,
 ) {
-    let script = format!(
-        "if(window.__fynexo_android__&&typeof window.__fynexo_android__.captureScreenshot==='function'){{window.__fynexo_android__.captureScreenshot(true,{});}}",
-        if zh { "true" } else { "false" }
+    let z = if zh { "true" } else { "false" };
+    let script = android_bridge_call_script(
+        "captureScreenshot",
+        "true",
+        z,
+        &format!("captureScreenshot(true,{})", z),
     );
     let _ = proxy.send_event(UserEvent::EvalScript { win_id: 1, script });
 }
@@ -682,7 +700,12 @@ pub fn save_markdown_file(
                 #[cfg(target_os = "android")]
                 let _ = proxy.send_event(UserEvent::EvalScript {
                     win_id: 1,
-                    script: "if(window.__fynexo_android__&&typeof window.__fynexo_android__.flushPendingExports==='function'){window.__fynexo_android__.flushPendingExports();}".to_string(),
+                    script: android_bridge_call_script(
+                        "flushPendingExports",
+                        "null",
+                        "null",
+                        "flushPendingExports()",
+                    ),
                 });
                 let sz = markdown.len() as u64;
                 let _ = proxy.send_event(UserEvent::DownloadUpdate {

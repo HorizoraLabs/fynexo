@@ -41,6 +41,26 @@ if (-not $env:ANDROID_HOME -and -not $env:ANDROID_SDK_ROOT) {
         throw "ANDROID_HOME / ANDROID_SDK_ROOT is not set and default SDK path was not found."
     }
 }
+if (-not $env:ANDROID_HOME -and $env:ANDROID_SDK_ROOT) {
+    $env:ANDROID_HOME = $env:ANDROID_SDK_ROOT
+}
+if (-not $env:NDK_HOME) {
+    $ndkRoot = Join-Path $env:ANDROID_HOME "ndk"
+    if (Test-Path $ndkRoot) {
+        $latestNdk = Get-ChildItem -Path $ndkRoot -Directory | Sort-Object Name -Descending | Select-Object -First 1
+        if ($latestNdk) {
+            $env:NDK_HOME = $latestNdk.FullName
+            Write-Host "Using detected Android NDK: $($env:NDK_HOME)" -ForegroundColor Cyan
+        }
+    }
+}
+if (-not $env:JAVA_HOME) {
+    $studioJbr = "C:\Program Files\Android\Android Studio\jbr"
+    if (Test-Path $studioJbr) {
+        $env:JAVA_HOME = $studioJbr
+        Write-Host "Using detected Android Studio JBR: $studioJbr" -ForegroundColor Cyan
+    }
+}
 
 Write-Host "[1/3] Running frontend verification..." -ForegroundColor Cyan
 Push-Location $RepoRoot

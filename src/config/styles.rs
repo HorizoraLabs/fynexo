@@ -111,8 +111,8 @@ impl Default for TopbarStyles {
             visible_on_mobile: false,
             layout: "deck".to_string(),
             bookmarks_bar: "always".to_string(),
-            height: "40px".to_string(),
-            titlebar_height: "42px".to_string(),
+            height: "36px".to_string(),
+            titlebar_height: "38px".to_string(),
             vertical_width: "216px".to_string(),
             show_copy_btn: true,
             show_star_btn: true,
@@ -145,7 +145,7 @@ pub struct TabStyles {
 impl Default for TabStyles {
     fn default() -> Self {
         Self {
-            height: "30px".to_string(),
+            height: "28px".to_string(),
             width: "204px".to_string(),
             min_width: "88px".to_string(),
             gap: "4px".to_string(),
@@ -308,6 +308,8 @@ pub struct NewtabStyles {
     pub subtitle: String,
     pub show_clock: bool,
     pub use_24h_clock: bool,
+    #[serde(default = "default_true")]
+    pub show_greeting: bool,
     pub show_shortcuts: bool,
     /// `0` = responsive auto-fit grid; `2..=6` = fixed column count on desktop
     pub shortcuts_columns: u8,
@@ -328,6 +330,7 @@ impl Default for NewtabStyles {
             subtitle: "Modular studio browser · Deeply customizable UI & workflows".to_string(),
             show_clock: true,
             use_24h_clock: true,
+            show_greeting: true,
             show_shortcuts: true,
             shortcuts_columns: 0,
             show_history: true,

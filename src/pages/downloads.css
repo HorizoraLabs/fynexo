@@ -9,11 +9,16 @@
         html, body {
             width: 100%;
             min-height: 100dvh;
-            background: var(--dl-bg);
+            background-color: var(--dl-bg);
             color: var(--dl-fg);
             font-family: var(--font-sans);
             font-feature-settings: "cv02", "cv03", "cv04", "cv11";
             line-height: 1.45;
+        }
+        body {
+            background-image:
+                radial-gradient(ellipse 70% 38% at 50% -6%, color-mix(in srgb, var(--dl-accent) 11%, transparent), transparent 68%);
+            background-repeat: no-repeat;
         }
 
         button, input, a, label, [role="button"], .dl-card {
@@ -31,10 +36,10 @@
             position: sticky;
             top: var(--fnx-host-top-offset, 0px);
             z-index: 30;
-            background: color-mix(in srgb, var(--dl-bg) 92%, transparent);
-            backdrop-filter: blur(14px);
-            -webkit-backdrop-filter: blur(14px);
-            border-bottom: 1px solid var(--dl-border);
+            background: color-mix(in srgb, var(--dl-bg) 82%, transparent);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border-bottom: 1px solid color-mix(in srgb, var(--dl-fg) 7%, transparent);
         }
 
         .dl-header-inner {
@@ -269,8 +274,9 @@
             margin-bottom: 14px;
             padding: 10px 12px;
             border-radius: var(--r-lg);
-            background: var(--dl-panel);
-            border: 1px solid var(--dl-border);
+            background: color-mix(in srgb, var(--dl-panel) 74%, transparent);
+            border: 1px solid color-mix(in srgb, var(--dl-fg) 8%, transparent);
+            border-top-color: color-mix(in srgb, var(--dl-fg) 13%, transparent);
         }
 
         .dl-turbo-bar .dl-search-input {
@@ -290,8 +296,9 @@
             gap: 14px;
             padding: 13px 15px;
             border-radius: var(--r-lg);
-            background: var(--dl-panel);
-            border: 1px solid var(--dl-border);
+            background: color-mix(in srgb, var(--dl-panel) 74%, transparent);
+            border: 1px solid color-mix(in srgb, var(--dl-fg) 8%, transparent);
+            border-top-color: color-mix(in srgb, var(--dl-fg) 13%, transparent);
             transition: border-color 0.14s ease, background 0.14s ease;
         }
 

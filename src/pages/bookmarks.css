@@ -9,11 +9,16 @@
         html, body {
             width: 100%;
             min-height: 100dvh;
-            background: var(--bm-bg);
+            background-color: var(--bm-bg);
             color: var(--bm-fg);
             font-family: var(--font-sans);
             font-feature-settings: "cv02", "cv03", "cv04", "cv11";
             line-height: 1.45;
+        }
+        body {
+            background-image:
+                radial-gradient(ellipse 70% 38% at 50% -6%, color-mix(in srgb, var(--bm-accent) 11%, transparent), transparent 68%);
+            background-repeat: no-repeat;
         }
 
         button, input, a, label, [role="button"], .bm-card {
@@ -29,12 +34,12 @@
 
         .bm-header {
             position: sticky;
-            top: 0;
+            top: var(--fnx-host-top-offset, 0px);
             z-index: 30;
-            background: color-mix(in srgb, var(--bm-bg) 92%, transparent);
-            backdrop-filter: blur(14px);
-            -webkit-backdrop-filter: blur(14px);
-            border-bottom: 1px solid var(--bm-border);
+            background: color-mix(in srgb, var(--bm-bg) 82%, transparent);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border-bottom: 1px solid color-mix(in srgb, var(--bm-fg) 7%, transparent);
         }
 
         .bm-header-inner {
@@ -306,8 +311,9 @@
         }
 
         .bm-card {
-            background: var(--bm-surface);
-            border: 1px solid var(--bm-border);
+            background: color-mix(in srgb, var(--bm-surface) 74%, transparent);
+            border: 1px solid color-mix(in srgb, var(--bm-fg) 8%, transparent);
+            border-top-color: color-mix(in srgb, var(--bm-fg) 13%, transparent);
             border-radius: var(--r-lg);
             overflow: hidden;
         }
@@ -318,8 +324,8 @@
             justify-content: space-between;
             gap: 8px;
             padding: 10px 14px;
-            border-bottom: 1px solid var(--bm-border);
-            background: color-mix(in srgb, var(--bm-bg) 42%, var(--bm-surface));
+            border-bottom: 1px solid color-mix(in srgb, var(--bm-fg) 6%, transparent);
+            background: color-mix(in srgb, var(--bm-fg) 2.5%, transparent);
         }
 
         .bm-group-title {

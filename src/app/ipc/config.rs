@@ -700,9 +700,14 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             }
             #[cfg(target_os = "android")]
             {
+                let tok = serde_json::to_string(super::super::security::bridge_token())
+                    .unwrap_or_else(|_| "\"\"".to_string());
                 let _ = proxy.send_event(UserEvent::EvalScript {
                     win_id: 1,
-                    script: "if(window.__fynexo_android__&&typeof window.__fynexo_android__.openDownloads==='function'){window.__fynexo_android__.openDownloads();}".to_string(),
+                    script: format!(
+                        "if(typeof window.__fynexo_android_call__==='function'){{window.__fynexo_android_call__('openDownloads',null,null,{});}}else if(window.__fynexo_android__&&typeof window.__fynexo_android__.openDownloads==='function'){{window.__fynexo_android__.openDownloads();}}",
+                        tok
+                    ),
                 });
             }
             #[cfg(not(any(target_os = "windows", target_os = "android")))]
@@ -745,9 +750,14 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 #[cfg(target_os = "android")]
                 {
                     let _ = fname;
+                    let tok = serde_json::to_string(super::super::security::bridge_token())
+                        .unwrap_or_else(|_| "\"\"".to_string());
                     let _ = proxy.send_event(UserEvent::EvalScript {
                         win_id: 1,
-                        script: "if(window.__fynexo_android__&&typeof window.__fynexo_android__.openDownloads==='function'){window.__fynexo_android__.openDownloads();}".to_string(),
+                        script: format!(
+                            "if(typeof window.__fynexo_android_call__==='function'){{window.__fynexo_android_call__('openDownloads',null,null,{});}}else if(window.__fynexo_android__&&typeof window.__fynexo_android__.openDownloads==='function'){{window.__fynexo_android__.openDownloads();}}",
+                            tok
+                        ),
                     });
                 }
                 #[cfg(not(any(target_os = "windows", target_os = "android")))]
@@ -776,9 +786,14 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 #[cfg(target_os = "android")]
                 {
                     let _ = fname;
+                    let tok = serde_json::to_string(super::super::security::bridge_token())
+                        .unwrap_or_else(|_| "\"\"".to_string());
                     let _ = proxy.send_event(UserEvent::EvalScript {
                         win_id: 1,
-                        script: "if(window.__fynexo_android__&&typeof window.__fynexo_android__.openDownloads==='function'){window.__fynexo_android__.openDownloads();}".to_string(),
+                        script: format!(
+                            "if(typeof window.__fynexo_android_call__==='function'){{window.__fynexo_android_call__('openDownloads',null,null,{});}}else if(window.__fynexo_android__&&typeof window.__fynexo_android__.openDownloads==='function'){{window.__fynexo_android__.openDownloads();}}",
+                            tok
+                        ),
                     });
                 }
                 #[cfg(not(any(target_os = "windows", target_os = "android")))]
@@ -1405,6 +1420,10 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     }
                     if let Some(v) = nt_obj.get("use_24h_clock").and_then(|v| v.as_bool()) {
                         locked.styles.newtab.use_24h_clock = v;
+                        styles_dirty = true;
+                    }
+                    if let Some(v) = nt_obj.get("show_greeting").and_then(|v| v.as_bool()) {
+                        locked.styles.newtab.show_greeting = v;
                         styles_dirty = true;
                     }
                     if let Some(v) = nt_obj.get("show_shortcuts").and_then(|v| v.as_bool()) {

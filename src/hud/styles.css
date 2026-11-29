@@ -707,6 +707,8 @@
                     max-height: calc(100dvh - 64px);
                     overflow-y: auto;
                     overscroll-behavior: contain;
+                    -webkit-overflow-scrolling: touch;
+                    touch-action: pan-y;
                     background: var(--fnx-panel);
                     border: 1px solid var(--fnx-border-hover);
                     border-top-color: color-mix(in srgb, var(--fnx-fg) 18%, var(--fnx-border-hover));
@@ -1245,7 +1247,7 @@
                     background: transparent;
                     border: none;
                     color: var(--fnx-fg);
-                    opacity: 0.84;
+                    opacity: 0.72;
                     width: 44px;
                     height: 100%;
                     display: flex;
@@ -1767,6 +1769,8 @@
                     padding: 6px;
                     overflow-y: auto;
                     overscroll-behavior: contain;
+                    -webkit-overflow-scrolling: touch;
+                    touch-action: pan-y;
                 }
                 .fnx-suggest-row {
                     width: 100%;

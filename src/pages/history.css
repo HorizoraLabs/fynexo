@@ -9,11 +9,16 @@
         html, body {
             width: 100%;
             min-height: 100dvh;
-            background: var(--ht-bg);
+            background-color: var(--ht-bg);
             color: var(--ht-fg);
             font-family: var(--font-sans);
             font-feature-settings: "cv02", "cv03", "cv04", "cv11";
             line-height: 1.45;
+        }
+        body {
+            background-image:
+                radial-gradient(ellipse 70% 38% at 50% -6%, color-mix(in srgb, var(--ht-accent) 11%, transparent), transparent 68%);
+            background-repeat: no-repeat;
         }
 
         button, input, select, a, label, [role="button"], .ht-row {
@@ -29,12 +34,12 @@
 
         .ht-header {
             position: sticky;
-            top: 0;
+            top: var(--fnx-host-top-offset, 0px);
             z-index: 30;
-            background: color-mix(in srgb, var(--ht-bg) 92%, transparent);
-            backdrop-filter: blur(14px);
-            -webkit-backdrop-filter: blur(14px);
-            border-bottom: 1px solid var(--ht-border);
+            background: color-mix(in srgb, var(--ht-bg) 82%, transparent);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border-bottom: 1px solid color-mix(in srgb, var(--ht-fg) 7%, transparent);
         }
 
         .ht-header-inner {
@@ -370,8 +375,9 @@
         }
 
         .ht-card {
-            background: var(--ht-surface);
-            border: 1px solid var(--ht-border);
+            background: color-mix(in srgb, var(--ht-surface) 74%, transparent);
+            border: 1px solid color-mix(in srgb, var(--ht-fg) 8%, transparent);
+            border-top-color: color-mix(in srgb, var(--ht-fg) 13%, transparent);
             border-radius: var(--r-lg);
             overflow: hidden;
         }
@@ -382,8 +388,8 @@
             justify-content: space-between;
             gap: 10px;
             padding: 10px 14px;
-            border-bottom: 1px solid var(--ht-border);
-            background: color-mix(in srgb, var(--ht-bg) 42%, var(--ht-surface));
+            border-bottom: 1px solid color-mix(in srgb, var(--ht-fg) 6%, transparent);
+            background: color-mix(in srgb, var(--ht-fg) 2.5%, transparent);
         }
 
         .ht-group-title-wrap {

@@ -106,6 +106,16 @@
       typeof window.__fynexo_android__.cloudSyncRequest === 'function'
          ? window.__fynexo_android__.cloudSyncRequest.bind(window.__fynexo_android__)
          : null;
+   const __fnxAndroidFlushExports =
+      window.__fynexo_android__ &&
+      typeof window.__fynexo_android__.flushPendingExports === 'function'
+         ? window.__fynexo_android__.flushPendingExports.bind(window.__fynexo_android__)
+         : null;
+   const __fnxAndroidCaptureScreenshot =
+      window.__fynexo_android__ &&
+      typeof window.__fynexo_android__.captureScreenshot === 'function'
+         ? window.__fynexo_android__.captureScreenshot.bind(window.__fynexo_android__)
+         : null;
    let lastAndroidBarThemeSig = '';
 
    function triggerAndroidHaptic(kind) {
@@ -206,6 +216,20 @@
       }
       exposeReadOnly(name, guarded);
    }
+
+   exposeBridge('__fynexo_android_call__', function (method, a1, a2) {
+      try {
+         if (method === 'captureScreenshot' && __fnxAndroidCaptureScreenshot) {
+            __fnxAndroidCaptureScreenshot(!!a1, !!a2);
+         } else if (method === 'flushPendingExports' && __fnxAndroidFlushExports) {
+            __fnxAndroidFlushExports();
+         } else if (method === 'printPage' && __fnxAndroidPrintPage) {
+            __fnxAndroidPrintPage(String(a1 || document.title || 'Fynexo Page'));
+         } else if (method === 'openDownloads' && __fnxAndroidOpenDownloads) {
+            __fnxAndroidOpenDownloads();
+         }
+      } catch (_) {}
+   });
 
    __FNX_ICONS__;
 
@@ -412,6 +436,30 @@
       }
       trapGlobalProp('ytInitialPlayerResponse');
       trapGlobalProp('ytInitialData');
+
+      // Surgical JSON.parse hook: catches m.youtube.com inline escaped JSON & XHR/player payloads before ads queue
+      try {
+         const origJsonParse = JSON.parse;
+         JSON.parse = function (text, reviver) {
+            const parsed = origJsonParse.call(this, text, reviver);
+            if (
+               parsed &&
+               typeof parsed === 'object' &&
+               typeof text === 'string' &&
+               text.length > 64 &&
+               shouldStripYtAds() &&
+               (text.includes('adPlacements') ||
+                  text.includes('playerAds') ||
+                  text.includes('adSlots') ||
+                  text.includes('adBreakHeartbeatParams'))
+            ) {
+               try {
+                  pruneYtObj(parsed, 0);
+               } catch (_) {}
+            }
+            return parsed;
+         };
+      } catch (_) {}
 
       if (typeof window.fetch === 'function') {
          const origFetch = window.fetch.bind(window);
@@ -1660,15 +1708,15 @@
    function computeDesktopTopHeight() {
       const tb = styles.topbar || {};
       const isDeck = (tb.layout || 'deck').toLowerCase() === 'deck';
-      const navH = tb.height || '40px';
-      const titlebarH = tb.titlebar_height || '42px';
+      const navH = tb.height || '36px';
+      const titlebarH = tb.titlebar_height || '38px';
       const bmShown = isBookmarksBarShown();
       if (isDeck) {
          return bmShown
-            ? `calc(${titlebarH} + ${navH} + 29px)`
+            ? `calc(${titlebarH} + ${navH} + 27px)`
             : `calc(${titlebarH} + ${navH} + 1px)`;
       }
-      return bmShown ? `calc(${navH} + 29px)` : `calc(${navH} + 1px)`;
+      return bmShown ? `calc(${navH} + 27px)` : `calc(${navH} + 1px)`;
    }
 
    function resolveSiteOverrideKey() {
@@ -2347,7 +2395,19 @@
          (!isFullscreen || isTopbarPeek);
       const liveTopOffset = showDeskTop ? computeDesktopTopHeight() : '0px';
       const addrWidth = ab.width || '340px';
-      const tabRadius = ts.border_radius || '6px';
+      const tabRadius = ts.border_radius || '8px';
+      const resolvedChromeBg =
+         !tb.background || tb.background === 'var(--fnx-panel)'
+            ? 'color-mix(in srgb, var(--fnx-panel) 54%, var(--fnx-bg))'
+            : tb.background;
+      const resolvedAddrBg =
+         !ab.background || ab.background === 'var(--fnx-surface)'
+            ? 'color-mix(in srgb, var(--fnx-fg) 4.8%, transparent)'
+            : ab.background;
+      const resolvedAddrBorder =
+         !ab.border || ab.border === '1px solid var(--fnx-border)'
+            ? '1px solid color-mix(in srgb, var(--fnx-fg) 9%, transparent)'
+            : ab.border;
 
       const nextDynCss = `
             :host, #__fynexo_shell__ {
@@ -2372,8 +2432,8 @@
             }
 
             #__fynexo_topbar__ {
-                background: ${tb.background || 'var(--fnx-panel)'};
-                border-bottom: ${tb.border_bottom && tb.border_bottom !== '1px solid var(--fnx-border)' ? tb.border_bottom : '1px solid color-mix(in srgb, var(--fnx-fg) 11%, var(--fnx-panel))'};
+                background: ${resolvedChromeBg};
+                border-bottom: ${tb.border_bottom && tb.border_bottom !== '1px solid var(--fnx-border)' ? tb.border_bottom : '1px solid color-mix(in srgb, var(--fnx-fg) 6%, var(--fnx-bg))'};
                 transition: border-color 0.18s ease, box-shadow 0.18s ease;
                 ${tb.custom_css || ''}
             }
@@ -2405,10 +2465,10 @@
                 `
                       : `
                 display: ${isDeck ? 'flex' : 'none'};
-                height: ${tb.titlebar_height || '42px'};
+                height: ${tb.titlebar_height || '38px'};
                 padding: 0 0 0 10px;
                 background: var(--fnx-bg);
-                border-bottom: 1px solid color-mix(in srgb, var(--fnx-fg) 4%, transparent);
+                border-bottom: 1px solid color-mix(in srgb, var(--fnx-fg) 3.5%, transparent);
                 `
                 }
             }
@@ -2452,13 +2512,13 @@
             }
 
             #__fynexo_win_controls__ {
-                height: ${isDeck ? tb.titlebar_height || '42px' : '100%'};
+                height: ${isDeck ? tb.titlebar_height || '38px' : '100%'};
             }
 
             #__fynexo_nav_row__ {
-                height: ${tb.height || '40px'};
+                height: ${tb.height || '36px'};
                 padding: 0 ${isDeck || isVert ? tb.padding_x || '10px' : '0'};
-                background: ${tb.background || 'var(--fnx-panel)'};
+                background: ${resolvedChromeBg};
             }
 
             ${
@@ -2475,8 +2535,8 @@
                 justify-content: flex-end !important;
             }
             #__fynexo_center_zone__ {
-                flex: 0 1 clamp(320px, 46vw, 560px) !important;
-                width: clamp(320px, 46vw, 560px) !important;
+                flex: 0 1 clamp(300px, 42vw, 520px) !important;
+                width: clamp(300px, 42vw, 520px) !important;
             }
             `
                   : ''
@@ -2489,9 +2549,9 @@
 
             #__fynexo_bm_row__ {
                 display: ${bmShown ? 'flex' : 'none'};
-                height: 28px;
+                height: 26px;
                 padding: 0 ${tb.padding_x || '8px'} 0 12px;
-                background: ${tb.background || 'var(--fnx-panel)'};
+                background: ${resolvedChromeBg};
                 border-top: none;
             }
 
@@ -2529,11 +2589,11 @@
             }
 
             .fnx-tab-item.active {
-                height: ${ts.height || (isDeck ? '30px' : '28px')};
-                border: 1px solid color-mix(in srgb, var(--fnx-border-hover) 68%, transparent);
-                border-top-color: color-mix(in srgb, var(--fnx-fg) 22%, var(--fnx-border-hover));
-                background: var(--fnx-tab-active, var(--fnx-elevated));
-                box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
+                height: ${ts.height || '28px'};
+                border: 1px solid color-mix(in srgb, var(--fnx-fg) 9%, transparent);
+                border-top-color: color-mix(in srgb, var(--fnx-fg) 16%, transparent);
+                background: color-mix(in srgb, var(--fnx-tab-active, var(--fnx-elevated)) 84%, var(--fnx-bg));
+                box-shadow: 0 1px 6px rgba(0, 0, 0, 0.22);
                 color: var(--fnx-fg);
                 z-index: 2;
             }
@@ -2572,31 +2632,32 @@
             }
 
             #__fynexo_addr_slot__ {
-                height: ${ab.height || '29px'};
+                height: ${ab.height || '28px'};
                 width: 100%;
-                max-width: ${isDeck ? 'clamp(320px, 46vw, 560px)' : '38vw'};
+                max-width: ${isDeck ? 'clamp(300px, 42vw, 520px)' : '38vw'};
                 border-radius: ${ab.border_radius || '8px'};
-                background: ${ab.background || 'color-mix(in srgb, var(--fnx-surface) 92%, var(--fnx-bg))'};
-                border: ${ab.border || '1px solid color-mix(in srgb, var(--fnx-border-hover) 68%, var(--fnx-border))'};
-                box-shadow: inset 0 1px 0 color-mix(in srgb, var(--fnx-fg) 5%, transparent);
+                background: ${resolvedAddrBg};
+                border: ${resolvedAddrBorder};
+                box-shadow: inset 0 1px 0 color-mix(in srgb, var(--fnx-fg) 4%, transparent);
                 font-size: ${ab.font_size || '12.5px'};
                 box-sizing: border-box;
                 transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease, opacity 0.14s ease;
                 ${ab.custom_css || ''}
             }
             #__fynexo_addr_slot__:hover:not(.editing) {
-                background: color-mix(in srgb, var(--fnx-surface) 75%, var(--fnx-elevated));
-                border-color: var(--fnx-border-hover);
+                background: color-mix(in srgb, var(--fnx-fg) 7.5%, transparent);
+                border-color: color-mix(in srgb, var(--fnx-fg) 15%, transparent);
                 opacity: 1;
             }
             #__fynexo_addr_slot__.is-newtab-route:not(.editing) {
-                background: color-mix(in srgb, var(--fnx-surface) 58%, var(--fnx-panel));
-                border-color: color-mix(in srgb, var(--fnx-border) 78%, transparent);
-                opacity: 0.78;
+                background: color-mix(in srgb, var(--fnx-fg) 2.8%, transparent);
+                border-color: color-mix(in srgb, var(--fnx-fg) 6%, transparent);
+                box-shadow: none;
+                opacity: 0.72;
             }
             #__fynexo_addr_slot__.is-newtab-route:not(.editing):hover {
-                background: var(--fnx-surface);
-                border-color: var(--fnx-border-hover);
+                background: color-mix(in srgb, var(--fnx-fg) 6.5%, transparent);
+                border-color: color-mix(in srgb, var(--fnx-fg) 14%, transparent);
                 opacity: 1;
             }
             #__fynexo_addr_slot__.editing {
@@ -3084,9 +3145,18 @@
       activeModeMatch = resolveActiveModeProfile();
       if (activeModeMatch && activeModeMatch.profile) {
          const p = activeModeMatch.profile;
+         const isAutoMode = !!activeModeMatch.auto;
          for (let i = 0; i < MODE_BOOL_KEYS.length; i++) {
             const k = MODE_BOOL_KEYS[i];
-            if (typeof p[k] === 'boolean') {
+            if (typeof p[k] !== 'boolean') continue;
+            // Never let a mode profile's `false` overwrite user-enabled global features (e.g. Smart Force Dark / Adblock)
+            if (k === 'force_dark' || k === 'adblock') {
+               if (p[k] === true && !isAutoMode) {
+                  config[k] = true;
+               }
+            } else if (isAutoMode) {
+               if (p[k] === true) config[k] = true;
+            } else {
                config[k] = p[k];
             }
          }
@@ -7932,7 +8002,7 @@
          );
          btnAddTab.id = '__fynexo_btn_newtab__';
          btnAddTab.style.cssText =
-            'width: 28px; height: 28px; margin: 0 4px 0 2px; border-radius: 7px; align-self: center; flex-shrink: 0;';
+            'width: 26px; height: 26px; margin: 0 3px 0 6px; border-radius: 8px; align-self: center; flex-shrink: 0;';
 
          const dragRegion = document.createElement('div');
          dragRegion.style.cssText = 'flex: 1; min-width: 24px; height: 100%;';
@@ -7973,7 +8043,7 @@
          );
          btnTabSearch.id = '__fynexo_btn_tab_search__';
          btnTabSearch.style.cssText =
-            'width: 26px; height: 26px; margin: 0 2px; border-radius: 7px; align-self: center; flex-shrink: 0;';
+            'width: 26px; height: 26px; margin: 0 2px; border-radius: 8px; align-self: center; flex-shrink: 0;';
 
          tabsDeckCluster.appendChild(tabsContainer);
          tabsDeckCluster.appendChild(btnAddTab);
@@ -9021,18 +9091,6 @@
          }
          const qBtnTranslate = makeQuickTile('translate', 'Translate', '翻译', () => triggerPageTranslate());
          const qBtnFullShot = makeQuickTile('camera', 'Full shot', '长截图', () => {
-            if (isMobilePlatform()) {
-               const cur = canonicalCurrentUrl();
-               if (cur && !isInternalAny(cur)) {
-                  const tObj = IS_HUD_SHELL ? getActiveTabObj() : null;
-                  const title = (tObj && tObj.title) || document.title || formatHostLabel(cur);
-                  if (__fnxAndroidShareUrl) {
-                     try { __fnxAndroidShareUrl(title, cur); return; } catch (_) {}
-                  }
-                  copyTextToClipboard(cleanTrackingUrlForCopy(cur), isZh() ? '已复制分享链接' : 'Link copied');
-               }
-               return;
-            }
             sendIpc({ type: 'CAPTURE_FULL_SCREENSHOT' });
          });
          const qBtnMarkdown = makeQuickTile('markdown', 'Save MD', '存 MD', () => triggerExportMarkdown());
@@ -9133,7 +9191,6 @@
             '截取可见区域 (PNG)',
             moreToolsDrawer,
          );
-         screenshotMenuItem.classList.add('fnx-desktop-only-row');
 
          const savePdfMenuItem = addMenuItem(
             'fileText',
@@ -9145,7 +9202,6 @@
             '导出网页为 PDF',
             moreToolsDrawer,
          );
-         savePdfMenuItem.classList.add('fnx-desktop-only-row');
 
          const shareMenuItem = addMenuItem(
             'share',
@@ -9345,12 +9401,7 @@
                btn.disabled = !isWebPage;
             });
             qBtnTranslate.title = zh ? '原地双语翻译当前网页' : 'Translate page in-place (bilingual)';
-            qBtnFullShot.lastChild.textContent = isMobilePlatform()
-               ? (zh ? '分享' : 'Share')
-               : (zh ? '长截图' : 'Full shot');
-            qBtnFullShot.title = isMobilePlatform()
-               ? (zh ? '分享当前网页链接' : 'Share current page')
-               : (zh ? '截取整页滚动长图 (PNG)' : 'Capture full-page scrolling screenshot (PNG)');
+            qBtnFullShot.title = zh ? '截取整页滚动长图 (PNG)' : 'Capture full-page scrolling screenshot (PNG)';
             qBtnMarkdown.title = zh ? '提取正文并导出为 Markdown (.md)' : 'Export article as Markdown (.md)';
             qBtnQr.title = zh ? '本地离线生成当前网页二维码' : 'Generate offline QR code for this page';
             shareMenuItem.classList.toggle('disabled', !isWebPage);
@@ -12997,7 +13048,7 @@
 
          const bmSep = document.createElement('span');
          bmSep.style.cssText =
-            'width: 1px; height: 13px; background: var(--fnx-border); margin: 0 3px; flex-shrink: 0;';
+            'width: 1px; height: 12px; background: color-mix(in srgb, var(--fnx-fg) 9%, transparent); margin: 0 4px; flex-shrink: 0;';
          bmRow.appendChild(bmSep);
 
          const bmList = document.createElement('div');
@@ -13006,7 +13057,7 @@
 
          const bmSepRight = document.createElement('span');
          bmSepRight.style.cssText =
-            'width: 1px; height: 13px; background: var(--fnx-border); margin: 0 3px; flex-shrink: 0;';
+            'width: 1px; height: 12px; background: color-mix(in srgb, var(--fnx-fg) 9%, transparent); margin: 0 4px; flex-shrink: 0;';
          bmRow.appendChild(bmSepRight);
 
          const bmAddBtn = document.createElement('button');
@@ -13398,13 +13449,52 @@
             let ptrActive = false;
             let ptrPullDist = 0;
             let ptrArmedHaptic = false;
-            function hasScrolledAncestor(el) {
-               let node = el;
+            function hasScrolledAncestor(ev) {
+               const path =
+                  ev && typeof ev.composedPath === 'function' ? ev.composedPath() : null;
+               if (path && path.length) {
+                  for (let i = 0; i < path.length; i++) {
+                     const node = path[i];
+                     if (!node || node === document || node === window || node === document.body || node === document.documentElement) {
+                        continue;
+                     }
+                     try {
+                        if (typeof node.scrollTop === 'number' && node.scrollTop > 2) return true;
+                     } catch (_) {}
+                  }
+                  return false;
+               }
+               let node = ev ? ev.target : null;
                while (node && node !== document.body && node !== document.documentElement) {
                   try {
                      if (node.scrollTop > 2) return true;
                   } catch (_) {}
                   node = node.parentElement;
+               }
+               return false;
+            }
+            function isTouchBlockedByHudOrOverlay(ev) {
+               if (
+                  isDrawerOpen ||
+                  isModalActive ||
+                  isInlineActive ||
+                  isReaderOpen ||
+                  isFindOpen ||
+                  (isAnyNavPopoverOpenRef && isAnyNavPopoverOpenRef()) ||
+                  (isLongPressSheetOpenRef && isLongPressSheetOpenRef()) ||
+                  (isQrOpenRef && isQrOpenRef()) ||
+                  (isClearDataOpenRef && isClearDataOpenRef()) ||
+                  (isHistoryOpenRef && isHistoryOpenRef()) ||
+                  (isDevDrawerOpenRef && isDevDrawerOpenRef()) ||
+                  (isPromptOpenRef && isPromptOpenRef())
+               ) {
+                  return true;
+               }
+               if (ev) {
+                  if (ev.target === host) return true;
+                  if (typeof ev.composedPath === 'function' && ev.composedPath().indexOf(host) !== -1) {
+                     return true;
+                  }
                }
                return false;
             }
@@ -13414,11 +13504,11 @@
                   if (
                      (!isMobilePlatform() && window.innerWidth > 768) ||
                      isInternalAny() ||
-                     isReaderOpen ||
+                     isTouchBlockedByHudOrOverlay(e) ||
                      !e.touches ||
                      e.touches.length !== 1 ||
                      (window.scrollY || document.documentElement.scrollTop || 0) > 2 ||
-                     hasScrolledAncestor(e.target)
+                     hasScrolledAncestor(e)
                   ) {
                      ptrActive = false;
                      return;
@@ -13435,8 +13525,12 @@
                'touchmove',
                (e) => {
                   if (!ptrActive || !e.touches || e.touches.length !== 1) return;
-                  if ((window.scrollY || document.documentElement.scrollTop || 0) > 2) {
+                  if (
+                     isTouchBlockedByHudOrOverlay(e) ||
+                     (window.scrollY || document.documentElement.scrollTop || 0) > 2
+                  ) {
                      ptrActive = false;
+                     ptrPullDist = 0;
                      ptrPill.style.display = 'none';
                      return;
                   }
@@ -20046,39 +20140,64 @@
                   copyTextToClipboard(selLocalTxt, isZh() ? '已复制选中文本' : 'Selection copied');
                   hideSel();
                };
+               const showSelectionBubbleNow = (evtTarget) => {
+                  try {
+                     if (config.selection_popup === false) return;
+                     if (evtTarget && evtTarget.closest && evtTarget.closest('#__fynexo_host__')) return;
+                     if (isEditableTarget(evtTarget || document.activeElement)) { hideSel(); return; }
+                     const sel = window.getSelection ? window.getSelection() : null;
+                     const txt = sel ? String(sel.toString() || '').trim() : '';
+                     if (!sel || sel.isCollapsed || txt.length < 2 || txt.length > 600) { hideSel(); return; }
+                     const rect = sel.rangeCount > 0 ? sel.getRangeAt(0).getBoundingClientRect() : null;
+                     if (!rect || (rect.width === 0 && rect.height === 0)) { hideSel(); return; }
+                     selLocalTxt = txt;
+                     const zh = isZh();
+                     bTr.textContent = zh ? '翻译' : 'Translate';
+                     bSr.textContent = zh ? '搜索' : 'Search';
+                     bCp.textContent = zh ? '复制' : 'Copy';
+                     selRes.style.display = 'none';
+                     selRes.textContent = '';
+                     const vw = window.innerWidth || 1024;
+                     const vh = window.innerHeight || 720;
+                     const left = Math.max(10, Math.min(vw - 210, Math.round(rect.left + rect.width / 2 - 86)));
+                     // On mobile, place below selection so we stay clear of Android's native top selection toolbar
+                     const top = isMobilePlatform()
+                        ? (rect.bottom + 56 < vh - 72 ? Math.round(rect.bottom + 14) : Math.max(12, Math.round(rect.top - 50)))
+                        : (rect.top > 56 ? Math.round(rect.top - 44) : Math.round(rect.bottom + 10));
+                     selBox.style.left = left + 'px';
+                     selBox.style.top = Math.max(8, top) + 'px';
+                     selBox.style.display = 'flex';
+                  } catch (_) {}
+               };
+               let selChangeTimer = null;
                document.addEventListener('mouseup', (e) => {
                   if (config.selection_popup === false) return;
                   if (e && e.target && e.target.closest && e.target.closest('#__fynexo_host__')) return;
                   if (isEditableTarget(e && e.target)) { hideSel(); return; }
-                  setTimeout(() => {
-                     try {
-                        const sel = window.getSelection ? window.getSelection() : null;
-                        const txt = sel ? String(sel.toString() || '').trim() : '';
-                        if (!sel || sel.isCollapsed || txt.length < 2 || txt.length > 600) { hideSel(); return; }
-                        const rect = sel.rangeCount > 0 ? sel.getRangeAt(0).getBoundingClientRect() : null;
-                        if (!rect || (rect.width === 0 && rect.height === 0)) { hideSel(); return; }
-                        selLocalTxt = txt;
-                        const zh = isZh();
-                        bTr.textContent = zh ? '翻译' : 'Translate';
-                        bSr.textContent = zh ? '搜索' : 'Search';
-                        bCp.textContent = zh ? '复制' : 'Copy';
-                        selRes.style.display = 'none';
-                        selRes.textContent = '';
-                        const vw = window.innerWidth || 1024;
-                        const left = Math.max(10, Math.min(vw - 210, Math.round(rect.left + rect.width / 2 - 86)));
-                        const top = rect.top > 56 ? Math.round(rect.top - 44) : Math.round(rect.bottom + 10);
-                        selBox.style.left = left + 'px';
-                        selBox.style.top = Math.max(8, top) + 'px';
-                        selBox.style.display = 'flex';
-                     } catch (_) {}
-                  }, 25);
+                  setTimeout(() => showSelectionBubbleNow(e && e.target), 25);
                }, true);
-               document.addEventListener('mousedown', (e) => {
+               document.addEventListener('selectionchange', () => {
+                  if (!isMobilePlatform() && window.innerWidth > 768) return;
+                  if (config.selection_popup === false) return;
+                  if (selChangeTimer) { clearTimeout(selChangeTimer); selChangeTimer = null; }
+                  const sel = window.getSelection ? window.getSelection() : null;
+                  if (!sel || sel.isCollapsed) {
+                     if (selBox.style.display === 'flex' && selRes.style.display !== 'block') hideSel();
+                     return;
+                  }
+                  selChangeTimer = setTimeout(() => {
+                     selChangeTimer = null;
+                     showSelectionBubbleNow(null);
+                  }, 260);
+               });
+               const dismissSelOutside = (e) => {
                   if (selBox.style.display === 'none') return;
                   const path = e && typeof e.composedPath === 'function' ? e.composedPath() : [];
                   if (path.includes(selBox)) return;
                   hideSel();
-               }, true);
+               };
+               document.addEventListener('mousedown', dismissSelOutside, true);
+               document.addEventListener('touchstart', dismissSelOutside, { passive: true, capture: true });
                window.addEventListener('scroll', hideSel, { passive: true });
             }
 
@@ -20124,7 +20243,10 @@
 
          // Single Combined IPC Sync on Boot (with resilient retry if window.ipc is delayed)
          function sendBootSyncWhenReady(retries) {
-            if (window.ipc && typeof window.ipc.postMessage === 'function') {
+            if (
+               __fnxIpcPost ||
+               (window.ipc && typeof window.ipc.postMessage === 'function')
+            ) {
                sendIpc({ type: 'BOOT_SYNC' });
             } else if (retries < 30) {
                setTimeout(() => sendBootSyncWhenReady(retries + 1), 40);

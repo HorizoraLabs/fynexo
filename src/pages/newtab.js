@@ -224,7 +224,7 @@
             wrap.appendChild(fb);
 
             if (!brandSvg && parsed && (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname) {
-                const googleSrc = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(parsed.hostname)}&sz=32`;
+                const googleSrc = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(parsed.hostname)}&sz=64`;
                 const directSrc = `${parsed.origin}/favicon.ico`;
 
                 const tryLoadFavicon = (src, timeoutMs, onFail) => {
@@ -367,33 +367,63 @@
             return (0.2126 * r + 0.7152 * g + 0.0722 * b) > 140;
         }
 
+        function greetingForHour(hour, zh) {
+            if (hour >= 5 && hour < 12) return zh ? '早上好' : 'Good morning';
+            if (hour >= 12 && hour < 14) return zh ? '中午好' : 'Good afternoon';
+            if (hour >= 14 && hour < 18) return zh ? '下午好' : 'Good afternoon';
+            if (hour >= 18 && hour < 23) return zh ? '晚上好' : 'Good evening';
+            return zh ? '夜深了' : 'Good night';
+        }
+
         function updateClock() {
             const nt = (styles && styles.newtab) || {};
             const clockWrap = document.getElementById('ntClockWrap');
+            const greetingEl = document.getElementById('ntGreeting');
+            const metaSep = document.getElementById('ntMetaSep');
             const clockEl = document.getElementById('ntClock');
             const dateSub = document.getElementById('ntDateSub');
             const d = new Date();
             const zh = isZh();
             const wk = d.toLocaleDateString(zh ? 'zh-CN' : 'en-US', { weekday: zh ? 'short' : 'long' });
             const md = d.toLocaleDateString(zh ? 'zh-CN' : 'en-US', { month: 'short', day: 'numeric' });
-            const longDate = `${wk} · ${md}`;
+            const longDate = zh ? `${wk} ${md}` : `${wk}, ${md}`;
 
-            if (nt.show_clock === false) {
+            const showClock = nt.show_clock !== false;
+            const showGreeting = nt.show_greeting !== false;
+            if (!showClock && !showGreeting) {
                 clockWrap.style.display = 'none';
                 return;
             }
             clockWrap.style.display = 'flex';
+            clockWrap.classList.toggle('clock-hidden', !showClock);
 
-            let timeStr;
-            if (nt.use_24h_clock === false) {
-                let h = d.getHours();
-                const ampm = h >= 12 ? 'PM' : 'AM';
-                h = h % 12 || 12;
-                timeStr = `${h}:${String(d.getMinutes()).padStart(2, '0')} ${ampm}`;
-            } else {
-                timeStr = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+            if (greetingEl) {
+                if (showGreeting) {
+                    greetingEl.textContent = greetingForHour(d.getHours(), zh);
+                    greetingEl.style.display = '';
+                } else {
+                    greetingEl.style.display = 'none';
+                }
             }
-            clockEl.textContent = timeStr;
+            if (metaSep) {
+                metaSep.style.display = showGreeting ? '' : 'none';
+            }
+
+            if (showClock) {
+                let timeStr;
+                if (nt.use_24h_clock === false) {
+                    let h = d.getHours();
+                    const ampm = h >= 12 ? 'PM' : 'AM';
+                    h = h % 12 || 12;
+                    timeStr = `${h}:${String(d.getMinutes()).padStart(2, '0')} ${ampm}`;
+                } else {
+                    timeStr = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+                }
+                clockEl.textContent = timeStr;
+                clockEl.style.display = '';
+            } else {
+                clockEl.style.display = 'none';
+            }
             dateSub.textContent = longDate;
         }
 
@@ -462,7 +492,9 @@
 
             const grid = document.getElementById('bmGrid');
             const cols = Number(nt.shortcuts_columns) || 0;
-            grid.style.gridTemplateColumns = (cols >= 2 && cols <= 6) ? `repeat(${cols}, minmax(0, 1fr))` : '';
+            const fixedCols = cols >= 2 && cols <= 6;
+            grid.classList.toggle('bm-grid--fixed', fixedCols);
+            grid.style.gridTemplateColumns = fixedCols ? `repeat(${cols}, minmax(0, 1fr))` : '';
 
             const customCssEl = document.getElementById('__fynexo_newtab_custom_css__');
             if (customCssEl) customCssEl.textContent = nt.custom_css || '';
@@ -528,9 +560,9 @@
             const scLbl = document.getElementById('ntShortcutsLabel');
             if (scLbl) scLbl.textContent = zh ? '常用网站' : 'Shortcuts';
             const btnManageBm = document.getElementById('btnManageBm');
-            if (btnManageBm) btnManageBm.textContent = zh ? '全部书签 →' : 'Manage →';
+            if (btnManageBm) btnManageBm.textContent = zh ? '管理' : 'Manage';
             const btnToggleAdd = document.getElementById('btnToggleAddBm');
-            if (btnToggleAdd) btnToggleAdd.textContent = zh ? '+ 添加网站' : '+ Add';
+            if (btnToggleAdd) btnToggleAdd.textContent = zh ? '+ 添加' : '+ Add';
             const inpAddTitle = document.getElementById('addBmTitle');
             if (inpAddTitle) inpAddTitle.placeholder = zh ? '名称（可选）' : 'Name (optional)';
             const inpAddUrl = document.getElementById('addBmUrl');
@@ -540,7 +572,7 @@
             const histLbl = document.getElementById('ntHistLabel');
             if (histLbl) histLbl.textContent = zh ? '最近访问' : 'Recent';
             const btnManageHist = document.getElementById('btnManageHist');
-            if (btnManageHist) btnManageHist.textContent = zh ? '全部历史 →' : 'All →';
+            if (btnManageHist) btnManageHist.textContent = zh ? '全部' : 'All';
             const btnClearH = document.getElementById('btnClearHist');
             if (btnClearH) btnClearH.textContent = zh ? '清空' : 'Clear';
 
@@ -788,7 +820,7 @@
                 return;
             }
 
-            recentTopItems = dedupeHistoryItems(historyItems).slice(0, 6);
+            recentTopItems = dedupeHistoryItems(historyItems).slice(0, 5);
             if (recentTopItems.length === 0) {
                 sec.style.display = 'none';
                 return;
@@ -1730,6 +1762,7 @@
         const custBlurRange = document.getElementById('ntCustBlurRange');
         const modClockBtn = document.getElementById('ntModClock');
         const mod24hBtn = document.getElementById('ntMod24h');
+        const modGreetBtn = document.getElementById('ntModGreeting');
         const modScBtn = document.getElementById('ntModShortcuts');
         const modHistBtn = document.getElementById('ntModHistory');
 
@@ -1778,6 +1811,10 @@
             if (mod24hBtn) {
                 mod24hBtn.textContent = '24h';
                 mod24hBtn.classList.toggle('active', nt.use_24h_clock !== false);
+            }
+            if (modGreetBtn) {
+                modGreetBtn.textContent = zh ? '问候' : 'Greeting';
+                modGreetBtn.classList.toggle('active', nt.show_greeting !== false);
             }
             if (modScBtn) {
                 modScBtn.textContent = zh ? '常用' : 'Shortcuts';
@@ -1828,6 +1865,7 @@
             });
             if (modClockBtn) modClockBtn.onclick = () => patchNewtabPref({ show_clock: (styles.newtab && styles.newtab.show_clock) === false });
             if (mod24hBtn) mod24hBtn.onclick = () => patchNewtabPref({ use_24h_clock: (styles.newtab && styles.newtab.use_24h_clock) === false });
+            if (modGreetBtn) modGreetBtn.onclick = () => patchNewtabPref({ show_greeting: (styles.newtab && styles.newtab.show_greeting) === false });
             if (modScBtn) modScBtn.onclick = () => patchNewtabPref({ show_shortcuts: (styles.newtab && styles.newtab.show_shortcuts) === false });
             if (modHistBtn) modHistBtn.onclick = () => patchNewtabPref({ show_history: (styles.newtab && styles.newtab.show_history) === false });
             syncNewtabCustomizerUI();

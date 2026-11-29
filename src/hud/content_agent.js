@@ -179,6 +179,26 @@
             });
          } catch (_) {}
       });
+      try {
+         const origJsonParse = JSON.parse;
+         JSON.parse = function (text, reviver) {
+            const parsed = origJsonParse.call(this, text, reviver);
+            if (
+               parsed &&
+               typeof parsed === 'object' &&
+               typeof text === 'string' &&
+               text.length > 64 &&
+               shouldStrip() &&
+               (text.includes('adPlacements') ||
+                  text.includes('playerAds') ||
+                  text.includes('adSlots') ||
+                  text.includes('adBreakHeartbeatParams'))
+            ) {
+               try { pruneYtObj(parsed, 0); } catch (_) {}
+            }
+            return parsed;
+         };
+      } catch (_) {}
       if (typeof window.fetch === 'function') {
          const origFetch = window.fetch.bind(window);
          window.fetch = function (input, init) {
@@ -325,9 +345,17 @@
       const next = Object.assign({}, rawBaseConfig);
       const prof = resolveActiveModeProfile();
       if (prof) {
+         const isAutoMode = String(rawBaseConfig.active_mode || 'auto').trim().toLowerCase() === 'auto';
          for (let i = 0; i < MODE_BOOL_KEYS.length; i++) {
             const k = MODE_BOOL_KEYS[i];
-            if (typeof prof[k] === 'boolean') next[k] = prof[k];
+            if (typeof prof[k] !== 'boolean') continue;
+            if (k === 'force_dark' || k === 'adblock') {
+               if (prof[k] === true && !isAutoMode) next[k] = true;
+            } else if (isAutoMode) {
+               if (prof[k] === true) next[k] = true;
+            } else {
+               next[k] = prof[k];
+            }
          }
       }
       config = next;
