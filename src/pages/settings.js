@@ -102,7 +102,7 @@
         let themes = Array.isArray(boot.themes) ? boot.themes : [];
         let bookmarks = Array.isArray(boot.bookmarks) ? boot.bookmarks : [];
         let siteRules = Array.isArray(boot.site_rules) ? boot.site_rules : [];
-        let adblockCfg = Object.assign({ custom_blocked_domains: [], whitelisted_domains: [] }, boot.adblock || {});
+        let adblockCfg = Object.assign({ custom_blocked_domains: [], whitelisted_domains: [], cosmetic_rules: [], subscriptions: [] }, boot.adblock || {});
         let keybinds = Object.assign({}, DEFAULT_KEYBINDS, boot.keybinds || {});
 
         let themesDir = boot.themes_dir || 'themes/';
@@ -124,6 +124,13 @@
         let activeProfileId = String(boot.active_profile_id || 'default');
         let appVersion = String(boot.app_version || '0.1.0');
         let historyEntries = Array.isArray(boot.history) ? boot.history : [];
+        let sharedTabs = Array.isArray(boot.shared_tabs) ? boot.shared_tabs : [];
+        let vaultCount = Number(boot.vault_count) || 0;
+        let vaultEntries = [];
+        let vaultNeverHosts = [];
+        let vaultLoadedOnce = false;
+        let detectedBrowsers = [];
+        let browsersAutoScanned = false;
         let historyCount = historyEntries.length;
         let activeScFolder = '';
 
@@ -898,6 +905,105 @@
                 renderAdblockDomainLists();
                 sendIpc({ type: 'SAVE_ADBLOCK', adblock: adblockCfg });
                 showToast(zh ? `已移出白名单：${dom}` : `Removed ${dom} from whitelist`);
+            });
+
+            renderAdblockSubscriptionsAndCosmetics();
+        }
+
+        function renderAdblockSubscriptionsAndCosmetics() {
+            const zh = isZh();
+            setPlainRowI18n(
+                document.getElementById('lblAdblockSubs'),
+                '广告拦截规则订阅 (EasyList / Hosts)',
+                'Filter list subscriptions (EasyList / Hosts)'
+            );
+            setPlainRowI18n(
+                document.getElementById('hintAdblockSubs'),
+                '订阅社区广告与追踪器过滤列表（开启后后台每 24 小时自动静默更新，本地缓存零启动延迟）。',
+                'Subscribe to community ad & tracker filter lists (auto-refreshed every 24h in background).'
+            );
+            const btnUpd = document.getElementById('btnUpdateAdblockSubs');
+            if (btnUpd) btnUpd.textContent = zh ? '立即更新全部' : 'Update all lists';
+            const btnAddSub = document.getElementById('btnAddCustomSub');
+            if (btnAddSub) btnAddSub.textContent = zh ? '+ 添加订阅' : '+ Subscribe';
+            const inpSubName = document.getElementById('inputCustomSubName');
+            if (inpSubName) inpSubName.placeholder = zh ? '列表名称' : 'List name';
+
+            const subBox = document.getElementById('adblockSubsList');
+            if (subBox) {
+                subBox.textContent = '';
+                const subs = Array.isArray(adblockCfg.subscriptions) ? adblockCfg.subscriptions : [];
+                if (!subs.length) {
+                    const empty = document.createElement('div');
+                    empty.className = 'rc-empty';
+                    empty.textContent = zh ? '暂无规则订阅。' : 'No filter subscriptions.';
+                    subBox.appendChild(empty);
+                } else {
+                    const frag = document.createDocumentFragment();
+                    subs.forEach((sub) => {
+                        const row = document.createElement('div');
+                        row.className = 'rc-row';
+                        row.style.gap = '10px';
+                        const info = document.createElement('div');
+                        info.style.cssText = 'flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;';
+                        const titleEl = document.createElement('div');
+                        titleEl.style.cssText = 'font-size:12.5px;font-weight:500;color:var(--fnx-fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+                        titleEl.textContent = sub.name || sub.id;
+                        const metaEl = document.createElement('div');
+                        metaEl.className = 'mono';
+                        metaEl.style.cssText = 'font-size:11px;color:var(--fnx-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+                        const rulesTotal = (Number(sub.rule_count) || 0) + (Number(sub.cosmetic_count) || 0);
+                        const updText = sub.last_updated
+                            ? (zh ? '更新于 ' : 'Updated ') + new Date(sub.last_updated * 1000).toLocaleDateString()
+                            : (zh ? '尚未下载' : 'Not downloaded yet');
+                        metaEl.textContent = sub.last_error
+                            ? ((zh ? '更新失败：' : 'Error: ') + sub.last_error)
+                            : `${rulesTotal.toLocaleString()} ${zh ? '条规则' : 'rules'} · ${updText}`;
+                        info.append(titleEl, metaEl);
+
+                        const ctrls = document.createElement('div');
+                        ctrls.style.cssText = 'display:inline-flex;align-items:center;gap:8px;flex-shrink:0;';
+                        const sw = document.createElement('button');
+                        sw.type = 'button';
+                        sw.className = 'fnx-switch' + (sub.enabled ? ' on' : '');
+                        sw.setAttribute('role', 'switch');
+                        sw.setAttribute('aria-checked', sub.enabled ? 'true' : 'false');
+                        sw.onclick = () => {
+                            sendIpc({ type: 'ADBLOCK_TOGGLE_SUBSCRIPTION', id: sub.id, enabled: !sub.enabled });
+                        };
+                        ctrls.appendChild(sw);
+                        if (!sub.builtin) {
+                            const rmBtn = document.createElement('button');
+                            rmBtn.type = 'button';
+                            rmBtn.className = 'rc-del';
+                            rmBtn.textContent = '×';
+                            rmBtn.title = zh ? '删除自定义订阅' : 'Remove custom subscription';
+                            rmBtn.onclick = () => sendIpc({ type: 'ADBLOCK_REMOVE_SUBSCRIPTION', id: sub.id });
+                            ctrls.appendChild(rmBtn);
+                        }
+                        row.append(info, ctrls);
+                        frag.appendChild(row);
+                    });
+                    subBox.appendChild(frag);
+                }
+            }
+
+            setPlainRowI18n(
+                document.getElementById('lblCosmeticRules'),
+                '页面元素屏蔽规则 (点选屏蔽 / Cosmetic CSS)',
+                'Blocked page elements (Element Picker & Cosmetic CSS)'
+            );
+            setPlainRowI18n(
+                document.getElementById('hintCosmeticRules'),
+                '在任意网页右键 →「屏蔽页面元素」即可可视化点选永久隐藏广告浮窗，或手动添加规则（例：example.com##.ad-box）。',
+                'Right-click any webpage -> Block page element, or add ABP rules manually (e.g. example.com##.ad-box).'
+            );
+            const btnAddCos = document.getElementById('btnAddCosmeticRule');
+            if (btnAddCos) btnAddCos.textContent = zh ? '+ 添加隐藏' : '+ Hide';
+            const cList = Array.isArray(adblockCfg.cosmetic_rules) ? adblockCfg.cosmetic_rules : [];
+            renderDomainTable('cosmeticRulesList', cList, zh ? '暂无自定义页面元素屏蔽规则。' : 'No custom element-blocking rules yet.', (rule) => {
+                sendIpc({ type: 'ADBLOCK_REMOVE_COSMETIC_RULE', rule });
+                showToast(zh ? '已移除元素屏蔽规则' : 'Removed element-blocking rule');
             });
         }
 
@@ -2229,8 +2335,16 @@
                 navEn: 'Adblock shield',
                 titleZh: '广告与追踪拦截盾',
                 titleEn: 'Adblock shield',
-                descZh: '自动过滤网页横幅广告与跟踪器；如个别网站显示异常可添加到放行名单。',
-                descEn: 'Core network ad & tracker interception synced to adblock.json (independent of Built-in Extensions).'
+                descZh: '内置核心拦截 + EasyList/Hosts 在线规则订阅 + 网页右键点选屏蔽元素。',
+                descEn: 'Core network adblock, EasyList/Hosts filter subscriptions, and permanent Element Picker rules.'
+            },
+            'sec-passwords': {
+                navZh: '密码库',
+                navEn: 'Passwords',
+                titleZh: '加密密码库与自动填充',
+                titleEn: 'Passwords & Vault',
+                descZh: '本地加密存储（Windows DPAPI + HMAC-SHA256），支持自动填充、强密码生成与 Chrome/Edge CSV 导入导出。',
+                descEn: 'Encrypted local credential vault (DPAPI + HMAC-SHA256) with click-to-fill, strong generator, and CSV import/export.'
             },
             'sec-privacy': {
                 navZh: '隐私与备份',
@@ -4251,15 +4365,28 @@
             const inpTok = document.getElementById('inputSyncToken');
             if (inpTok) setInputIfNotFocused(inpTok, config.sync_token || '');
             const lblAuto = document.getElementById('lblSyncAuto');
-            if (lblAuto) lblAuto.textContent = zh ? '记住配置并在设置页显示同步状态' : 'Remember sync settings';
+            if (lblAuto) lblAuto.textContent = zh ? '启动与后台自动双向同步' : 'Auto background two-way sync';
             setSwitchState('btnSyncAutoToggle', !!config.sync_auto);
+            const lblDev = document.getElementById('lblSyncDevice');
+            if (lblDev) lblDev.textContent = zh ? '本机设备名称（用于跨端发送标签）' : 'Device name (for shared tabs)';
+            const inpDev = document.getElementById('inputSyncDeviceName');
+            if (inpDev) setInputIfNotFocused(inpDev, config.sync_device_name || '');
+            const lblInt = document.getElementById('lblSyncInterval');
+            if (lblInt) lblInt.textContent = zh ? '后台同步间隔与历史同步' : 'Sync interval & history';
+            const selInt = document.getElementById('selSyncInterval');
+            if (selInt) selInt.value = String(config.sync_interval_minutes || 15);
+            const lblHist = document.getElementById('lblSyncHistory');
+            if (lblHist) lblHist.textContent = zh ? '同步历史' : 'History';
+            setSwitchState('btnSyncHistoryToggle', config.sync_history !== false);
 
             const bSave = document.getElementById('btnSyncSave');
             const bPull = document.getElementById('btnSyncPull');
             const bPush = document.getElementById('btnSyncPush');
+            const bNow = document.getElementById('btnSyncNow');
             if (bSave) bSave.textContent = zh ? '保存配置' : 'Save';
-            if (bPull) bPull.textContent = zh ? '从云端拉取 (Pull)' : 'Pull from cloud';
-            if (bPush) bPush.textContent = zh ? '上传到云端 (Push)' : 'Push to cloud';
+            if (bPull) bPull.textContent = zh ? '拉取 (Pull)' : 'Pull';
+            if (bPush) bPush.textContent = zh ? '上传 (Push)' : 'Push';
+            if (bNow) bNow.textContent = zh ? '立即双向同步' : 'Sync now';
 
             const statusEl = document.getElementById('syncStatusMeta');
             if (statusEl) {
@@ -4268,14 +4395,70 @@
                     ? (zh ? '上次同步：' : 'Last synced: ') + new Date(ts * 1000).toLocaleString()
                     : (zh ? '尚未同步' : 'Not synced yet');
             }
+            renderSharedTabsList();
+        }
+        function renderSharedTabsList() {
+            const zh = isZh();
+            const lbl = document.getElementById('lblSharedTabs');
+            if (lbl) lbl.textContent = zh ? '跨端共享标签（从手机 / 其他电脑发送）' : 'Shared tabs across devices';
+            const box = document.getElementById('sharedTabsList');
+            if (!box) return;
+            box.textContent = '';
+            const list = Array.isArray(sharedTabs) ? sharedTabs : [];
+            if (!list.length) {
+                const empty = document.createElement('div');
+                empty.className = 'rc-empty';
+                empty.textContent = zh
+                    ? '暂无跨端共享标签。在任意网页右键或标签右键点击「发送到其他设备」即可推送。'
+                    : 'No shared tabs yet. Right-click any tab or page and choose "Send tab to devices".';
+                box.appendChild(empty);
+                return;
+            }
+            const frag = document.createDocumentFragment();
+            list.forEach((item) => {
+                const row = document.createElement('div');
+                row.className = 'rc-row';
+                row.style.gap = '10px';
+                const mid = document.createElement('div');
+                mid.style.cssText = 'flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;';
+                const tEl = document.createElement('div');
+                tEl.style.cssText = 'font-size:12.5px;font-weight:500;color:var(--fnx-fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+                tEl.textContent = item.title || item.url;
+                const uEl = document.createElement('div');
+                uEl.className = 'mono';
+                uEl.style.cssText = 'font-size:11px;color:var(--fnx-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+                const from = item.from_device ? (item.from_device + ' · ') : '';
+                uEl.textContent = from + item.url;
+                mid.append(tEl, uEl);
+
+                const openBtn = document.createElement('button');
+                openBtn.type = 'button';
+                openBtn.className = 'action-btn compact';
+                openBtn.textContent = zh ? '打开' : 'Open';
+                openBtn.onclick = () => sendIpc({ type: 'OPEN_SHARED_TAB', id: item.id, url: item.url, dismiss: false });
+
+                const delBtn = document.createElement('button');
+                delBtn.type = 'button';
+                delBtn.className = 'rc-del';
+                delBtn.textContent = '×';
+                delBtn.onclick = () => sendIpc({ type: 'DISMISS_SHARED_TAB', id: item.id });
+
+                row.append(mid, openBtn, delBtn);
+                frag.appendChild(row);
+            });
+            box.appendChild(frag);
         }
         function commitCloudSyncInputs(silent) {
             const inpUrl = document.getElementById('inputSyncUrl');
             const inpUser = document.getElementById('inputSyncUser');
             const inpTok = document.getElementById('inputSyncToken');
+            const inpDev = document.getElementById('inputSyncDeviceName');
+            const selInt = document.getElementById('selSyncInterval');
             if (inpUrl) config.sync_url = inpUrl.value.trim();
             if (inpUser) config.sync_username = inpUser.value.trim();
             if (inpTok) config.sync_token = inpTok.value.trim();
+            if (inpDev) config.sync_device_name = inpDev.value.trim();
+            if (selInt) config.sync_interval_minutes = Number(selInt.value) || 15;
             saveConfig(silent ? '' : (isZh() ? '已保存云同步配置' : 'Cloud sync settings saved'));
         }
         document.querySelectorAll('#syncProviderGroup .seg-btn').forEach((btn) => {
@@ -4290,6 +4473,23 @@
             btnSyncAutoEl.onclick = () => {
                 config.sync_auto = !config.sync_auto;
                 syncCloudSyncControls();
+                saveConfig(config.sync_auto
+                    ? (isZh() ? '已开启后台自动双向同步' : 'Auto background sync enabled')
+                    : (isZh() ? '已关闭后台自动同步' : 'Auto background sync disabled'));
+            };
+        }
+        const btnSyncHistEl = document.getElementById('btnSyncHistoryToggle');
+        if (btnSyncHistEl) {
+            btnSyncHistEl.onclick = () => {
+                config.sync_history = !(config.sync_history !== false);
+                syncCloudSyncControls();
+                saveConfig();
+            };
+        }
+        const selSyncIntEl = document.getElementById('selSyncInterval');
+        if (selSyncIntEl) {
+            selSyncIntEl.onchange = () => {
+                config.sync_interval_minutes = Number(selSyncIntEl.value) || 15;
                 saveConfig();
             };
         }
@@ -4307,6 +4507,13 @@
             btnSyncPullEl.onclick = () => {
                 commitCloudSyncInputs(true);
                 sendIpc({ type: 'CLOUD_SYNC_PULL' });
+            };
+        }
+        const btnSyncNowEl = document.getElementById('btnSyncNow');
+        if (btnSyncNowEl) {
+            btnSyncNowEl.onclick = () => {
+                commitCloudSyncInputs(true);
+                sendIpc({ type: 'CLOUD_SYNC_NOW' });
             };
         }
 
@@ -5074,8 +5281,9 @@
             'sec-search': 'search engine google duckduckgo bing baidu bang trigger !gh !yt 搜索 引擎 快捷指令',
             'sec-bookmarks': 'shortcuts bookmarks favorites folder import export html 快捷方式 书签 收藏 文件夹 导入 导出',
             'sec-shortcuts': 'keybinds hotkeys keyboard shortcuts ctrl alt shift 快捷键 键盘 绑定 组合键',
-            'sec-rules': 'adblock shield tracker block whitelist domain filter 广告 拦截 追踪 屏蔽 白名单 规则 盾牌',
-            'sec-privacy': 'privacy data https incognito private cache cookies history permissions camera microphone location notification clipboard backup bundle sync webdav gist cloud password autofill proxy socks5 http clearurls utm tracking redirect 隐私 数据 安全 无痕 缓存 历史记录 权限 摄像头 麦克风 定位 通知 剪贴板 备份 导出 导入 云同步 同步 密码 自动填充 代理 净化 追踪 参数 外链 中转',
+            'sec-rules': 'adblock shield tracker block whitelist domain filter easylist easyprivacy subscription cosmetic element picker 广告 拦截 追踪 屏蔽 白名单 规则 盾牌 订阅 过滤 元素 隐藏',
+            'sec-passwords': 'password vault autofill login credential csv generator dpapi key 密码 密码库 自动填充 登录 导入 导出 生成器 凭证',
+            'sec-privacy': 'privacy data https incognito private cache cookies history permissions camera microphone location notification clipboard backup bundle sync webdav gist cloud shared tabs password autofill proxy socks5 http clearurls utm tracking redirect import migrate chrome edge brave firefox 隐私 数据 安全 无痕 缓存 历史记录 权限 摄像头 麦克风 定位 通知 剪贴板 备份 导出 导入 迁移 云同步 同步 共享标签 密码 自动填充 代理 净化 追踪 参数 外链 中转',
             'sec-extensions': 'extensions scriptforge userscript gm chrome store crx zip cloud supabase reader side panel youtube github media booster gesture 扩展 插件 脚本 油猴 商店 侧边栏 阅读模式 音量 手势 云端',
         };
 
@@ -5438,6 +5646,11 @@
             if (wsEl) wsEl.scrollTop = 0;
             if (target.id === 'sec-performance') {
                 sendIpc({ type: 'GET_RESOURCE_USAGE' });
+            } else if (target.id === 'sec-passwords') {
+                sendIpc({ type: 'VAULT_LIST' });
+            } else if (target.id === 'sec-privacy' && !isMobileHostPage && !browsersAutoScanned) {
+                browsersAutoScanned = true;
+                sendIpc({ type: 'DETECT_BROWSER_PROFILES' });
             }
             if (updateHash && history && history.replaceState) {
                 history.replaceState(null, '', '#' + target.id);
@@ -5890,6 +6103,392 @@
             btnClearAllPermsEl.onclick = () => sendIpc({ type: 'CLEAR_SITE_PERMISSIONS' });
         }
 
+        // =========================================================================
+        // Adblock Subscriptions, Cosmetic Rules, Password Vault & Browser Migration
+        // =========================================================================
+        const btnUpdSubsEl = document.getElementById('btnUpdateAdblockSubs');
+        if (btnUpdSubsEl) {
+            btnUpdSubsEl.onclick = () => sendIpc({ type: 'ADBLOCK_UPDATE_SUBSCRIPTIONS' });
+        }
+        const btnAddCustomSubEl = document.getElementById('btnAddCustomSub');
+        if (btnAddCustomSubEl) {
+            btnAddCustomSubEl.onclick = () => {
+                const nameEl = document.getElementById('inputCustomSubName');
+                const urlEl = document.getElementById('inputCustomSubUrl');
+                const url = urlEl ? urlEl.value.trim() : '';
+                const name = nameEl ? nameEl.value.trim() : '';
+                if (!url) return;
+                sendIpc({ type: 'ADBLOCK_ADD_SUBSCRIPTION', name, url });
+                if (nameEl) nameEl.value = '';
+                if (urlEl) urlEl.value = '';
+            };
+        }
+        const btnAddCosEl = document.getElementById('btnAddCosmeticRule');
+        if (btnAddCosEl) {
+            btnAddCosEl.onclick = () => {
+                const inp = document.getElementById('inputCosmeticRule');
+                const raw = inp ? inp.value.trim() : '';
+                if (!raw) return;
+                const parts = raw.split('##');
+                const host = parts.length > 1 ? parts[0].trim() : '';
+                const selector = parts.length > 1 ? parts.slice(1).join('##').trim() : raw;
+                sendIpc({ type: 'ADBLOCK_ADD_COSMETIC_RULE', host, selector });
+                if (inp) inp.value = '';
+            };
+        }
+
+        function updateVaultNavBadge() {
+            const b = document.getElementById('vaultNavCount');
+            if (b) b.textContent = String(vaultLoadedOnce ? vaultEntries.length : vaultCount);
+        }
+
+        function renderVaultSection() {
+            const zh = isZh();
+            updateVaultNavBadge();
+            const setTxt = (id, zhT, enT) => {
+                const el = document.getElementById(id);
+                if (el) el.textContent = zh ? zhT : enT;
+            };
+            setTxt('btnImportVaultCsv', '导入 CSV', 'Import CSV');
+            setTxt('btnExportVaultCsv', '导出 CSV', 'Export CSV');
+            setTxt('btnVaultAddOpen', '+ 添加密码', '+ Add login');
+            setTxt('btnVaultGenOpen', '生成强密码', 'Generate password');
+            setTxt('btnVaultGenRefresh', '换一个', 'Regenerate');
+            setTxt('btnVaultGenCopy', '复制', 'Copy');
+            setTxt('lblVaultSite', '网站地址或域名', 'Website URL or domain');
+            setTxt('lblVaultTitle', '名称（可选）', 'Title (optional)');
+            setTxt('lblVaultUser', '用户名 / 邮箱', 'Username / Email');
+            setTxt('lblVaultPass', '密码', 'Password');
+            setTxt('lblVaultNote', '备注（可选）', 'Note (optional)');
+            setTxt('btnVaultCancel', '取消', 'Cancel');
+            setTxt('btnVaultSave', '加密保存', 'Save login');
+            setTxt('lblVaultNever', '永不保存密码的站点', 'Never save passwords for these sites');
+            setTxt('hintVaultNever', '以下域名登录时不会再弹出密码保存提示。', 'Fynexo will not offer to save passwords on these domains.');
+            const srch = document.getElementById('inputVaultSearch');
+            if (srch) srch.placeholder = zh ? '搜索已保存的网站、用户名或备注...' : 'Search saved websites, usernames, or notes...';
+
+            const box = document.getElementById('vaultEntriesList');
+            if (box) {
+                box.textContent = '';
+                const q = srch ? srch.value.trim().toLowerCase() : '';
+                const filtered = vaultEntries.filter((e) => {
+                    if (!q) return true;
+                    return (
+                        String(e.host || '').toLowerCase().includes(q) ||
+                        String(e.title || '').toLowerCase().includes(q) ||
+                        String(e.username || '').toLowerCase().includes(q) ||
+                        String(e.note || '').toLowerCase().includes(q)
+                    );
+                });
+                if (!filtered.length) {
+                    const empty = document.createElement('div');
+                    empty.className = 'rc-empty';
+                    empty.textContent = q
+                        ? (zh ? '未找到匹配的密码记录。' : 'No matching password entries.')
+                        : (zh ? '密码库为空。登录网页时可一键加密保存，或点击右上角「导入 CSV」从 Chrome / Edge 迁入。' : 'Vault is empty. Save logins while browsing, or click "Import CSV" to migrate from Chrome / Edge.');
+                    box.appendChild(empty);
+                } else {
+                    const frag = document.createDocumentFragment();
+                    filtered.forEach((entry) => {
+                        const row = document.createElement('div');
+                        row.className = 'rc-row';
+                        row.style.cssText = 'gap:10px;align-items:center;flex-wrap:wrap;';
+                        const info = document.createElement('div');
+                        info.style.cssText = 'flex:1 1 220px;min-width:0;display:flex;flex-direction:column;gap:2px;';
+                        const top = document.createElement('div');
+                        top.style.cssText = 'font-size:12.5px;font-weight:600;color:var(--fnx-fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+                        top.textContent = (entry.title && entry.title !== entry.host)
+                            ? `${entry.title} (${entry.host})`
+                            : entry.host;
+                        const sub = document.createElement('div');
+                        sub.className = 'mono';
+                        sub.style.cssText = 'font-size:11.5px;color:var(--fnx-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+                        sub.textContent = (entry.username || (zh ? '(无用户名)' : '(no username)')) + (entry.note ? ' · ' + entry.note : '');
+                        const pwPreview = document.createElement('div');
+                        pwPreview.className = 'mono';
+                        pwPreview.style.cssText = 'font-size:11.5px;color:var(--fnx-secondary);letter-spacing:0.04em;';
+                        let revealed = false;
+                        pwPreview.textContent = '••••••••••••';
+                        info.append(top, sub, pwPreview);
+
+                        const actions = document.createElement('div');
+                        actions.style.cssText = 'display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap;';
+
+                        const mkBtn = (label, cls, fn) => {
+                            const b = document.createElement('button');
+                            b.type = 'button';
+                            b.className = cls || 'action-btn compact';
+                            b.textContent = label;
+                            b.onclick = fn;
+                            return b;
+                        };
+                        const revBtn = mkBtn(zh ? '显示' : 'Show', 'action-btn compact', () => {
+                            revealed = !revealed;
+                            pwPreview.textContent = revealed ? entry.password : '••••••••••••';
+                            revBtn.textContent = revealed ? (zh ? '隐藏' : 'Hide') : (zh ? '显示' : 'Show');
+                        });
+                        const copyUBtn = mkBtn(zh ? '复制账号' : 'User', 'action-btn compact', () => {
+                            if (navigator.clipboard && entry.username) {
+                                navigator.clipboard.writeText(entry.username).then(() => showToast(zh ? '已复制用户名' : 'Username copied')).catch(() => {});
+                            }
+                        });
+                        let vaultClipClearTimer = null;
+                        const scheduleVaultClipboardClear = (secretValue) => {
+                            if (vaultClipClearTimer) clearTimeout(vaultClipClearTimer);
+                            vaultClipClearTimer = setTimeout(() => {
+                                vaultClipClearTimer = null;
+                                if (!navigator.clipboard) return;
+                                if (typeof navigator.clipboard.readText === 'function') {
+                                    navigator.clipboard.readText().then((cur) => {
+                                        if (cur === secretValue) navigator.clipboard.writeText('').catch(() => {});
+                                    }).catch(() => {
+                                        navigator.clipboard.writeText('').catch(() => {});
+                                    });
+                                } else {
+                                    navigator.clipboard.writeText('').catch(() => {});
+                                }
+                            }, 30000);
+                        };
+                        const copyPBtn = mkBtn(zh ? '复制密码' : 'Pass', 'action-btn compact', () => {
+                            if (navigator.clipboard && entry.password) {
+                                navigator.clipboard.writeText(entry.password).then(() => {
+                                    scheduleVaultClipboardClear(entry.password);
+                                    showToast(zh ? '已复制密码（30 秒后自动清空剪贴板）' : 'Password copied (clipboard clears in 30s)');
+                                }).catch(() => {});
+                            }
+                        });
+                        const editBtn = mkBtn(zh ? '编辑' : 'Edit', 'action-btn compact', () => openVaultForm(entry));
+                        const delBtn = mkBtn('×', 'rc-del', () => sendIpc({ type: 'VAULT_DELETE', id: entry.id }));
+                        actions.append(revBtn, copyUBtn, copyPBtn, editBtn, delBtn);
+                        row.append(info, actions);
+                        frag.appendChild(row);
+                    });
+                    box.appendChild(frag);
+                }
+            }
+
+            const neverWrap = document.getElementById('vaultNeverBlock');
+            const neverBox = document.getElementById('vaultNeverList');
+            if (neverWrap && neverBox) {
+                neverWrap.style.display = vaultNeverHosts.length > 0 ? 'block' : 'none';
+                renderDomainTable('vaultNeverList', vaultNeverHosts, '', (host) => {
+                    sendIpc({ type: 'VAULT_REMOVE_NEVER_HOST', host });
+                });
+            }
+        }
+
+        function openVaultForm(entry) {
+            const form = document.getElementById('vaultEditForm');
+            if (!form) return;
+            form.style.display = 'block';
+            const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
+            setV('inputVaultEditId', entry ? entry.id : '');
+            setV('inputVaultSite', entry ? (entry.origin || entry.host) : '');
+            setV('inputVaultTitle', entry ? entry.title : '');
+            setV('inputVaultUser', entry ? entry.username : '');
+            setV('inputVaultPass', entry ? entry.password : '');
+            setV('inputVaultNote', entry ? entry.note : '');
+        }
+
+        window.__fynexo_on_vault_list__ = function (entries, neverHosts) {
+            vaultLoadedOnce = true;
+            vaultEntries = Array.isArray(entries) ? entries : [];
+            vaultNeverHosts = Array.isArray(neverHosts) ? neverHosts : [];
+            vaultCount = vaultEntries.length;
+            renderVaultSection();
+        };
+
+        let vaultGenTarget = 'box';
+        window.__fynexo_on_vault_generated__ = function (pw) {
+            if (vaultGenTarget === 'form') {
+                const passEl = document.getElementById('inputVaultPass');
+                if (passEl) {
+                    passEl.value = String(pw || '');
+                    passEl.type = 'text';
+                }
+            } else {
+                const box = document.getElementById('vaultGenBox');
+                const inp = document.getElementById('inputVaultGenerated');
+                if (box) box.style.display = 'block';
+                if (inp) inp.value = String(pw || '');
+            }
+        };
+
+        const btnVaultAddEl = document.getElementById('btnVaultAddOpen');
+        if (btnVaultAddEl) btnVaultAddEl.onclick = () => openVaultForm(null);
+        const btnVaultCancelEl = document.getElementById('btnVaultCancel');
+        if (btnVaultCancelEl) {
+            btnVaultCancelEl.onclick = () => {
+                const form = document.getElementById('vaultEditForm');
+                if (form) form.style.display = 'none';
+            };
+        }
+        const btnVaultSaveEl = document.getElementById('btnVaultSave');
+        if (btnVaultSaveEl) {
+            btnVaultSaveEl.onclick = () => {
+                const valOf = (id) => { const el = document.getElementById(id); return el ? el.value : ''; };
+                const origin = valOf('inputVaultSite').trim();
+                const password = valOf('inputVaultPass');
+                if (!origin || !password) {
+                    showToast(isZh() ? '请填写网站地址与密码' : 'Website and password are required');
+                    return;
+                }
+                sendIpc({
+                    type: 'VAULT_UPSERT',
+                    id: valOf('inputVaultEditId').trim(),
+                    origin,
+                    title: valOf('inputVaultTitle').trim(),
+                    username: valOf('inputVaultUser').trim(),
+                    password,
+                    note: valOf('inputVaultNote').trim(),
+                });
+                const form = document.getElementById('vaultEditForm');
+                if (form) form.style.display = 'none';
+            };
+        }
+        const inpVaultSearchEl = document.getElementById('inputVaultSearch');
+        if (inpVaultSearchEl) inpVaultSearchEl.oninput = () => renderVaultSection();
+        const btnVaultGenOpenEl = document.getElementById('btnVaultGenOpen');
+        if (btnVaultGenOpenEl) {
+            btnVaultGenOpenEl.onclick = () => {
+                vaultGenTarget = 'box';
+                sendIpc({ type: 'VAULT_GENERATE_PASSWORD', length: 18, symbols: true });
+            };
+        }
+        const btnVaultGenRefreshEl = document.getElementById('btnVaultGenRefresh');
+        if (btnVaultGenRefreshEl) {
+            btnVaultGenRefreshEl.onclick = () => {
+                vaultGenTarget = 'box';
+                sendIpc({ type: 'VAULT_GENERATE_PASSWORD', length: 18, symbols: true });
+            };
+        }
+        const btnVaultFillGenEl = document.getElementById('btnVaultFillGen');
+        if (btnVaultFillGenEl) {
+            btnVaultFillGenEl.onclick = () => {
+                vaultGenTarget = 'form';
+                sendIpc({ type: 'VAULT_GENERATE_PASSWORD', length: 18, symbols: true });
+            };
+        }
+        const btnVaultGenCopyEl = document.getElementById('btnVaultGenCopy');
+        if (btnVaultGenCopyEl) {
+            btnVaultGenCopyEl.onclick = () => {
+                const inp = document.getElementById('inputVaultGenerated');
+                if (inp && inp.value && navigator.clipboard) {
+                    navigator.clipboard.writeText(inp.value).then(() => showToast(isZh() ? '已复制强密码' : 'Strong password copied')).catch(() => {});
+                }
+            };
+        }
+        const btnImpCsvEl = document.getElementById('btnImportVaultCsv');
+        const fileImpCsvEl = document.getElementById('fileImportVaultCsv');
+        if (btnImpCsvEl && fileImpCsvEl) {
+            btnImpCsvEl.onclick = () => fileImpCsvEl.click();
+            fileImpCsvEl.onchange = () => {
+                const f = fileImpCsvEl.files && fileImpCsvEl.files[0];
+                if (!f) return;
+                const reader = new FileReader();
+                reader.onload = () => {
+                    sendIpc({ type: 'VAULT_IMPORT_CSV', csv: String(reader.result || '') });
+                    fileImpCsvEl.value = '';
+                };
+                reader.readAsText(f);
+            };
+        }
+        const btnExpCsvEl = document.getElementById('btnExportVaultCsv');
+        if (btnExpCsvEl) {
+            btnExpCsvEl.onclick = () => sendIpc({ type: 'VAULT_EXPORT_CSV' });
+        }
+
+        // One-Click Browser Data Migration UI
+        function renderDetectedBrowsersList() {
+            const zh = isZh();
+            setPlainRowI18n(
+                document.getElementById('lblBrowserImport'),
+                '从 Chrome / Edge / Brave / Firefox 一键迁移数据',
+                'Import from Chrome / Edge / Brave / Firefox'
+            );
+            setPlainRowI18n(
+                document.getElementById('hintBrowserImport'),
+                '自动扫描本机已安装的浏览器配置，一键合并导入书签（含文件夹）、历史记录与搜索引擎；密码请通过密码库「导入 CSV」迁入。',
+                'One-click migration of bookmarks (with folders), history, and search engines from browsers installed on this PC.'
+            );
+            const setTxt = (id, z, e) => { const el = document.getElementById(id); if (el) el.textContent = zh ? z : e; };
+            setTxt('btnRescanBrowsers', '重新扫描', 'Scan browsers');
+            setTxt('lblImpBm', '书签与文件夹', 'Bookmarks');
+            setTxt('lblImpHist', '浏览历史', 'Browsing history');
+            setTxt('lblImpEng', '搜索引擎', 'Search engines');
+
+            const box = document.getElementById('detectedBrowsersList');
+            if (!box) return;
+            box.textContent = '';
+            if (!detectedBrowsers.length) {
+                const empty = document.createElement('div');
+                empty.className = 'rc-empty';
+                empty.textContent = browsersAutoScanned
+                    ? (zh ? '未在本机检测到 Chrome / Edge / Brave / Firefox 配置文件。' : 'No Chrome / Edge / Brave / Firefox profiles detected on this PC.')
+                    : (zh ? '点击右上角「重新扫描」检测本机浏览器配置文件。' : 'Click "Scan browsers" to detect local browser profiles.');
+                box.appendChild(empty);
+                return;
+            }
+            const frag = document.createDocumentFragment();
+            detectedBrowsers.forEach((prof) => {
+                const row = document.createElement('div');
+                row.className = 'rc-row';
+                row.style.gap = '10px';
+                const info = document.createElement('div');
+                info.style.cssText = 'flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;';
+                const title = document.createElement('div');
+                title.style.cssText = 'font-size:12.5px;font-weight:500;color:var(--fnx-fg);';
+                title.textContent = prof.display_name || prof.browser;
+                const meta = document.createElement('div');
+                meta.className = 'mono';
+                meta.style.cssText = 'font-size:11px;color:var(--fnx-muted);';
+                const parts = [];
+                if (prof.has_bookmarks) {
+                    parts.push(prof.bookmark_count_hint > 0
+                        ? (zh ? `${prof.bookmark_count_hint} 条书签` : `${prof.bookmark_count_hint} bookmarks`)
+                        : (zh ? '书签' : 'Bookmarks'));
+                }
+                if (prof.has_history) parts.push(zh ? '历史记录' : 'History');
+                if (prof.has_search_engines) parts.push(zh ? '搜索引擎' : 'Search engines');
+                meta.textContent = parts.join(' · ');
+                info.append(title, meta);
+
+                const impBtn = document.createElement('button');
+                impBtn.type = 'button';
+                impBtn.className = 'action-btn primary compact';
+                impBtn.textContent = zh ? '一键导入' : 'Import';
+                impBtn.onclick = () => {
+                    const chk = (id) => { const el = document.getElementById(id); return el ? !!el.checked : true; };
+                    sendIpc({
+                        type: 'IMPORT_BROWSER_PROFILE',
+                        profile_id: prof.id,
+                        bookmarks: chk('chkImpBm'),
+                        history: chk('chkImpHist'),
+                        search_engines: chk('chkImpEng'),
+                    });
+                };
+                row.append(info, impBtn);
+                frag.appendChild(row);
+            });
+            box.appendChild(frag);
+        }
+
+        window.__fynexo_on_detected_browsers__ = function (list) {
+            browsersAutoScanned = true;
+            detectedBrowsers = Array.isArray(list) ? list : [];
+            renderDetectedBrowsersList();
+        };
+        window.__fynexo_on_browser_import_done__ = function () {
+            renderDetectedBrowsersList();
+        };
+        const btnRescanEl = document.getElementById('btnRescanBrowsers');
+        if (btnRescanEl) {
+            btnRescanEl.onclick = () => {
+                browsersAutoScanned = true;
+                sendIpc({ type: 'DETECT_BROWSER_PROFILES' });
+            };
+        }
+
         function renderAllSections() {
             renderProfilesTable();
             renderSitePermissionsTable();
@@ -5902,6 +6501,8 @@
             renderBangsTable();
             renderShortcutsTable();
             renderAdblockDomainLists();
+            renderVaultSection();
+            renderDetectedBrowsersList();
             renderBuiltinExtensions();
             renderChromeExtensionsPane();
             renderSiteRulesList();
@@ -5923,6 +6524,8 @@
             if (payload.active_theme) activeTheme = payload.active_theme;
             if (Array.isArray(payload.themes)) themes = payload.themes;
             if (Array.isArray(payload.bookmarks)) bookmarks = payload.bookmarks;
+            if (Array.isArray(payload.shared_tabs)) sharedTabs = payload.shared_tabs;
+            if (typeof payload.vault_count === 'number') vaultCount = payload.vault_count;
             if (Array.isArray(payload.workspaces)) workspaces = payload.workspaces;
             if (Array.isArray(payload.site_rules)) siteRules = payload.site_rules;
             if (payload.adblock) adblockCfg = payload.adblock;

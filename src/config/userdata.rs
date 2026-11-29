@@ -24,6 +24,17 @@ pub struct HistoryItem {
     pub visits: u32,
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct SharedTabItem {
+    pub id: String,
+    pub url: String,
+    pub title: String,
+    #[serde(default)]
+    pub from_device: String,
+    #[serde(default)]
+    pub sent_at: u64,
+}
+
 pub fn default_shortcuts() -> Vec<BookmarkItem> {
     vec![
         BookmarkItem {
@@ -65,6 +76,8 @@ pub struct UserData {
     pub bookmarks: Vec<BookmarkItem>,
     pub history: Vec<HistoryItem>,
     pub recent_searches: Vec<String>,
+    #[serde(default)]
+    pub shared_tabs: Vec<SharedTabItem>,
 }
 
 impl Default for UserData {
@@ -73,6 +86,7 @@ impl Default for UserData {
             bookmarks: default_shortcuts(),
             history: Vec::new(),
             recent_searches: Vec::new(),
+            shared_tabs: Vec::new(),
         }
     }
 }
@@ -336,6 +350,10 @@ impl UserData {
         data_dir().join("fynexo_downloads.json")
     }
 
+    pub fn shared_tabs_path() -> PathBuf {
+        data_dir().join("fynexo_shared_tabs.json")
+    }
+
     pub fn load_downloads() -> Vec<super::payloads::DownloadEntry> {
         let p = Self::downloads_path();
         if !p.exists() {
@@ -419,10 +437,21 @@ impl UserData {
             Vec::new()
         };
 
+        let shared_path = Self::shared_tabs_path();
+        let shared_tabs = if shared_path.exists() {
+            fs::read_to_string(&shared_path)
+                .ok()
+                .and_then(|raw| serde_json::from_str::<Vec<SharedTabItem>>(&raw).ok())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+
         Self {
             bookmarks,
             history,
             recent_searches,
+            shared_tabs,
         }
     }
 
@@ -773,8 +802,8 @@ impl UserData {
                     visits: 1,
                 },
             );
-            if self.history.len() > 200 {
-                self.history.truncate(200);
+            if self.history.len() > 500 {
+                self.history.truncate(500);
             }
         }
         self.save_history_debounced();
@@ -892,6 +921,193 @@ impl UserData {
         self.save_searches();
         true
     }
+
+    pub fn save_shared_tabs(&self) {
+        let slice = &self.shared_tabs[..self.shared_tabs.len().min(30)];
+        if let Ok(json) = serde_json::to_string(slice) {
+            crate::util::schedule_atomic_write(
+                Self::shared_tabs_path(),
+                json.into_bytes(),
+                std::time::Duration::ZERO,
+            );
+            crate::util::flush_pending_writes();
+        }
+    }
+
+    pub fn add_shared_tab(
+        &mut self,
+        url: &str,
+        title: &str,
+        from_device: &str,
+    ) -> Option<SharedTabItem> {
+        let trimmed = url.trim();
+        if trimmed.is_empty()
+            || (!trimmed.starts_with("http://") && !trimmed.starts_with("https://"))
+        {
+            return None;
+        }
+        let now = now_unix_secs();
+        let clean_title = if title.trim().is_empty() {
+            trimmed
+        } else {
+            title.trim()
+        };
+        let key = normalize_url_key(trimmed);
+        self.shared_tabs
+            .retain(|t| !normalize_url_key(&t.url).eq_ignore_ascii_case(key));
+        let id = format!("st-{}-{:x}", now, self.shared_tabs.len() + trimmed.len());
+        let item = SharedTabItem {
+            id,
+            url: trimmed.to_string(),
+            title: clean_title.chars().take(160).collect(),
+            from_device: from_device.trim().chars().take(48).collect(),
+            sent_at: now,
+        };
+        self.shared_tabs.insert(0, item.clone());
+        if self.shared_tabs.len() > 30 {
+            self.shared_tabs.truncate(30);
+        }
+        self.save_shared_tabs();
+        Some(item)
+    }
+
+    pub fn dismiss_shared_tab(&mut self, id: &str) -> bool {
+        let prev = self.shared_tabs.len();
+        self.shared_tabs.retain(|t| t.id != id);
+        if self.shared_tabs.len() != prev {
+            self.save_shared_tabs();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Merge remote bookmarks into local without discarding local additions.
+    /// Returns number of newly added or enriched bookmarks.
+    pub fn merge_bookmarks(&mut self, remote: &[BookmarkItem]) -> usize {
+        let mut added = 0usize;
+        for item in remote {
+            let trimmed = item.url.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let key = normalize_url_key(trimmed);
+            if let Some(existing) = self
+                .bookmarks
+                .iter_mut()
+                .find(|b| normalize_url_key(&b.url).eq_ignore_ascii_case(key))
+            {
+                if existing.folder.is_empty() && !item.folder.trim().is_empty() {
+                    existing.folder = sanitize_folder_name(&item.folder);
+                    added += 1;
+                }
+            } else {
+                self.bookmarks.push(BookmarkItem {
+                    title: if item.title.trim().is_empty() {
+                        trimmed.to_string()
+                    } else {
+                        item.title.trim().to_string()
+                    },
+                    url: trimmed.to_string(),
+                    folder: sanitize_folder_name(&item.folder),
+                });
+                added += 1;
+            }
+        }
+        if added > 0 {
+            self.save_shortcuts();
+        }
+        added
+    }
+
+    /// Merge remote history items into local history, keeping newest visit timestamp and max visit count.
+    pub fn merge_history(&mut self, remote: &[HistoryItem]) -> usize {
+        let mut changed = 0usize;
+        for item in remote {
+            let trimmed = item.url.trim();
+            if trimmed.is_empty()
+                || (!trimmed.starts_with("http://") && !trimmed.starts_with("https://"))
+            {
+                continue;
+            }
+            let key = normalize_url_key(trimmed);
+            if let Some(existing) = self
+                .history
+                .iter_mut()
+                .find(|h| normalize_url_key(&h.url).eq_ignore_ascii_case(key))
+            {
+                if item.visited_at > existing.visited_at {
+                    existing.visited_at = item.visited_at;
+                    if !item.title.trim().is_empty() {
+                        existing.title = item.title.trim().to_string();
+                    }
+                    changed += 1;
+                }
+                if item.visits > existing.visits {
+                    existing.visits = item.visits;
+                    changed += 1;
+                }
+            } else {
+                self.history.push(HistoryItem {
+                    title: if item.title.trim().is_empty() {
+                        trimmed.to_string()
+                    } else {
+                        item.title.trim().to_string()
+                    },
+                    url: trimmed.to_string(),
+                    visited_at: item.visited_at,
+                    visits: item.visits.max(1),
+                });
+                changed += 1;
+            }
+        }
+        if changed > 0 {
+            self.history.sort_by(|a, b| b.visited_at.cmp(&a.visited_at));
+            if self.history.len() > 500 {
+                self.history.truncate(500);
+            }
+            self.save_history();
+        }
+        changed
+    }
+
+    /// Merge remote shared tabs into local list. Returns newly discovered tabs from other devices.
+    pub fn merge_shared_tabs(
+        &mut self,
+        remote: &[SharedTabItem],
+        local_device: &str,
+    ) -> Vec<SharedTabItem> {
+        let mut newly_received = Vec::new();
+        let mut changed = false;
+        for item in remote {
+            let trimmed = item.url.trim();
+            if trimmed.is_empty()
+                || (!trimmed.starts_with("http://") && !trimmed.starts_with("https://"))
+            {
+                continue;
+            }
+            let exists = self.shared_tabs.iter().any(|t| {
+                t.id == item.id
+                    || (normalize_url_key(&t.url).eq_ignore_ascii_case(normalize_url_key(trimmed))
+                        && t.sent_at == item.sent_at)
+            });
+            if !exists {
+                self.shared_tabs.push(item.clone());
+                changed = true;
+                if !item.from_device.eq_ignore_ascii_case(local_device) {
+                    newly_received.push(item.clone());
+                }
+            }
+        }
+        if changed {
+            self.shared_tabs.sort_by(|a, b| b.sent_at.cmp(&a.sent_at));
+            if self.shared_tabs.len() > 30 {
+                self.shared_tabs.truncate(30);
+            }
+            self.save_shared_tabs();
+        }
+        newly_received
+    }
 }
 
 #[cfg(test)]
@@ -905,6 +1121,7 @@ mod tests {
             bookmarks: Vec::new(),
             history: Vec::new(),
             recent_searches: Vec::new(),
+            shared_tabs: Vec::new(),
         };
         assert!(ud.record_visit("Video A", "https://example.com/watch?v=1"));
         assert_eq!(ud.history.len(), 1);

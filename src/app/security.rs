@@ -87,8 +87,23 @@ pub fn ipc_token() -> &'static str {
 }
 
 /// Independent per-process secret passed from Rust -> JS `evaluate_script` bridge calls.
+/// On Android, adopts the SecureRandom token passed by `MainActivity` via env var (then removes
+/// the env var immediately) so Kotlin `@JavascriptInterface` methods can cryptographically verify
+/// every privileged bridge invocation.
 pub fn bridge_token() -> &'static str {
-    BRIDGE_TOKEN.get_or_init(generate_process_secret)
+    BRIDGE_TOKEN.get_or_init(|| {
+        #[cfg(target_os = "android")]
+        {
+            if let Ok(tok) = std::env::var("FYNEXO_ANDROID_BRIDGE_TOKEN") {
+                std::env::remove_var("FYNEXO_ANDROID_BRIDGE_TOKEN");
+                let clean = tok.trim();
+                if clean.len() >= 32 && clean.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return clean.to_string();
+                }
+            }
+        }
+        generate_process_secret()
+    })
 }
 
 /// Is `origin` (the URL of the page that sent the IPC message) an internal Fynexo page?
@@ -182,6 +197,8 @@ pub fn is_allowed_hud_action(action: &str) -> bool {
             | "toggle_force_dark"
             | "fullscreen_peek"
             | "dismiss_overlays"
+            | "send_tab_to_cloud"
+            | "start_element_picker"
     )
 }
 
@@ -220,6 +237,9 @@ fn is_content_tab_allowed_command(cmd: &str) -> bool {
             | "SAVE_PAGE_PDF"
             | "SAVE_IMAGE_URL"
             | "SAVE_MARKDOWN_FILE"
+            | "VAULT_CHECK_ORIGIN"
+            | "VAULT_CAPTURE_SUBMIT"
+            | "ADBLOCK_ADD_COSMETIC_RULE"
     )
 }
 
@@ -263,6 +283,9 @@ fn is_hud_allowed_command(cmd: &str) -> bool {
             | "EDIT_BOOKMARK"
             | "SET_BOOKMARK_FOLDER"
             | "REMOVE_BOOKMARK"
+            | "SEND_TAB_TO_CLOUD"
+            | "OPEN_SHARED_TAB"
+            | "DISMISS_SHARED_TAB"
             | "RECORD_SEARCH"
             | "REMOVE_SEARCH"
             | "DELETE_HISTORY_ITEM"
@@ -298,6 +321,12 @@ fn is_hud_allowed_command(cmd: &str) -> bool {
             | "GET_SITE_COOKIES"
             | "DELETE_SITE_COOKIE"
             | "CLEAR_ORIGIN_COOKIES"
+            | "VAULT_CHECK_ORIGIN"
+            | "VAULT_CAPTURE_SUBMIT"
+            | "VAULT_FILL_ENTRY"
+            | "VAULT_SAVE_DECISION"
+            | "ADBLOCK_ADD_COSMETIC_RULE"
+            | "ADBLOCK_REMOVE_COSMETIC_RULE"
             | "GET_TABS"
             | "PATCH_HUD_PREFS"
             | "GET_CONFIG"

@@ -353,9 +353,16 @@ pub fn capture_page_screenshot(
 fn android_bridge_call_script(method: &str, arg1_js: &str, arg2_js: &str, direct_fallback: &str) -> String {
     let tok = serde_json::to_string(super::security::bridge_token()).unwrap_or_else(|_| "\"\"".to_string());
     let m = serde_json::to_string(method).unwrap_or_else(|_| "\"\"".to_string());
+    let direct_with_tok = if let Some(prefix) = direct_fallback.strip_suffix("()") {
+        format!("{}({})", prefix, tok)
+    } else if let Some(prefix) = direct_fallback.strip_suffix(')') {
+        format!("{},{})", prefix, tok)
+    } else {
+        direct_fallback.to_string()
+    };
     format!(
         "if(typeof window.__fynexo_android_call__==='function'){{window.__fynexo_android_call__({},{},{},{});}}else if(window.__fynexo_android__&&typeof window.__fynexo_android__.{}==='function'){{window.__fynexo_android__.{};}}",
-        m, arg1_js, arg2_js, tok, method, direct_fallback
+        m, arg1_js, arg2_js, tok, method, direct_with_tok
     )
 }
 
@@ -864,7 +871,12 @@ pub fn save_image_url(
                         #[cfg(target_os = "android")]
                         let _ = proxy.send_event(UserEvent::EvalScript {
                             win_id: 1,
-                            script: "if(window.__fynexo_android__&&typeof window.__fynexo_android__.flushPendingExports==='function'){window.__fynexo_android__.flushPendingExports();}".to_string(),
+                            script: android_bridge_call_script(
+                                "flushPendingExports",
+                                "null",
+                                "null",
+                                "flushPendingExports()",
+                            ),
                         });
                         let sz = bytes.len() as u64;
                         let _ = proxy.send_event(UserEvent::DownloadUpdate {

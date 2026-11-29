@@ -5,8 +5,8 @@ use crate::chrome_ext::{self, ChromeExtensionEntry, HudChromeExtension};
 use crate::config::{
     active_profile_id, data_dir_display, load_all_themes, load_profiles, now_unix_secs,
     themes_dir_display, themes_stamp, AppConfig, ComponentStyles, DownloadEntry, KeybindsConfig,
-    ProfileEntry, RuntimePayload, SitePermissionsStore, SiteRule, SiteRulesStore, ThemeColors,
-    ThemePreset, UserData,
+    PasswordVault, ProfileEntry, RuntimePayload, SitePermissionsStore, SiteRule, SiteRulesStore,
+    ThemeColors, ThemePreset, UserData,
 };
 
 pub struct AppState {
@@ -14,6 +14,7 @@ pub struct AppState {
     pub styles: ComponentStyles,
     pub themes: Vec<ThemePreset>,
     pub userdata: UserData,
+    pub vault: PasswordVault,
     pub site_rules: Vec<SiteRule>,
     pub adblock: AdblockConfig,
     pub keybinds: KeybindsConfig,
@@ -36,6 +37,11 @@ pub struct AppState {
     pub permissions_mtime: Option<SystemTime>,
     pub themes_stamp: (usize, Option<SystemTime>),
     last_reload_check: Instant,
+    pub auto_sync_boot_done: bool,
+    pub last_auto_sync_at: Instant,
+    pub sync_dirty_since: Option<Instant>,
+    pub sync_in_flight: bool,
+    pub adblock_sub_boot_checked: bool,
 }
 
 impl AppState {
@@ -45,6 +51,7 @@ impl AppState {
         let styles = ComponentStyles::load();
         let themes = load_all_themes();
         let userdata = UserData::load();
+        let vault = PasswordVault::load();
         let site_rules = SiteRulesStore::load();
         let adblock_cfg = AdblockConfig::load();
         adblock::sync_dynamic_lists(&adblock_cfg);
@@ -66,6 +73,7 @@ impl AppState {
             styles,
             themes,
             userdata,
+            vault,
             site_rules,
             adblock: adblock_cfg,
             keybinds,
@@ -88,6 +96,11 @@ impl AppState {
             permissions_mtime: SitePermissionsStore::mtime(),
             themes_stamp: themes_stamp(),
             last_reload_check: Instant::now(),
+            auto_sync_boot_done: false,
+            last_auto_sync_at: Instant::now(),
+            sync_dirty_since: None,
+            sync_in_flight: false,
+            adblock_sub_boot_checked: false,
         }
     }
 
@@ -313,6 +326,7 @@ impl AppState {
         self.styles = ComponentStyles::load();
         self.themes = load_all_themes();
         self.userdata = UserData::load();
+        self.vault = PasswordVault::load();
         self.site_rules = SiteRulesStore::load();
         self.adblock = AdblockConfig::load();
         adblock::sync_dynamic_lists(&self.adblock);
@@ -347,6 +361,7 @@ impl AppState {
             bookmarks: self.userdata.bookmarks.clone(),
             history: self.userdata.history.clone(),
             recent_searches: self.userdata.recent_searches.clone(),
+            shared_tabs: self.userdata.shared_tabs.clone(),
             site_rules: self.site_rules.clone(),
             adblock: self.adblock.clone(),
             keybinds: self.keybinds.clone(),
@@ -358,6 +373,7 @@ impl AppState {
             profiles: self.profiles.clone(),
             active_profile_id: self.active_profile_id.clone(),
             app_version: env!("CARGO_PKG_VERSION").to_string(),
+            vault_count: self.vault.entries.len(),
         }
     }
 
@@ -398,6 +414,7 @@ impl AppState {
             site_permissions: &self.site_permissions.origins,
             profiles: &self.profiles,
             active_profile_id: &self.active_profile_id,
+            shared_tabs: &self.userdata.shared_tabs,
         };
         serde_json::to_string(&slim)
     }

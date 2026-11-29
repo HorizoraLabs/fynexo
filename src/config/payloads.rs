@@ -6,7 +6,7 @@ use super::keybinds::KeybindsConfig;
 use super::rules::{default_site_rules, SiteRule};
 use super::styles::ComponentStyles;
 use super::themes::{ThemeColors, ThemePreset};
-use super::userdata::{default_shortcuts, BookmarkItem, HistoryItem};
+use super::userdata::{default_shortcuts, BookmarkItem, HistoryItem, SharedTabItem};
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
@@ -54,6 +54,8 @@ pub struct RuntimePayload {
     pub history: Vec<HistoryItem>,
     #[serde(default)]
     pub recent_searches: Vec<String>,
+    #[serde(default)]
+    pub shared_tabs: Vec<SharedTabItem>,
     pub site_rules: Vec<SiteRule>,
     pub adblock: AdblockConfig,
     pub keybinds: KeybindsConfig,
@@ -73,6 +75,8 @@ pub struct RuntimePayload {
     pub active_profile_id: String,
     #[serde(default)]
     pub app_version: String,
+    #[serde(default)]
+    pub vault_count: usize,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -122,6 +126,8 @@ pub struct HudBootPayload<'a> {
     #[serde(skip_serializing_if = "<[super::profiles::ProfileEntry]>::is_empty")]
     pub profiles: &'a [super::profiles::ProfileEntry],
     pub active_profile_id: &'a str,
+    #[serde(skip_serializing_if = "<[SharedTabItem]>::is_empty")]
+    pub shared_tabs: &'a [SharedTabItem],
 }
 
 pub fn collect_mode_themes<'a>(
@@ -167,6 +173,7 @@ impl<'a> HudBootPayload<'a> {
             site_permissions: &payload.site_permissions,
             profiles: &payload.profiles,
             active_profile_id: &payload.active_profile_id,
+            shared_tabs: &payload.shared_tabs,
         }
     }
 }

@@ -315,6 +315,10 @@ pub struct SiteOverride {
     pub media_rate: Option<f64>,
 }
 
+fn default_sync_interval_minutes() -> u32 {
+    15
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TabCacheLimits {
     pub max_cached_normal: usize,
@@ -402,6 +406,12 @@ pub struct AppConfig {
     pub sync_token: String,
     #[serde(default)]
     pub sync_auto: bool,
+    #[serde(default = "default_sync_interval_minutes")]
+    pub sync_interval_minutes: u32,
+    #[serde(default)]
+    pub sync_device_name: String,
+    #[serde(default = "default_true")]
+    pub sync_history: bool,
     #[serde(default)]
     pub sync_last_at: u64,
     #[serde(default = "default_true")]
@@ -472,6 +482,9 @@ impl Default for AppConfig {
             sync_username: String::new(),
             sync_token: String::new(),
             sync_auto: false,
+            sync_interval_minutes: default_sync_interval_minutes(),
+            sync_device_name: String::new(),
+            sync_history: true,
             sync_last_at: 0,
             password_autosave: true,
             general_autofill: true,
@@ -569,8 +582,27 @@ impl AppConfig {
         if self.tab_sleep_minutes > 240 {
             self.tab_sleep_minutes = 240;
         }
+        self.sync_interval_minutes = self.sync_interval_minutes.clamp(5, 1440);
         for prof in &mut self.mode_profiles {
             prof.icon = normalize_mode_icon_key(&prof.icon, &prof.id);
+        }
+    }
+
+    pub fn resolved_device_name(&self) -> String {
+        let trimmed = self.sync_device_name.trim();
+        if !trimmed.is_empty() {
+            return trimmed.chars().take(48).collect();
+        }
+        if let Ok(name) = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")) {
+            let clean = name.trim();
+            if !clean.is_empty() {
+                return clean.chars().take(48).collect();
+            }
+        }
+        if cfg!(target_os = "android") {
+            "Android".to_string()
+        } else {
+            "Windows Desktop".to_string()
         }
     }
 
@@ -726,6 +758,8 @@ impl AppConfig {
         if path.exists() {
             if let Ok(content) = fs::read_to_string(&path) {
                 if let Ok(mut config) = serde_json::from_str::<AppConfig>(&content) {
+                    config.sync_token =
+                        super::vault::unprotect_secret_from_disk(&config.sync_token);
                     if config.search_engines.is_empty() {
                         config.search_engines = default_search_engines();
                     }
@@ -748,7 +782,9 @@ impl AppConfig {
     }
 
     pub fn save(&self) {
-        if let Ok(json) = serde_json::to_string_pretty(self) {
+        let mut on_disk = self.clone();
+        on_disk.sync_token = super::vault::protect_secret_for_disk(&on_disk.sync_token);
+        if let Ok(json) = serde_json::to_string_pretty(&on_disk) {
             synced_json_save("config.json", &json);
         }
     }

@@ -1,6 +1,7 @@
 pub mod dl_accel;
 pub mod downloads;
 pub mod events;
+pub mod importer;
 pub mod ipc;
 pub mod memory;
 pub mod os_integration;
@@ -1007,9 +1008,41 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                 scroll_y, bridge_tok_js
                             ));
                         }
+                        if let Some(page_host) = adblock::extract_host(&url) {
+                            let css = adblock::cosmetic_css_for_host(page_host);
+                            if !css.is_empty() {
+                                if let Ok(css_js) = serde_json::to_string(&css) {
+                                    script.push_str(&format!(
+                                        "window.__fynexo_apply_cosmetic_css__ && window.__fynexo_apply_cosmetic_css__({}, {}); ",
+                                        css_js, bridge_tok_js
+                                    ));
+                                }
+                            }
+                        }
                         let nav_js = nav_state_js(wv, &bridge_tok_js);
                         script.push_str(&nav_js);
                         let _ = wv.evaluate_script(&script);
+                        if tab_id == bw.active_tab_id {
+                            let (v_host, v_matches) = {
+                                let st = state_for_event.lock_safe();
+                                let h = crate::config::normalize_vault_origin_and_host(&url)
+                                    .map(|(_, h)| h)
+                                    .unwrap_or_default();
+                                let m = st.vault.match_summaries_for_url(&url);
+                                (h, m)
+                            };
+                            let v_payload = serde_json::json!({
+                                "host": v_host,
+                                "matches": v_matches,
+                            });
+                            if let Ok(vp_js) = serde_json::to_string(&v_payload) {
+                                let v_script = format!(
+                                    "window.__fynexo_vault_matches__ && window.__fynexo_vault_matches__({}, {});",
+                                    vp_js, bridge_tok_js
+                                );
+                                bw.eval_hud(&v_script);
+                            }
+                        }
                         #[cfg(target_os = "windows")]
                         if tab_id == bw.active_tab_id {
                             let hud_script = format!(
@@ -1554,54 +1587,241 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             Event::UserEvent(UserEvent::CloudSyncResult {
                 action,
                 ok,
+                silent,
                 message,
                 pulled_bundle,
             }) => {
-                if ok {
+                let mut follow_up_push: Option<(sync::SyncTargetConfig, sync::CloudSyncBundle, bool)> =
+                    None;
+                let mut incoming_tab_toast: Option<String> = None;
+                {
                     let mut st = state_for_event.lock_safe();
-                    st.config.sync_last_at = crate::config::now_unix_secs();
-                    if let Some(bundle) = pulled_bundle {
-                        if !bundle.bookmarks.is_empty() {
-                            st.userdata.bookmarks = bundle.bookmarks;
-                            st.userdata.save_shortcuts();
-                            st.shortcuts_mtime = crate::config::UserData::shortcuts_mtime();
-                        }
-                        if !bundle.site_rules.is_empty() {
-                            st.site_rules = bundle.site_rules;
-                            crate::config::SiteRulesStore::save(&st.site_rules);
-                            st.rules_mtime = crate::config::SiteRulesStore::mtime();
-                        }
-                        for th in bundle.custom_themes {
-                            if !th.builtin && !th.id.trim().is_empty() {
-                                let _ = crate::config::save_theme_preset(&th);
+                    st.sync_in_flight = false;
+                    if ok {
+                        st.config.sync_last_at = crate::config::now_unix_secs();
+                        st.last_auto_sync_at = std::time::Instant::now();
+                        let zh = crate::i18n::is_zh_locale(&st.config.language);
+                        if let Some(bundle) = pulled_bundle {
+                            let local_device = st.config.resolved_device_name();
+                            if !bundle.bookmarks.is_empty() {
+                                st.userdata.merge_bookmarks(&bundle.bookmarks);
+                                st.shortcuts_mtime = crate::config::UserData::shortcuts_mtime();
                             }
+                            if st.config.sync_history && !bundle.history.is_empty() {
+                                st.userdata.merge_history(&bundle.history);
+                            }
+                            if !bundle.shared_tabs.is_empty() {
+                                let received = st
+                                    .userdata
+                                    .merge_shared_tabs(&bundle.shared_tabs, &local_device);
+                                if !received.is_empty() {
+                                    let from = received[0].from_device.as_str();
+                                    incoming_tab_toast = Some(if zh {
+                                        format!(
+                                            "收到来自 {} 的 {} 个跨端标签（可在设置 → 云同步中打开）",
+                                            if from.is_empty() { "其他设备" } else { from },
+                                            received.len()
+                                        )
+                                    } else {
+                                        format!(
+                                            "Received {} shared tab(s) from {} (open in Settings → Cloud Sync)",
+                                            received.len(),
+                                            if from.is_empty() { "another device" } else { from }
+                                        )
+                                    });
+                                }
+                            }
+                            if !bundle.site_rules.is_empty() {
+                                for rule in bundle.site_rules {
+                                    if !st
+                                        .site_rules
+                                        .iter()
+                                        .any(|r| r.id == rule.id || r.domain == rule.domain)
+                                    {
+                                        st.site_rules.push(rule);
+                                    }
+                                }
+                                crate::config::SiteRulesStore::save(&st.site_rules);
+                                st.rules_mtime = crate::config::SiteRulesStore::mtime();
+                            }
+                            let mut adblock_changed = false;
+                            for d in bundle.adblock_custom_blocked {
+                                if !st.adblock.custom_blocked_domains.contains(&d) {
+                                    st.adblock.custom_blocked_domains.push(d);
+                                    adblock_changed = true;
+                                }
+                            }
+                            for d in bundle.adblock_whitelisted {
+                                if !st.adblock.whitelisted_domains.contains(&d) {
+                                    st.adblock.whitelisted_domains.push(d);
+                                    adblock_changed = true;
+                                }
+                            }
+                            for r in bundle.adblock_cosmetic_rules {
+                                if !st.adblock.cosmetic_rules.contains(&r) {
+                                    st.adblock.cosmetic_rules.push(r);
+                                    adblock_changed = true;
+                                }
+                            }
+                            if adblock_changed {
+                                st.adblock.sanitize();
+                                st.adblock.save();
+                                crate::adblock::sync_dynamic_lists(&st.adblock);
+                                st.adblock_mtime = crate::adblock::AdblockConfig::mtime();
+                            }
+                            for th in bundle.custom_themes {
+                                if !th.builtin && !th.id.trim().is_empty() {
+                                    let _ = crate::config::save_theme_preset(&th);
+                                }
+                            }
+                            st.themes = crate::config::load_all_themes();
+                            st.themes_stamp = crate::config::themes_stamp();
+                            if !bundle.theme.trim().is_empty() {
+                                st.config.theme = bundle.theme;
+                            }
+                            if !bundle.language.trim().is_empty() {
+                                st.config.language = bundle.language;
+                            }
+                            if !bundle.search_engine.trim().is_empty() {
+                                st.config.search_engine = bundle.search_engine;
+                            }
+                            if security::is_safe_navigation_target(&bundle.homepage) {
+                                st.config.homepage = bundle.homepage;
+                            }
+                            st.config.adblock = bundle.adblock;
+                            st.config.force_dark = bundle.force_dark;
+                            st.config.https_first = bundle.https_first;
+                            crate::adblock::set_enabled(st.config.adblock);
+
+                            if action == "two_way_pull" && !st.config.sync_url.trim().is_empty() {
+                                st.sync_in_flight = true;
+                                st.sync_dirty_since = None;
+                                let sc = sync::SyncTargetConfig {
+                                    provider: st.config.sync_provider.clone(),
+                                    url: st.config.sync_url.clone(),
+                                    username: st.config.sync_username.clone(),
+                                    token: st.config.sync_token.clone(),
+                                };
+                                let merged_bundle = sync::CloudSyncBundle::build(
+                                    &st.config,
+                                    &st.userdata.bookmarks,
+                                    &st.userdata.history,
+                                    &st.userdata.shared_tabs,
+                                    &st.site_rules,
+                                    &st.themes,
+                                    &st.adblock,
+                                );
+                                follow_up_push = Some((sc, merged_bundle, zh));
+                            }
+                        } else {
+                            st.sync_dirty_since = None;
                         }
-                        st.themes = crate::config::load_all_themes();
-                        st.themes_stamp = crate::config::themes_stamp();
-                        if !bundle.theme.trim().is_empty() {
-                            st.config.theme = bundle.theme;
-                        }
-                        if !bundle.language.trim().is_empty() {
-                            st.config.language = bundle.language;
-                        }
-                        if !bundle.search_engine.trim().is_empty() {
-                            st.config.search_engine = bundle.search_engine;
-                        }
-                        if security::is_safe_navigation_target(&bundle.homepage) {
-                            st.config.homepage = bundle.homepage;
-                        }
-                        st.config.adblock = bundle.adblock;
-                        st.config.force_dark = bundle.force_dark;
-                        st.config.https_first = bundle.https_first;
-                        crate::adblock::set_enabled(st.config.adblock);
+                        st.config.save();
+                        st.config_mtime = crate::config::AppConfig::mtime();
                     }
-                    st.config.save();
-                    st.config_mtime = crate::config::AppConfig::mtime();
-                    drop(st);
-                    let _ = event_proxy_for_run.send_event(UserEvent::SyncConfig);
                 }
-                let _ = action;
-                let _ = event_proxy_for_run.send_event(UserEvent::Toast(message));
+                if ok {
+                    let _ = event_proxy_for_run.send_event(UserEvent::SyncConfig);
+                    let _ = event_proxy_for_run.send_event(UserEvent::SyncAdblockFilters);
+                }
+                if let Some((sc, b, zh)) = follow_up_push {
+                    sync::spawn_cloud_sync_push_ex(
+                        sc,
+                        b,
+                        event_proxy_for_run.clone(),
+                        zh,
+                        silent,
+                        "two_way_push",
+                    );
+                }
+                if let Some(tab_msg) = incoming_tab_toast {
+                    let _ = event_proxy_for_run.send_event(UserEvent::Toast(tab_msg));
+                } else if !silent {
+                    let _ = event_proxy_for_run.send_event(UserEvent::Toast(message));
+                }
+            }
+            Event::UserEvent(UserEvent::VaultMatches {
+                win_id,
+                host,
+                matches,
+            }) => {
+                if let Some(bw) = windows.get(&win_id) {
+                    let payload = serde_json::json!({
+                        "host": host,
+                        "matches": matches,
+                    });
+                    if let Ok(p_json) = serde_json::to_string(&payload) {
+                        let script = format!(
+                            "window.__fynexo_vault_matches__ && window.__fynexo_vault_matches__({}, {});",
+                            p_json, bridge_tok_js
+                        );
+                        bw.eval_hud(&script);
+                    }
+                }
+            }
+            Event::UserEvent(UserEvent::VaultPromptSave {
+                win_id,
+                origin,
+                host,
+                title,
+                username,
+                password,
+                is_update,
+            }) => {
+                if let Some(bw) = windows.get(&win_id) {
+                    let payload = serde_json::json!({
+                        "origin": origin,
+                        "host": host,
+                        "title": title,
+                        "username": username,
+                        "password": password,
+                        "is_update": is_update,
+                    });
+                    if let Ok(p_json) = serde_json::to_string(&payload) {
+                        let script = format!(
+                            "window.__fynexo_vault_prompt_save__ && window.__fynexo_vault_prompt_save__({}, {});",
+                            p_json, bridge_tok_js
+                        );
+                        bw.eval_hud(&script);
+                    }
+                }
+            }
+            Event::UserEvent(UserEvent::VaultFillActiveTab {
+                win_id,
+                username,
+                password,
+            }) => {
+                if let Some(bw) = windows.get(&win_id) {
+                    let payload = serde_json::json!({
+                        "username": username,
+                        "password": password,
+                    });
+                    if let Ok(p_json) = serde_json::to_string(&payload) {
+                        let script = format!(
+                            "window.__fynexo_content_action__ && window.__fynexo_content_action__('vault_fill', {}, {});",
+                            p_json, bridge_tok_js
+                        );
+                        eval_on_active_and_visible(
+                            &bw.pool,
+                            bw.active_tab_id,
+                            bw.pool.visible_id(),
+                            &script,
+                        );
+                    }
+                }
+            }
+            Event::UserEvent(UserEvent::AdblockListsUpdated {
+                ok,
+                silent,
+                message,
+            }) => {
+                if ok {
+                    let _ = event_proxy_for_run.send_event(UserEvent::SyncConfig);
+                    let _ = event_proxy_for_run.send_event(UserEvent::SyncAdblockFilters);
+                }
+                if !silent {
+                    let _ = event_proxy_for_run.send_event(UserEvent::Toast(message));
+                }
             }
             #[cfg(target_os = "android")]
             Event::UserEvent(UserEvent::AndroidCloudSyncHttp {
@@ -1746,6 +1966,31 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         for wv in bw.pool.all_webviews() {
                             adblock::sync_windows_custom_filters(wv, &adb);
                         }
+                    }
+                }
+                for bw in windows.values() {
+                    let active_url = {
+                        let tm = bw.tab_manager.lock_safe();
+                        tm.tabs
+                            .iter()
+                            .find(|t| t.id == bw.active_tab_id)
+                            .map(|t| t.url.clone())
+                            .unwrap_or_default()
+                    };
+                    let css = adblock::extract_host(&active_url)
+                        .map(adblock::cosmetic_css_for_host)
+                        .unwrap_or_default();
+                    if let Ok(css_js) = serde_json::to_string(&css) {
+                        let script = format!(
+                            "window.__fynexo_apply_cosmetic_css__ && window.__fynexo_apply_cosmetic_css__({}, {});",
+                            css_js, bridge_tok_js
+                        );
+                        eval_on_active_and_visible(
+                            &bw.pool,
+                            bw.active_tab_id,
+                            bw.pool.visible_id(),
+                            &script,
+                        );
                     }
                 }
             }
@@ -1985,6 +2230,24 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     }
                 }
             }
+            Event::UserEvent(UserEvent::EvalInternalScript { win_id, script }) => {
+                if let Some(bw) = windows.get(&win_id) {
+                    let vis_id = bw.pool.visible_id().unwrap_or(bw.active_tab_id);
+                    let vis_url = {
+                        let tm = bw.tab_manager.lock_safe();
+                        tm.tabs
+                            .iter()
+                            .find(|t| t.id == vis_id)
+                            .map(|t| t.url.clone())
+                            .unwrap_or_default()
+                    };
+                    if security::is_internal_origin(&vis_url) {
+                        if let Some(vis) = bw.pool.visible_webview() {
+                            let _ = vis.evaluate_script(&script);
+                        }
+                    }
+                }
+            }
             Event::UserEvent(UserEvent::SearchSuggestions {
                 win_id,
                 req_id,
@@ -2141,6 +2404,72 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     }
                     #[cfg(not(target_os = "windows"))]
                     let _ = (any_slept, auto_trim);
+                }
+
+                // Piggyback automatic background cloud sync onto the existing 30s idle sweep (zero extra threads)
+                let auto_sync_job = {
+                    let mut st = state_for_event.lock_safe();
+                    if st.config.sync_auto
+                        && !st.config.incognito
+                        && !st.sync_in_flight
+                        && !st.config.sync_url.trim().is_empty()
+                    {
+                        let interval = std::time::Duration::from_secs(
+                            (st.config.sync_interval_minutes.clamp(5, 1440) as u64) * 60,
+                        );
+                        let dirty_ready = st
+                            .sync_dirty_since
+                            .map(|t| t.elapsed() >= std::time::Duration::from_secs(45))
+                            .unwrap_or(false);
+                        let should_run = !st.auto_sync_boot_done
+                            || dirty_ready
+                            || st.last_auto_sync_at.elapsed() >= interval;
+                        if should_run {
+                            st.auto_sync_boot_done = true;
+                            st.sync_in_flight = true;
+                            st.last_auto_sync_at = std::time::Instant::now();
+                            let sc = sync::SyncTargetConfig {
+                                provider: st.config.sync_provider.clone(),
+                                url: st.config.sync_url.clone(),
+                                username: st.config.sync_username.clone(),
+                                token: st.config.sync_token.clone(),
+                            };
+                            let zh = crate::i18n::is_zh_locale(&st.config.language);
+                            Some((sc, zh))
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    }
+                };
+                if let Some((sc, zh)) = auto_sync_job {
+                    sync::spawn_cloud_sync_pull_ex(
+                        sc,
+                        event_proxy_for_run.clone(),
+                        zh,
+                        true,
+                        "two_way_pull",
+                    );
+                }
+
+                // Refresh stale enabled adblock subscriptions (> 24h) once in background
+                let check_adblock_subs = {
+                    let mut st = state_for_event.lock_safe();
+                    if st.config.adblock && !st.adblock_sub_boot_checked {
+                        st.adblock_sub_boot_checked = true;
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if check_adblock_subs {
+                    adblock::spawn_update_subscriptions(
+                        Arc::clone(&state_for_event),
+                        event_proxy_for_run.clone(),
+                        true,
+                        true,
+                    );
                 }
             }
             Event::UserEvent(UserEvent::InstallChromeExtUnpacked { entry }) => {
@@ -3219,6 +3548,7 @@ fn serialize_runtime_for_win(
                 site_permissions: &state.site_permissions.origins,
                 profiles: &state.profiles,
                 active_profile_id: &state.active_profile_id,
+                shared_tabs: &state.userdata.shared_tabs,
             };
             serde_json::to_string(&slim)
         }

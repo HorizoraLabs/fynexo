@@ -69,6 +69,11 @@ __FNX_SETTINGS_CSS__
                         <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M8 2.2l5 2v3.6c0 3.2-2.1 5.4-5 6.2-2.9-.8-5-3-5-6.2V4.2l5-2z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
                         <span>Adblock shield</span>
                     </button>
+                    <button type="button" class="nav-link" data-sec="sec-passwords">
+                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="5.5" cy="8.5" r="2.6" stroke="currentColor" stroke-width="1.4"/><path d="M7.8 7.3L13.3 3.4M11.6 4.7l1.2 1.4M9.9 5.9l1.1 1.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        <span>Passwords</span>
+                        <span class="nav-pill-count" id="vaultNavCount">0</span>
+                    </button>
                     <button type="button" class="nav-link" data-sec="sec-privacy">
                         <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><rect x="3.2" y="7.2" width="9.6" height="6.6" rx="1.6" stroke="currentColor" stroke-width="1.4"/><path d="M5.4 7.2V5.4a2.6 2.6 0 0 1 5.2 0v1.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
                         <span>Privacy &amp; data</span>
@@ -736,6 +741,122 @@ __FNX_SETTINGS_CSS__
                             </div>
                         </div>
                     </div>
+
+                    <div class="set-block" id="adblockSubsBlock" style="border-top: 1px solid var(--fnx-hairline); margin-top: 10px; padding-top: 14px;">
+                        <div class="set-block-head">
+                            <div>
+                                <div class="set-label" id="lblAdblockSubs">Filter list subscriptions (EasyList / Hosts)</div>
+                                <div class="set-hint" id="hintAdblockSubs">Subscribe to community ad &amp; tracker filter lists (auto-refreshed every 24h in background).</div>
+                            </div>
+                            <button type="button" class="action-btn compact desktop-only-inline" id="btnUpdateAdblockSubs">Update all lists</button>
+                        </div>
+                        <div class="rc-table">
+                            <div class="rc-rows" id="adblockSubsList"></div>
+                            <div class="rc-add-row desktop-only-sec" style="gap: 6px; flex-wrap: wrap;">
+                                <input type="text" id="inputCustomSubName" class="text-input" placeholder="List name" style="flex: 0 1 160px;">
+                                <input type="text" id="inputCustomSubUrl" class="text-input mono" spellcheck="false" placeholder="https://example.com/filters.txt" style="flex: 1 1 240px;">
+                                <button type="button" class="action-btn compact" id="btnAddCustomSub">+ Subscribe</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="set-block" id="cosmeticRulesBlock" style="border-top: 1px solid var(--fnx-hairline); margin-top: 10px; padding-top: 14px; border-bottom: none;">
+                        <div class="set-block-head">
+                            <div>
+                                <div class="set-label" id="lblCosmeticRules">Blocked page elements (Element Picker &amp; Cosmetic CSS)</div>
+                                <div class="set-hint" id="hintCosmeticRules">Right-click any webpage → Block page element, or add rules in ABP format (example.com##.ad-banner).</div>
+                            </div>
+                        </div>
+                        <div class="rc-table">
+                            <div class="rc-rows" id="cosmeticRulesList"></div>
+                            <div class="rc-add-row">
+                                <input type="text" id="inputCosmeticRule" class="text-input mono" spellcheck="false" placeholder="example.com##.floating-banner">
+                                <button type="button" class="action-btn compact" id="btnAddCosmeticRule">+ Hide</button>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 5A. Encrypted Password Vault -->
+                <section class="sec-block" id="sec-passwords">
+                    <div class="sec-header">
+                        <div>
+                            <h2 class="sec-title">Passwords &amp; Vault</h2>
+                            <p class="sec-desc">Encrypted local credential vault (Windows DPAPI + HMAC-SHA256) with click-to-fill, strong password generator, and Chrome/Edge CSV import.</p>
+                        </div>
+                        <div class="sec-actions">
+                            <input type="file" id="fileImportVaultCsv" accept=".csv,text/csv,text/plain" style="display: none;">
+                            <button type="button" class="action-btn compact" id="btnImportVaultCsv">Import CSV</button>
+                            <button type="button" class="action-btn compact" id="btnExportVaultCsv">Export CSV</button>
+                            <button type="button" class="action-btn primary compact" id="btnVaultAddOpen">+ Add login</button>
+                        </div>
+                    </div>
+
+                    <div class="set-row" style="gap: 10px;">
+                        <input type="text" id="inputVaultSearch" class="text-input" placeholder="Search saved websites or usernames..." style="flex: 1; height: 32px;">
+                        <button type="button" class="action-btn compact" id="btnVaultGenOpen">Generate password</button>
+                    </div>
+
+                    <div class="set-block" id="vaultGenBox" style="display: none; border-bottom: 1px solid var(--fnx-hairline); padding: 10px 0 14px;">
+                        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                            <input type="text" id="inputVaultGenerated" class="text-input mono" readonly style="flex: 1; min-width: 200px; height: 32px;">
+                            <button type="button" class="action-btn compact" id="btnVaultGenRefresh">Regenerate</button>
+                            <button type="button" class="action-btn primary compact" id="btnVaultGenCopy">Copy</button>
+                        </div>
+                    </div>
+
+                    <div class="set-block" id="vaultEditForm" style="display: none; border-bottom: 1px solid var(--fnx-hairline); padding: 12px 0 16px;">
+                        <input type="hidden" id="inputVaultEditId" value="">
+                        <div class="editor-2col">
+                            <div class="field-box">
+                                <label class="field-label" for="inputVaultSite" id="lblVaultSite">Website URL or domain</label>
+                                <input type="text" id="inputVaultSite" class="text-input mono" spellcheck="false" placeholder="https://github.com">
+                            </div>
+                            <div class="field-box">
+                                <label class="field-label" for="inputVaultTitle" id="lblVaultTitle">Title (optional)</label>
+                                <input type="text" id="inputVaultTitle" class="text-input" placeholder="GitHub">
+                            </div>
+                        </div>
+                        <div class="editor-2col" style="margin-top: 8px;">
+                            <div class="field-box">
+                                <label class="field-label" for="inputVaultUser" id="lblVaultUser">Username / Email</label>
+                                <input type="text" id="inputVaultUser" class="text-input mono" spellcheck="false" placeholder="alice@example.com">
+                            </div>
+                            <div class="field-box">
+                                <label class="field-label" for="inputVaultPass" id="lblVaultPass">Password</label>
+                                <div style="display: flex; gap: 6px;">
+                                    <input type="password" id="inputVaultPass" class="text-input mono" spellcheck="false" placeholder="••••••••" style="flex: 1;">
+                                    <button type="button" class="action-btn compact" id="btnVaultFillGen">Gen</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="field-box" style="margin-top: 8px;">
+                            <label class="field-label" for="inputVaultNote" id="lblVaultNote">Note (optional)</label>
+                            <input type="text" id="inputVaultNote" class="text-input" placeholder="Work account, 2FA recovery hint...">
+                        </div>
+                        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px;">
+                            <button type="button" class="action-btn compact" id="btnVaultCancel">Cancel</button>
+                            <button type="button" class="action-btn primary compact" id="btnVaultSave">Save login</button>
+                        </div>
+                    </div>
+
+                    <div class="set-block" style="border-bottom: none;">
+                        <div class="rc-table">
+                            <div class="rc-rows" id="vaultEntriesList"></div>
+                        </div>
+                    </div>
+
+                    <div class="set-block" id="vaultNeverBlock" style="display: none; border-top: 1px solid var(--fnx-hairline); margin-top: 10px; padding-top: 14px; border-bottom: none;">
+                        <div class="set-block-head">
+                            <div>
+                                <div class="set-label" id="lblVaultNever">Never save passwords for these sites</div>
+                                <div class="set-hint" id="hintVaultNever">Fynexo will not offer to save passwords on these domains.</div>
+                            </div>
+                        </div>
+                        <div class="rc-table">
+                            <div class="rc-rows" id="vaultNeverList"></div>
+                        </div>
+                    </div>
                 </section>
 
                 <!-- 5B. Privacy, Profile Storage & Setup Sync -->
@@ -847,8 +968,27 @@ __FNX_SETTINGS_CSS__
                                 </div>
                                 <div class="field-box" style="justify-content: flex-end;">
                                     <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; height: 34px;">
-                                        <span class="field-label" id="lblSyncAuto" style="margin: 0;">Auto-sync on startup</span>
+                                        <span class="field-label" id="lblSyncAuto" style="margin: 0;">Auto background sync</span>
                                         <button type="button" id="btnSyncAutoToggle" class="fnx-switch" role="switch" aria-checked="false" aria-label="Auto-sync"></button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="editor-2col">
+                                <div class="field-box">
+                                    <label class="field-label" for="inputSyncDeviceName"><span id="lblSyncDevice">Device name</span></label>
+                                    <input type="text" id="inputSyncDeviceName" class="text-input" spellcheck="false" placeholder="Windows Desktop / Pixel">
+                                </div>
+                                <div class="field-box">
+                                    <label class="field-label" for="selSyncInterval"><span id="lblSyncInterval">Auto-sync interval &amp; History</span></label>
+                                    <div style="display: flex; align-items: center; gap: 8px;">
+                                        <select id="selSyncInterval" class="select-input" style="flex: 1;">
+                                            <option value="5">5 min</option>
+                                            <option value="15" selected>15 min</option>
+                                            <option value="30">30 min</option>
+                                            <option value="60">60 min</option>
+                                        </select>
+                                        <span class="field-label" id="lblSyncHistory" style="margin: 0; white-space: nowrap;">History</span>
+                                        <button type="button" id="btnSyncHistoryToggle" class="fnx-switch on" role="switch" aria-checked="true" aria-label="Sync history"></button>
                                     </div>
                                 </div>
                             </div>
@@ -856,10 +996,35 @@ __FNX_SETTINGS_CSS__
                                 <span class="set-hint mono" id="syncStatusMeta" style="font-size: 11px;">Not synced yet</span>
                                 <div class="sec-actions">
                                     <button type="button" class="action-btn compact" id="btnSyncSave">Save</button>
-                                    <button type="button" class="action-btn compact" id="btnSyncPull">Pull from cloud</button>
-                                    <button type="button" class="action-btn compact" id="btnSyncPush">Push to cloud</button>
+                                    <button type="button" class="action-btn compact" id="btnSyncPull">Pull</button>
+                                    <button type="button" class="action-btn compact" id="btnSyncPush">Push</button>
+                                    <button type="button" class="action-btn primary compact" id="btnSyncNow">Sync now</button>
                                 </div>
                             </div>
+                            <div id="sharedTabsWrap" style="margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--fnx-hairline);">
+                                <div class="set-label" id="lblSharedTabs" style="font-size: 12.5px; margin-bottom: 6px;">Shared tabs across devices</div>
+                                <div class="rc-table">
+                                    <div class="rc-rows" id="sharedTabsList"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="set-block desktop-only-sec" id="browserImportBlock" style="border-top: 1px solid var(--fnx-hairline); margin-top: 10px; padding-top: 14px;">
+                        <div class="set-block-head">
+                            <div>
+                                <div class="set-label" id="lblBrowserImport">Import from Chrome / Edge / Brave / Firefox</div>
+                                <div class="set-hint" id="hintBrowserImport">One-click migration of bookmarks (with folders), browsing history, and custom search engines from browsers installed on this PC.</div>
+                            </div>
+                            <button type="button" class="action-btn compact" id="btnRescanBrowsers">Scan browsers</button>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 8px 0 10px; font-size: 12px; color: var(--fnx-muted);">
+                            <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;"><input type="checkbox" id="chkImpBm" checked> <span id="lblImpBm">Bookmarks</span></label>
+                            <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;"><input type="checkbox" id="chkImpHist" checked> <span id="lblImpHist">Browsing history</span></label>
+                            <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;"><input type="checkbox" id="chkImpEng" checked> <span id="lblImpEng">Search engines</span></label>
+                        </div>
+                        <div class="rc-table">
+                            <div class="rc-rows" id="detectedBrowsersList"></div>
                         </div>
                     </div>
 

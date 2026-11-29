@@ -15,6 +15,7 @@ use super::state::AppState;
 pub(super) struct IpcCtx<'a> {
     pub source_win_id: usize,
     pub source_tab_id: usize,
+    pub origin: &'a str,
     pub app_state: &'a Arc<Mutex<AppState>>,
     pub tab_manager: &'a Arc<Mutex<TabManager>>,
     pub proxy: &'a EventLoopProxy<UserEvent>,
@@ -56,6 +57,7 @@ pub fn handle_ipc_message(
     let ctx = IpcCtx {
         source_win_id,
         source_tab_id,
+        origin,
         app_state,
         tab_manager,
         proxy,
@@ -86,7 +88,7 @@ pub(super) fn export_json_with_toast(
                 let _ = proxy.send_event(UserEvent::EvalScript {
                     win_id: 1,
                     script: format!(
-                        "if(typeof window.__fynexo_android_call__==='function'){{window.__fynexo_android_call__('flushPendingExports',null,null,{});}}else if(window.__fynexo_android__&&typeof window.__fynexo_android__.flushPendingExports==='function'){{window.__fynexo_android__.flushPendingExports();}}",
+                        "if(typeof window.__fynexo_android_call__==='function'){{window.__fynexo_android_call__('flushPendingExports',null,null,{0});}}else if(window.__fynexo_android__&&typeof window.__fynexo_android__.flushPendingExports==='function'){{window.__fynexo_android__.flushPendingExports({0});}}",
                         tok
                     ),
                 });

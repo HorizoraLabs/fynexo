@@ -12,6 +12,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
     let IpcCtx {
         source_win_id,
         source_tab_id,
+        origin: _,
         app_state,
         tab_manager,
         proxy,

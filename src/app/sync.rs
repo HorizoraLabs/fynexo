@@ -6,7 +6,8 @@
 use serde::{Deserialize, Serialize};
 use tao::event_loop::EventLoopProxy;
 
-use crate::config::{AppConfig, BookmarkItem, SiteRule, ThemePreset};
+use crate::adblock::AdblockConfig;
+use crate::config::{AppConfig, BookmarkItem, HistoryItem, SharedTabItem, SiteRule, ThemePreset};
 
 use super::events::UserEvent;
 
@@ -16,8 +17,13 @@ pub struct CloudSyncBundle {
     pub fynexo_sync_version: u32,
     pub updated_at: u64,
     pub bookmarks: Vec<BookmarkItem>,
+    pub history: Vec<HistoryItem>,
+    pub shared_tabs: Vec<SharedTabItem>,
     pub site_rules: Vec<SiteRule>,
     pub custom_themes: Vec<ThemePreset>,
+    pub adblock_custom_blocked: Vec<String>,
+    pub adblock_whitelisted: Vec<String>,
+    pub adblock_cosmetic_rules: Vec<String>,
     pub theme: String,
     pub language: String,
     pub search_engine: String,
@@ -30,11 +36,16 @@ pub struct CloudSyncBundle {
 impl Default for CloudSyncBundle {
     fn default() -> Self {
         Self {
-            fynexo_sync_version: 1,
+            fynexo_sync_version: 2,
             updated_at: 0,
             bookmarks: Vec::new(),
+            history: Vec::new(),
+            shared_tabs: Vec::new(),
             site_rules: Vec::new(),
             custom_themes: Vec::new(),
+            adblock_custom_blocked: Vec::new(),
+            adblock_whitelisted: Vec::new(),
+            adblock_cosmetic_rules: Vec::new(),
             theme: "dark".to_string(),
             language: "zh".to_string(),
             search_engine: "google".to_string(),
@@ -50,15 +61,28 @@ impl CloudSyncBundle {
     pub fn build(
         config: &AppConfig,
         bookmarks: &[BookmarkItem],
+        history: &[HistoryItem],
+        shared_tabs: &[SharedTabItem],
         site_rules: &[SiteRule],
         themes: &[ThemePreset],
+        adblock: &AdblockConfig,
     ) -> Self {
+        let hist_slice = if config.sync_history {
+            history.iter().take(300).cloned().collect()
+        } else {
+            Vec::new()
+        };
         Self {
-            fynexo_sync_version: 1,
+            fynexo_sync_version: 2,
             updated_at: crate::config::now_unix_secs(),
             bookmarks: bookmarks.to_vec(),
+            history: hist_slice,
+            shared_tabs: shared_tabs.iter().take(30).cloned().collect(),
             site_rules: site_rules.to_vec(),
             custom_themes: themes.iter().filter(|t| !t.builtin).cloned().collect(),
+            adblock_custom_blocked: adblock.custom_blocked_domains.clone(),
+            adblock_whitelisted: adblock.whitelisted_domains.clone(),
+            adblock_cosmetic_rules: adblock.cosmetic_rules.clone(),
             theme: config.theme.clone(),
             language: config.language.clone(),
             search_engine: config.search_engine.clone(),
@@ -125,6 +149,94 @@ fn parse_https_url(raw: &str) -> Result<(String, u16, String), String> {
     Ok((host, port, path.to_string()))
 }
 
+/// Returns true only when `host` is a publicly routable DNS/IP host (blocks loopback,
+/// RFC1918 private networks, link-local / cloud metadata 169.254.x.x, CGNAT, and `.local`).
+pub fn is_public_https_host(raw_host: &str) -> bool {
+    let h = raw_host
+        .trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    if h.is_empty()
+        || h == "localhost"
+        || h.ends_with(".localhost")
+        || h.ends_with(".local")
+        || h.ends_with(".internal")
+        || h.ends_with(".lan")
+        || h.contains('@')
+        || h.bytes().any(|b| b <= 0x20 || b == 0x7f)
+    {
+        return false;
+    }
+    if let Ok(ip) = h.parse::<std::net::IpAddr>() {
+        return match ip {
+            std::net::IpAddr::V4(v4) => {
+                let [a, b, _, _] = v4.octets();
+                !(v4.is_loopback()
+                    || v4.is_private()
+                    || v4.is_link_local()
+                    || v4.is_unspecified()
+                    || v4.is_broadcast()
+                    || v4.is_multicast()
+                    || (a == 100 && (64..=127).contains(&b)))
+            }
+            std::net::IpAddr::V6(v6) => {
+                let seg0 = v6.segments()[0];
+                !(v6.is_loopback()
+                    || v6.is_unspecified()
+                    || v6.is_multicast()
+                    || (seg0 & 0xfe00) == 0xfc00 // ULA fc00::/7
+                    || (seg0 & 0xffc0) == 0xfe80) // Link-local fe80::/10
+            }
+        };
+    }
+    h.contains('.')
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn https_get_bytes(url: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
+    let mut current = url.trim().to_string();
+    for _hop in 0..5 {
+        let (host, _, _) = parse_https_url(&current)?;
+        if !is_public_https_host(&host) {
+            return Err("Blocked private/loopback host".to_string());
+        }
+        let (status, bytes, location_opt) = wininet_https_request_capped(
+            "GET",
+            &current,
+            "Accept: text/plain, */*\r\n",
+            None,
+            max_bytes,
+            true,
+        )?;
+        if matches!(status, 301 | 302 | 303 | 307 | 308) {
+            let Some(loc) = location_opt else {
+                return Err(format!("Redirect HTTP {} without Location", status));
+            };
+            let next_url = if loc.starts_with("https://") {
+                loc
+            } else if loc.starts_with('/') {
+                let (h, p, _) = parse_https_url(&current)?;
+                if p == 443 {
+                    format!("https://{}{}", h, loc)
+                } else {
+                    format!("https://{}:{}{}", h, p, loc)
+                }
+            } else {
+                return Err("Blocked non-HTTPS redirect downgrade".to_string());
+            };
+            current = next_url;
+            continue;
+        }
+        if (200..300).contains(&status) {
+            return Ok(bytes);
+        }
+        return Err(format!("HTTP {}", status));
+    }
+    Err("Too many redirects".to_string())
+}
+
 #[cfg(target_os = "windows")]
 fn wininet_https_request(
     method: &str,
@@ -132,15 +244,29 @@ fn wininet_https_request(
     headers: &str,
     body: Option<&[u8]>,
 ) -> Result<(u32, Vec<u8>), String> {
+    let (status, bytes, _) =
+        wininet_https_request_capped(method, url, headers, body, 6 * 1024 * 1024, false)?;
+    Ok((status, bytes))
+}
+
+#[cfg(target_os = "windows")]
+fn wininet_https_request_capped(
+    method: &str,
+    url: &str,
+    headers: &str,
+    body: Option<&[u8]>,
+    max_bytes: usize,
+    no_auto_redirect: bool,
+) -> Result<(u32, Vec<u8>, Option<String>), String> {
     use std::ffi::c_void;
     use windows::core::{w, HSTRING};
     use windows::Win32::Networking::WinInet::{
         HttpOpenRequestW, HttpQueryInfoW, HttpSendRequestW, InternetCloseHandle, InternetConnectW,
         InternetOpenW, InternetReadFile, InternetSetOptionW, HTTP_QUERY_FLAG_NUMBER,
-        HTTP_QUERY_STATUS_CODE, INTERNET_FLAG_NO_CACHE_WRITE, INTERNET_FLAG_NO_COOKIES,
-        INTERNET_FLAG_RELOAD, INTERNET_FLAG_SECURE, INTERNET_OPEN_TYPE_PRECONFIG,
-        INTERNET_OPTION_CONNECT_TIMEOUT, INTERNET_OPTION_RECEIVE_TIMEOUT,
-        INTERNET_OPTION_SEND_TIMEOUT, INTERNET_SERVICE_HTTP,
+        HTTP_QUERY_LOCATION, HTTP_QUERY_STATUS_CODE, INTERNET_FLAG_NO_AUTO_REDIRECT,
+        INTERNET_FLAG_NO_CACHE_WRITE, INTERNET_FLAG_NO_COOKIES, INTERNET_FLAG_RELOAD,
+        INTERNET_FLAG_SECURE, INTERNET_OPEN_TYPE_PRECONFIG, INTERNET_OPTION_CONNECT_TIMEOUT,
+        INTERNET_OPTION_RECEIVE_TIMEOUT, INTERNET_OPTION_SEND_TIMEOUT, INTERNET_SERVICE_HTTP,
     };
 
     let (host, port, path) = parse_https_url(url)?;
@@ -181,6 +307,13 @@ fn wininet_https_request(
 
         let verb_hs = HSTRING::from(method);
         let path_hs = HSTRING::from(path.as_str());
+        let mut req_flags = INTERNET_FLAG_SECURE
+            | INTERNET_FLAG_RELOAD
+            | INTERNET_FLAG_NO_CACHE_WRITE
+            | INTERNET_FLAG_NO_COOKIES;
+        if no_auto_redirect {
+            req_flags |= INTERNET_FLAG_NO_AUTO_REDIRECT;
+        }
         let h_req = HttpOpenRequestW(
             h_conn,
             &verb_hs,
@@ -188,10 +321,7 @@ fn wininet_https_request(
             None,
             None,
             None,
-            INTERNET_FLAG_SECURE
-                | INTERNET_FLAG_RELOAD
-                | INTERNET_FLAG_NO_CACHE_WRITE
-                | INTERNET_FLAG_NO_COOKIES,
+            req_flags,
             Some(0),
         );
         if h_req.is_null() {
@@ -227,6 +357,31 @@ fn wininet_https_request(
             None,
         );
 
+        let mut location_opt: Option<String> = None;
+        if no_auto_redirect && matches!(status, 301 | 302 | 303 | 307 | 308) {
+            let mut loc_buf = [0u16; 1024];
+            let mut loc_bytes = (loc_buf.len() * 2) as u32;
+            if HttpQueryInfoW(
+                h_req,
+                HTTP_QUERY_LOCATION,
+                Some(loc_buf.as_mut_ptr().cast::<c_void>()),
+                &mut loc_bytes,
+                None,
+            )
+            .is_ok()
+                && loc_bytes > 0
+            {
+                let u16_len = (loc_bytes as usize / 2).min(loc_buf.len());
+                let s = String::from_utf16_lossy(&loc_buf[..u16_len])
+                    .trim_matches('\0')
+                    .trim()
+                    .to_string();
+                if !s.is_empty() {
+                    location_opt = Some(s);
+                }
+            }
+        }
+
         let mut out = Vec::with_capacity(8192);
         let mut buf = [0u8; 8192];
         loop {
@@ -244,7 +399,7 @@ fn wininet_https_request(
             if read == 0 {
                 break;
             }
-            if out.len().saturating_add(read as usize) > 4 * 1024 * 1024 {
+            if out.len().saturating_add(read as usize) > max_bytes {
                 break;
             }
             out.extend_from_slice(&buf[..read as usize]);
@@ -253,7 +408,7 @@ fn wininet_https_request(
         let _ = InternetCloseHandle(h_req);
         let _ = InternetCloseHandle(h_conn);
         let _ = InternetCloseHandle(h_net);
-        Ok((status, out))
+        Ok((status, out, location_opt))
     }
 }
 
@@ -357,6 +512,18 @@ pub fn spawn_cloud_sync_push(
     proxy: EventLoopProxy<UserEvent>,
     zh: bool,
 ) {
+    spawn_cloud_sync_push_ex(cfg, bundle, proxy, zh, false, "push");
+}
+
+pub fn spawn_cloud_sync_push_ex(
+    cfg: SyncTargetConfig,
+    bundle: CloudSyncBundle,
+    proxy: EventLoopProxy<UserEvent>,
+    zh: bool,
+    silent: bool,
+    action_tag: &str,
+) {
+    let action_owned = action_tag.to_string();
     #[cfg(target_os = "windows")]
     {
         std::thread::spawn(move || {
@@ -364,8 +531,9 @@ pub fn spawn_cloud_sync_push(
             match res {
                 Ok(_) => {
                     let _ = proxy.send_event(UserEvent::CloudSyncResult {
-                        action: "push".to_string(),
+                        action: action_owned,
                         ok: true,
+                        silent,
                         message: if zh {
                             "云端同步上传成功".to_string()
                         } else {
@@ -376,8 +544,9 @@ pub fn spawn_cloud_sync_push(
                 }
                 Err(e) => {
                     let _ = proxy.send_event(UserEvent::CloudSyncResult {
-                        action: "push".to_string(),
+                        action: action_owned,
                         ok: false,
+                        silent,
                         message: if zh {
                             format!("云端上传失败：{}", e)
                         } else {
@@ -395,8 +564,9 @@ pub fn spawn_cloud_sync_push(
             Ok(j) => j,
             Err(e) => {
                 let _ = proxy.send_event(UserEvent::CloudSyncResult {
-                    action: "push".to_string(),
+                    action: action_owned,
                     ok: false,
+                    silent,
                     message: format!("Serialize error: {}", e),
                     pulled_bundle: None,
                 });
@@ -408,11 +578,13 @@ pub fn spawn_cloud_sync_push(
                 let gist_id = cfg.url.trim().trim_matches('/');
                 let gist_id = gist_id.rsplit('/').next().unwrap_or(gist_id);
                 if cfg.token.trim().is_empty() {
-                    let _ = proxy.send_event(UserEvent::Toast(if zh {
-                        "请先填写 GitHub Token".to_string()
-                    } else {
-                        "GitHub Token is required".to_string()
-                    }));
+                    if !silent {
+                        let _ = proxy.send_event(UserEvent::Toast(if zh {
+                            "请先填写 GitHub Token".to_string()
+                        } else {
+                            "GitHub Token is required".to_string()
+                        }));
+                    }
                     return;
                 }
                 let payload = serde_json::json!({
@@ -433,11 +605,13 @@ pub fn spawn_cloud_sync_push(
             }
             _ => {
                 if !cfg.url.trim().starts_with("https://") {
-                    let _ = proxy.send_event(UserEvent::Toast(if zh {
-                        "请填写有效的 HTTPS WebDAV 地址".to_string()
-                    } else {
-                        "Valid HTTPS WebDAV URL is required".to_string()
-                    }));
+                    if !silent {
+                        let _ = proxy.send_event(UserEvent::Toast(if zh {
+                            "请填写有效的 HTTPS WebDAV 地址".to_string()
+                        } else {
+                            "Valid HTTPS WebDAV URL is required".to_string()
+                        }));
+                    }
                     return;
                 }
                 let mut hdr_map = serde_json::Map::new();
@@ -463,7 +637,7 @@ pub fn spawn_cloud_sync_push(
             }
         };
         let _ = proxy.send_event(UserEvent::AndroidCloudSyncHttp {
-            action: "push".to_string(),
+            action: if silent { format!("silent_{}", action_owned) } else { action_owned },
             provider: cfg.provider,
             method: method.to_string(),
             url,
@@ -473,12 +647,14 @@ pub fn spawn_cloud_sync_push(
     }
     #[cfg(not(any(target_os = "windows", target_os = "android")))]
     {
-        let _ = (cfg, bundle);
-        let _ = proxy.send_event(UserEvent::Toast(if zh {
-            "云端同步暂仅支持 Windows 与 Android".to_string()
-        } else {
-            "Cloud sync is supported on Windows and Android".to_string()
-        }));
+        let _ = (cfg, bundle, silent, action_owned);
+        if !silent {
+            let _ = proxy.send_event(UserEvent::Toast(if zh {
+                "云端同步暂仅支持 Windows 与 Android".to_string()
+            } else {
+                "Cloud sync is supported on Windows and Android".to_string()
+            }));
+        }
     }
 }
 
@@ -487,25 +663,38 @@ pub fn spawn_cloud_sync_pull(
     proxy: EventLoopProxy<UserEvent>,
     zh: bool,
 ) {
+    spawn_cloud_sync_pull_ex(cfg, proxy, zh, false, "pull");
+}
+
+pub fn spawn_cloud_sync_pull_ex(
+    cfg: SyncTargetConfig,
+    proxy: EventLoopProxy<UserEvent>,
+    zh: bool,
+    silent: bool,
+    action_tag: &str,
+) {
+    let action_owned = action_tag.to_string();
     #[cfg(target_os = "windows")]
     {
         std::thread::spawn(move || match perform_sync_pull(&cfg) {
             Ok(bundle) => {
                 let _ = proxy.send_event(UserEvent::CloudSyncResult {
-                    action: "pull".to_string(),
+                    action: action_owned,
                     ok: true,
+                    silent,
                     message: if zh {
-                        format!("已从云端拉取 {} 条书签与配置", bundle.bookmarks.len())
+                        format!("已从云端拉取并合并 {} 条书签与配置", bundle.bookmarks.len())
                     } else {
-                        format!("Pulled {} bookmarks & settings from cloud", bundle.bookmarks.len())
+                        format!("Pulled & merged {} bookmarks & settings from cloud", bundle.bookmarks.len())
                     },
                     pulled_bundle: Some(Box::new(bundle)),
                 });
             }
             Err(e) => {
                 let _ = proxy.send_event(UserEvent::CloudSyncResult {
-                    action: "pull".to_string(),
+                    action: action_owned,
                     ok: false,
+                    silent,
                     message: if zh {
                         format!("云端拉取失败：{}", e)
                     } else {
@@ -523,11 +712,13 @@ pub fn spawn_cloud_sync_pull(
                 let gist_id = cfg.url.trim().trim_matches('/');
                 let gist_id = gist_id.rsplit('/').next().unwrap_or(gist_id);
                 if gist_id.is_empty() {
-                    let _ = proxy.send_event(UserEvent::Toast(if zh {
-                        "请先填写 Gist ID".to_string()
-                    } else {
-                        "Gist ID is required".to_string()
-                    }));
+                    if !silent {
+                        let _ = proxy.send_event(UserEvent::Toast(if zh {
+                            "请先填写 Gist ID".to_string()
+                        } else {
+                            "Gist ID is required".to_string()
+                        }));
+                    }
                     return;
                 }
                 let mut hdr_map = serde_json::Map::new();
@@ -548,11 +739,13 @@ pub fn spawn_cloud_sync_pull(
             }
             _ => {
                 if !cfg.url.trim().starts_with("https://") {
-                    let _ = proxy.send_event(UserEvent::Toast(if zh {
-                        "请填写有效的 HTTPS WebDAV 地址".to_string()
-                    } else {
-                        "Valid HTTPS WebDAV URL is required".to_string()
-                    }));
+                    if !silent {
+                        let _ = proxy.send_event(UserEvent::Toast(if zh {
+                            "请填写有效的 HTTPS WebDAV 地址".to_string()
+                        } else {
+                            "Valid HTTPS WebDAV URL is required".to_string()
+                        }));
+                    }
                     return;
                 }
                 let mut hdr_map = serde_json::Map::new();
@@ -572,7 +765,7 @@ pub fn spawn_cloud_sync_pull(
             }
         };
         let _ = proxy.send_event(UserEvent::AndroidCloudSyncHttp {
-            action: "pull".to_string(),
+            action: if silent { format!("silent_{}", action_owned) } else { action_owned },
             provider: cfg.provider,
             method: "GET".to_string(),
             url,
@@ -582,12 +775,14 @@ pub fn spawn_cloud_sync_pull(
     }
     #[cfg(not(any(target_os = "windows", target_os = "android")))]
     {
-        let _ = cfg;
-        let _ = proxy.send_event(UserEvent::Toast(if zh {
-            "云端同步暂仅支持 Windows 与 Android".to_string()
-        } else {
-            "Cloud sync is supported on Windows and Android".to_string()
-        }));
+        let _ = (cfg, silent, action_owned);
+        if !silent {
+            let _ = proxy.send_event(UserEvent::Toast(if zh {
+                "云端同步暂仅支持 Windows 与 Android".to_string()
+            } else {
+                "Cloud sync is supported on Windows and Android".to_string()
+            }));
+        }
     }
 }
 
@@ -623,10 +818,33 @@ mod tests {
     #[test]
     fn sync_bundle_roundtrip_preserves_bookmarks_and_excludes_secrets() {
         let cfg = AppConfig::default();
-        let b = CloudSyncBundle::build(&cfg, &[], &[], &[]);
+        let adb = AdblockConfig::default();
+        let b = CloudSyncBundle::build(&cfg, &[], &[], &[], &[], &[], &adb);
         let json = serde_json::to_string(&b).unwrap();
         assert!(!json.contains("sync_token"));
         let parsed: CloudSyncBundle = serde_json::from_str(&json).unwrap();
-        assert_eq!(parsed.fynexo_sync_version, 1);
+        assert_eq!(parsed.fynexo_sync_version, 2);
+
+        // V1 backward compatibility test
+        let v1_json = r#"{"fynexo_sync_version":1,"updated_at":123,"bookmarks":[],"theme":"dark"}"#;
+        let parsed_v1: CloudSyncBundle = serde_json::from_str(v1_json).unwrap();
+        assert_eq!(parsed_v1.fynexo_sync_version, 1);
+        assert!(parsed_v1.history.is_empty());
+        assert!(parsed_v1.shared_tabs.is_empty());
+    }
+
+    #[test]
+    fn public_host_check_blocks_ssrf_targets() {
+        assert!(is_public_https_host("easylist.to"));
+        assert!(is_public_https_host("pgl.yoyo.org"));
+        assert!(!is_public_https_host("localhost"));
+        assert!(!is_public_https_host("fynexo.localhost"));
+        assert!(!is_public_https_host("127.0.0.1"));
+        assert!(!is_public_https_host("169.254.169.254"));
+        assert!(!is_public_https_host("10.0.0.1"));
+        assert!(!is_public_https_host("192.168.1.1"));
+        assert!(!is_public_https_host("172.16.0.5"));
+        assert!(!is_public_https_host("[::1]"));
+        assert!(!is_public_https_host("printer.local"));
     }
 }

@@ -8,6 +8,7 @@ pub mod rules;
 pub mod styles;
 pub mod themes;
 pub mod userdata;
+pub mod vault;
 
 pub use app::*;
 pub use base::*;
@@ -19,3 +20,4 @@ pub use rules::*;
 pub use styles::*;
 pub use themes::*;
 pub use userdata::*;
+pub use vault::*;

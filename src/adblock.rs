@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -7,7 +7,8 @@ use std::sync::{Arc, LazyLock, RwLock};
 use std::time::SystemTime;
 
 use crate::config::{
-    display_path_preferring_local, synced_json_mtime, synced_json_path, synced_json_save,
+    data_dir, display_path_preferring_local, now_unix_secs, synced_json_mtime, synced_json_path,
+    synced_json_save,
 };
 
 static ADBLOCK_ENABLED: AtomicBool = AtomicBool::new(true);
@@ -82,11 +83,145 @@ pub const AD_DOMAINS: &[&str] = &[
     "miaozhen.com",
 ];
 
-#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
+#[serde(default)]
+pub struct AdblockSubscription {
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    pub enabled: bool,
+    pub rule_count: usize,
+    pub cosmetic_count: usize,
+    pub last_updated: u64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub last_error: String,
+    #[serde(default)]
+    pub builtin: bool,
+}
+
+pub fn default_adblock_subscriptions() -> Vec<AdblockSubscription> {
+    vec![
+        AdblockSubscription {
+            id: "peter_lowe".to_string(),
+            name: "Peter Lowe's Ad & Tracking List".to_string(),
+            url: "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext".to_string(),
+            enabled: true,
+            rule_count: 0,
+            cosmetic_count: 0,
+            last_updated: 0,
+            last_error: String::new(),
+            builtin: true,
+        },
+        AdblockSubscription {
+            id: "easylist".to_string(),
+            name: "EasyList (General Ads)".to_string(),
+            url: "https://easylist.to/easylist/easylist.txt".to_string(),
+            enabled: false,
+            rule_count: 0,
+            cosmetic_count: 0,
+            last_updated: 0,
+            last_error: String::new(),
+            builtin: true,
+        },
+        AdblockSubscription {
+            id: "easyprivacy".to_string(),
+            name: "EasyPrivacy (Trackers)".to_string(),
+            url: "https://easylist.to/easylist/easyprivacy.txt".to_string(),
+            enabled: false,
+            rule_count: 0,
+            cosmetic_count: 0,
+            last_updated: 0,
+            last_error: String::new(),
+            builtin: true,
+        },
+        AdblockSubscription {
+            id: "easylist_china".to_string(),
+            name: "EasyList China (中文广告规则)".to_string(),
+            url: "https://easylist-downloads.adblockplus.org/easylistchina.txt".to_string(),
+            enabled: false,
+            rule_count: 0,
+            cosmetic_count: 0,
+            last_updated: 0,
+            last_error: String::new(),
+            builtin: true,
+        },
+    ]
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct AdblockConfig {
     pub custom_blocked_domains: Vec<String>,
     pub whitelisted_domains: Vec<String>,
+    #[serde(default)]
+    pub cosmetic_rules: Vec<String>,
+    #[serde(default = "default_adblock_subscriptions")]
+    pub subscriptions: Vec<AdblockSubscription>,
+}
+
+impl Default for AdblockConfig {
+    fn default() -> Self {
+        Self {
+            custom_blocked_domains: Vec::new(),
+            whitelisted_domains: Vec::new(),
+            cosmetic_rules: Vec::new(),
+            subscriptions: default_adblock_subscriptions(),
+        }
+    }
+}
+
+/// Validates a CSS selector used for cosmetic hiding so untrusted filter text can never break out of `<style>`.
+pub fn is_safe_css_selector(sel: &str) -> bool {
+    let s = sel.trim();
+    if s.is_empty() || s.len() > 220 {
+        return false;
+    }
+    if s.bytes().any(|b| b < 0x20 || b == 0x7f) {
+        return false;
+    }
+    let lower = s.to_ascii_lowercase();
+    if s.contains('{')
+        || s.contains('}')
+        || s.contains(';')
+        || lower.contains("</")
+        || lower.contains("@import")
+        || lower.contains("javascript:")
+        || lower.contains("expression(")
+        || lower.contains("url(")
+        || lower.contains(":has-text(")
+        || lower.contains(":-abp-")
+        || lower.contains(":xpath(")
+    {
+        return false;
+    }
+    true
+}
+
+/// Normalizes a cosmetic rule (`example.com##.ad-box` or `##.global-ad`).
+pub fn sanitize_cosmetic_rule(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let (dom_part, sel_part) = trimmed.split_once("##")?;
+    let sel = sel_part.trim();
+    if !is_safe_css_selector(sel) {
+        return None;
+    }
+    let dom_trimmed = dom_part.trim();
+    if dom_trimmed.is_empty() {
+        return Some(format!("##{}", sel));
+    }
+    let mut clean_domains = Vec::new();
+    for piece in dom_trimmed.split(',') {
+        let p = piece.trim();
+        if let Some(norm) = normalize_domain_entry(p) {
+            if !clean_domains.contains(&norm) {
+                clean_domains.push(norm);
+            }
+        }
+    }
+    if clean_domains.is_empty() {
+        return None;
+    }
+    Some(format!("{}##{}", clean_domains.join(","), sel))
 }
 
 pub fn normalize_domain_entry(raw: &str) -> Option<String> {
@@ -157,6 +292,75 @@ impl AdblockConfig {
             }
         }
         self.whitelisted_domains = clean_white;
+
+        let mut clean_cosmetic = Vec::with_capacity(self.cosmetic_rules.len());
+        for r in &self.cosmetic_rules {
+            if let Some(norm) = sanitize_cosmetic_rule(r) {
+                if !clean_cosmetic.contains(&norm) {
+                    clean_cosmetic.push(norm);
+                }
+            }
+        }
+        self.cosmetic_rules = clean_cosmetic;
+
+        // Ensure built-in preset subscriptions are always present while preserving user toggles & custom lists
+        if self.subscriptions.is_empty() {
+            self.subscriptions = default_adblock_subscriptions();
+        } else {
+            let defaults = default_adblock_subscriptions();
+            for def in defaults {
+                if !self.subscriptions.iter().any(|s| s.id == def.id) {
+                    self.subscriptions.push(def);
+                }
+            }
+            self.subscriptions
+                .retain(|s| !s.id.trim().is_empty() && s.url.trim().starts_with("https://"));
+        }
+    }
+
+    pub fn add_cosmetic_rule(&mut self, host: &str, selector: &str) -> Option<String> {
+        let raw = if host.trim().is_empty() {
+            format!("##{}", selector.trim())
+        } else {
+            format!("{}##{}", host.trim(), selector.trim())
+        };
+        let norm = sanitize_cosmetic_rule(&raw)?;
+        if !self.cosmetic_rules.contains(&norm) {
+            self.cosmetic_rules.insert(0, norm.clone());
+            self.save();
+        }
+        Some(norm)
+    }
+
+    pub fn remove_cosmetic_rule(&mut self, rule: &str) -> bool {
+        let prev = self.cosmetic_rules.len();
+        self.cosmetic_rules.retain(|r| r != rule);
+        if self.cosmetic_rules.len() != prev {
+            self.save();
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn subscriptions_dir() -> PathBuf {
+        let dir = data_dir().join("adblock_lists");
+        let _ = fs::create_dir_all(&dir);
+        dir
+    }
+
+    pub fn subscription_cache_path(id: &str) -> PathBuf {
+        let safe_id: String = id
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+            .take(48)
+            .collect();
+        let name = if safe_id.is_empty() {
+            "custom".to_string()
+        } else {
+            safe_id
+        };
+        Self::subscriptions_dir().join(format!("{}.txt", name))
     }
 
     pub fn load() -> Self {
@@ -187,7 +391,107 @@ impl AdblockConfig {
 struct DynamicAdblockState {
     custom_blocked: HashSet<String>,
     whitelisted: HashSet<String>,
+    sub_blocked: HashSet<String>,
+    sub_exceptions: HashSet<String>,
+    sub_domain_cosmetic: HashMap<String, Vec<String>>,
+    sub_cosmetic_exceptions: HashMap<String, HashSet<String>>,
+    user_domain_cosmetic: HashMap<String, Vec<String>>,
+    user_global_cosmetic: Vec<String>,
     active_page_host: String,
+}
+
+#[derive(Default, Debug)]
+pub struct ParsedFilterList {
+    pub blocked_domains: HashSet<String>,
+    pub exception_domains: HashSet<String>,
+    pub domain_cosmetic: HashMap<String, Vec<String>>,
+    pub cosmetic_exceptions: HashMap<String, HashSet<String>>,
+}
+
+/// Parses Adblock Plus / uBlock Origin / Hosts filter lists into fast domain + cosmetic sets.
+pub fn parse_filter_list_text(text: &str) -> ParsedFilterList {
+    let mut out = ParsedFilterList::default();
+    for raw_line in text.lines() {
+        let line = raw_line.trim();
+        if line.is_empty()
+            || line.starts_with('!')
+            || line.starts_with('[')
+            || line.starts_with('#') && !line.starts_with("##")
+        {
+            continue;
+        }
+        // Cosmetic exception rule: domain#@#selector
+        if let Some((doms, sel)) = line.split_once("#@#") {
+            let sel = sel.trim();
+            if !doms.trim().is_empty() && is_safe_css_selector(sel) {
+                for d in doms.split(',') {
+                    if let Some(norm) = normalize_domain_entry(d) {
+                        out.cosmetic_exceptions
+                            .entry(norm)
+                            .or_default()
+                            .insert(sel.to_string());
+                    }
+                }
+            }
+            continue;
+        }
+        // Domain-scoped cosmetic hiding rule: domain##selector (skip noisy un-scoped globals from huge lists)
+        if let Some((doms, sel)) = line.split_once("##") {
+            let doms = doms.trim();
+            let sel = sel.trim();
+            if !doms.is_empty() && !doms.contains('~') && is_safe_css_selector(sel) {
+                for d in doms.split(',') {
+                    if let Some(norm) = normalize_domain_entry(d) {
+                        let list = out.domain_cosmetic.entry(norm).or_default();
+                        if list.len() < 40 && !list.iter().any(|s| s == sel) {
+                            list.push(sel.to_string());
+                        }
+                    }
+                }
+            }
+            continue;
+        }
+        // Exception domain rule: @@||example.com^
+        if let Some(rest) = line.strip_prefix("@@||") {
+            let domain_part = rest.split(['^', '/', '$']).next().unwrap_or("");
+            if !domain_part.contains('*') {
+                if let Some(norm) = normalize_domain_entry(domain_part) {
+                    out.exception_domains.insert(norm);
+                }
+            }
+            continue;
+        }
+        // Pure domain network block rule: ||ads.example.com^ (optionally with $third-party etc., skipping complex path rules)
+        if let Some(rest) = line.strip_prefix("||") {
+            if let Some((before_caret, after_caret)) = rest.split_once('^') {
+                if !before_caret.contains('/')
+                    && !before_caret.contains('*')
+                    && (after_caret.is_empty()
+                        || after_caret.starts_with('$')
+                            && !after_caret.contains("domain=")
+                            && !after_caret.contains("badfilter"))
+                {
+                    if let Some(norm) = normalize_domain_entry(before_caret) {
+                        out.blocked_domains.insert(norm);
+                    }
+                }
+            }
+            continue;
+        }
+        // Hosts format: `0.0.0.0 ad.example.com` or `127.0.0.1 tracker.example.com`
+        if line.starts_with("0.0.0.0") || line.starts_with("127.0.0.1") {
+            let mut parts = line.split_whitespace();
+            let _ip = parts.next();
+            if let Some(host_tok) = parts.next() {
+                if host_tok != "localhost" && !host_tok.starts_with('#') {
+                    if let Some(norm) = normalize_domain_entry(host_tok) {
+                        out.blocked_domains.insert(norm);
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 static AD_DOMAIN_SET: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
@@ -201,6 +505,11 @@ static AD_DOMAIN_SET: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
 static DYNAMIC_ADBLOCK: LazyLock<RwLock<Arc<DynamicAdblockState>>> =
     LazyLock::new(|| RwLock::new(Arc::new(DynamicAdblockState::default())));
 static HAS_DYNAMIC_RULES: AtomicBool = AtomicBool::new(false);
+static HAS_SUBSCRIPTION_DOMAINS: AtomicBool = AtomicBool::new(false);
+
+pub fn has_subscription_domains() -> bool {
+    HAS_SUBSCRIPTION_DOMAINS.load(Ordering::Relaxed)
+}
 
 #[inline]
 pub fn set_enabled(enabled: bool) {
@@ -222,24 +531,295 @@ pub fn record_block() {
     BLOCKED_COUNT.fetch_add(1, Ordering::Relaxed);
 }
 
+fn compile_user_cosmetic(
+    rules: &[String],
+) -> (HashMap<String, Vec<String>>, Vec<String>) {
+    let mut by_host: HashMap<String, Vec<String>> = HashMap::new();
+    let mut global = Vec::new();
+    for raw in rules {
+        let Some(norm) = sanitize_cosmetic_rule(raw) else {
+            continue;
+        };
+        let Some((doms, sel)) = norm.split_once("##") else {
+            continue;
+        };
+        if doms.is_empty() {
+            if !global.iter().any(|s| s == sel) {
+                global.push(sel.to_string());
+            }
+        } else {
+            for d in doms.split(',') {
+                if let Some(h) = normalize_domain_entry(d) {
+                    let list = by_host.entry(h).or_default();
+                    if !list.iter().any(|s| s == sel) {
+                        list.push(sel.to_string());
+                    }
+                }
+            }
+        }
+    }
+    (by_host, global)
+}
+
 pub fn sync_dynamic_lists(cfg: &AdblockConfig) {
+    let mut sub_blocked = HashSet::new();
+    let mut sub_exceptions = HashSet::new();
+    let mut sub_domain_cosmetic: HashMap<String, Vec<String>> = HashMap::new();
+    let mut sub_cosmetic_exceptions: HashMap<String, HashSet<String>> = HashMap::new();
+
+    for sub in &cfg.subscriptions {
+        if !sub.enabled {
+            continue;
+        }
+        let cache = AdblockConfig::subscription_cache_path(&sub.id);
+        if let Ok(raw) = fs::read_to_string(&cache) {
+            let parsed = parse_filter_list_text(&raw);
+            sub_blocked.extend(parsed.blocked_domains);
+            sub_exceptions.extend(parsed.exception_domains);
+            for (h, sels) in parsed.domain_cosmetic {
+                let entry = sub_domain_cosmetic.entry(h).or_default();
+                for s in sels {
+                    if entry.len() < 60 && !entry.iter().any(|x| x == &s) {
+                        entry.push(s);
+                    }
+                }
+            }
+            for (h, ex) in parsed.cosmetic_exceptions {
+                sub_cosmetic_exceptions.entry(h).or_default().extend(ex);
+            }
+        }
+    }
+
+    let (user_domain_cosmetic, user_global_cosmetic) = compile_user_cosmetic(&cfg.cosmetic_rules);
+
     if let Ok(mut guard) = DYNAMIC_ADBLOCK.write() {
-        let mut next = (**guard).clone();
-        next.custom_blocked = cfg
+        let active_host = guard.active_page_host.clone();
+        let custom_blocked: HashSet<String> = cfg
             .custom_blocked_domains
             .iter()
             .filter_map(|d| normalize_domain_entry(d))
             .collect();
-        next.whitelisted = cfg
+        let whitelisted: HashSet<String> = cfg
             .whitelisted_domains
             .iter()
             .filter_map(|d| normalize_domain_entry(d))
             .collect();
+
+        let has_subs = !sub_blocked.is_empty();
+        HAS_SUBSCRIPTION_DOMAINS.store(has_subs, Ordering::Relaxed);
         HAS_DYNAMIC_RULES.store(
-            !next.custom_blocked.is_empty() || !next.whitelisted.is_empty(),
+            !custom_blocked.is_empty() || !whitelisted.is_empty() || has_subs,
             Ordering::Relaxed,
         );
-        *guard = Arc::new(next);
+        *guard = Arc::new(DynamicAdblockState {
+            custom_blocked,
+            whitelisted,
+            sub_blocked,
+            sub_exceptions,
+            sub_domain_cosmetic,
+            sub_cosmetic_exceptions,
+            user_domain_cosmetic,
+            user_global_cosmetic,
+            active_page_host: active_host,
+        });
+    }
+}
+
+/// Builds a validated cosmetic-hiding CSS string for a given page host.
+/// Returns empty string when adblock is disabled or the host is whitelisted.
+pub fn cosmetic_css_for_host(raw_host: &str) -> String {
+    if !is_enabled() {
+        return String::new();
+    }
+    let clean = raw_host
+        .trim()
+        .to_ascii_lowercase()
+        .trim_start_matches("www.")
+        .trim_end_matches('.')
+        .to_string();
+    if clean.is_empty() || clean == "localhost" || clean.starts_with("fynexo.") {
+        return String::new();
+    }
+    let Some(snap) = DYNAMIC_ADBLOCK.read().ok().map(|g| Arc::clone(&*g)) else {
+        return String::new();
+    };
+    if matches_domain_set(&clean, &snap.whitelisted) {
+        return String::new();
+    }
+
+    let mut selectors: Vec<String> = Vec::new();
+    let mut exceptions: HashSet<&str> = HashSet::new();
+
+    // Collect exceptions & domain-specific rules for exact host and parent domains
+    let mut cur = clean.as_str();
+    loop {
+        if let Some(ex_set) = snap.sub_cosmetic_exceptions.get(cur) {
+            for e in ex_set {
+                exceptions.insert(e.as_str());
+            }
+        }
+        if let Some(u_list) = snap.user_domain_cosmetic.get(cur) {
+            for sel in u_list {
+                if !selectors.iter().any(|s| s == sel) {
+                    selectors.push(sel.clone());
+                }
+            }
+        }
+        if let Some(s_list) = snap.sub_domain_cosmetic.get(cur) {
+            for sel in s_list {
+                if selectors.len() >= 120 {
+                    break;
+                }
+                if !exceptions.contains(sel.as_str()) && !selectors.iter().any(|s| s == sel) {
+                    selectors.push(sel.clone());
+                }
+            }
+        }
+        match cur.find('.') {
+            Some(idx) => {
+                cur = &cur[idx + 1..];
+                if !cur.contains('.') {
+                    break;
+                }
+            }
+            None => break,
+        }
+    }
+
+    for sel in &snap.user_global_cosmetic {
+        if !exceptions.contains(sel.as_str()) && !selectors.iter().any(|s| s == sel) {
+            selectors.push(sel.clone());
+        }
+    }
+
+    if selectors.is_empty() {
+        return String::new();
+    }
+    format!(
+        "{}{{display:none!important;visibility:hidden!important;}}",
+        selectors.join(",")
+    )
+}
+
+/// Download & refresh all enabled filter list subscriptions in a background thread.
+pub fn spawn_update_subscriptions(
+    app_state: std::sync::Arc<std::sync::Mutex<crate::app::AppState>>,
+    proxy: tao::event_loop::EventLoopProxy<crate::app::UserEvent>,
+    only_stale: bool,
+    silent: bool,
+) {
+    use crate::util::LockExt;
+    let (subs_to_fetch, zh) = {
+        let st = app_state.lock_safe();
+        let now = now_unix_secs();
+        let list: Vec<AdblockSubscription> = st
+            .adblock
+            .subscriptions
+            .iter()
+            .filter(|s| {
+                s.enabled
+                    && s.url.starts_with("https://")
+                    && (!only_stale
+                        || s.last_updated == 0
+                        || now.saturating_sub(s.last_updated) >= 24 * 3600
+                        || !AdblockConfig::subscription_cache_path(&s.id).exists())
+            })
+            .cloned()
+            .collect();
+        (list, crate::i18n::is_zh_locale(&st.config.language))
+    };
+
+    if subs_to_fetch.is_empty() {
+        if !silent {
+            let _ = proxy.send_event(crate::app::UserEvent::Toast(if zh {
+                "没有已启用的广告规则订阅需要更新".to_string()
+            } else {
+                "No enabled adblock subscriptions to update".to_string()
+            }));
+        }
+        return;
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        std::thread::spawn(move || {
+            let mut updated_count = 0usize;
+            let mut total_rules = 0usize;
+            let mut results: Vec<(String, Result<(usize, usize), String>)> = Vec::new();
+            for sub in subs_to_fetch {
+                match crate::app::sync::https_get_bytes(&sub.url, 8 * 1024 * 1024) {
+                    Ok(bytes) => {
+                        let text = String::from_utf8_lossy(&bytes);
+                        let parsed = parse_filter_list_text(&text);
+                        let net_cnt = parsed.blocked_domains.len();
+                        let cos_cnt: usize = parsed.domain_cosmetic.values().map(|v| v.len()).sum();
+                        let cache_path = AdblockConfig::subscription_cache_path(&sub.id);
+                        let _ = crate::util::atomic_write(&cache_path, text.as_bytes());
+                        updated_count += 1;
+                        total_rules += net_cnt + cos_cnt;
+                        results.push((sub.id, Ok((net_cnt, cos_cnt))));
+                    }
+                    Err(e) => {
+                        results.push((sub.id, Err(e)));
+                    }
+                }
+            }
+            let now = now_unix_secs();
+            {
+                let mut st = app_state.lock_safe();
+                for (id, res) in &results {
+                    if let Some(sub) = st.adblock.subscriptions.iter_mut().find(|s| &s.id == id) {
+                        match res {
+                            Ok((net_cnt, cos_cnt)) => {
+                                sub.rule_count = *net_cnt;
+                                sub.cosmetic_count = *cos_cnt;
+                                sub.last_updated = now;
+                                sub.last_error.clear();
+                            }
+                            Err(err) => {
+                                sub.last_error = err.clone();
+                            }
+                        }
+                    }
+                }
+                st.adblock.save();
+                st.adblock_mtime = AdblockConfig::mtime();
+                sync_dynamic_lists(&st.adblock);
+            }
+            let msg = if updated_count > 0 {
+                if zh {
+                    format!(
+                        "已更新 {} 个广告规则订阅（共 {} 条规则）",
+                        updated_count, total_rules
+                    )
+                } else {
+                    format!(
+                        "Updated {} adblock subscription(s) ({} rules)",
+                        updated_count, total_rules
+                    )
+                }
+            } else if zh {
+                "广告规则订阅更新失败，请检查网络连接".to_string()
+            } else {
+                "Adblock subscription update failed — check network connection".to_string()
+            };
+            let _ = proxy.send_event(crate::app::UserEvent::AdblockListsUpdated {
+                ok: updated_count > 0,
+                silent,
+                message: msg,
+            });
+        });
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (app_state, subs_to_fetch);
+        if !silent {
+            let _ = proxy.send_event(crate::app::UserEvent::Toast(if zh {
+                "在线规则订阅下载目前仅支持桌面端，自定义屏蔽规则已同步生效".to_string()
+            } else {
+                "Online filter list downloads are desktop-only; custom rules are active".to_string()
+            }));
+        }
     }
 }
 
@@ -324,7 +904,19 @@ pub fn is_blocked_host_for_page(host: &str, page_host: Option<&str>) -> bool {
             {
                 return false;
             }
-            matches_domain_set(lower, &snap.custom_blocked)
+            if matches_domain_set(lower, &snap.custom_blocked) {
+                true
+            } else if !snap.sub_blocked.is_empty()
+                && !matches_domain_set(lower, &snap.sub_exceptions)
+                && matches_domain_set(lower, &snap.sub_blocked)
+            {
+                // Avoid blocking the exact top-level site the user intentionally navigated to
+                let eff_clean = effective_page_host.trim_start_matches("www.");
+                let req_clean = lower.trim_start_matches("www.");
+                eff_clean.is_empty() || eff_clean != req_clean
+            } else {
+                false
+            }
         } else {
             false
         }
@@ -418,8 +1010,13 @@ pub fn should_block_url(url: &str) -> bool {
 
 #[cfg(target_os = "windows")]
 pub fn sync_windows_custom_filters(webview: &wry::WebView, cfg: &AdblockConfig) {
-    use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL;
-    use windows::core::HSTRING;
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH,
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_OTHER,
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT,
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST,
+    };
+    use windows::core::{w, HSTRING};
     use wry::WebViewExtWindows;
 
     let core_wv = webview.webview();
@@ -436,6 +1033,20 @@ pub fn sync_windows_custom_filters(webview: &wry::WebView, cfg: &AdblockConfig) 
                     &root_pattern,
                     COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
                 );
+            }
+        }
+        // When subscription domain lists are active, register a targeted sub-resource wildcard
+        // (skipping DOCUMENT, MEDIA, FONT, STYLESHEET so page navigation & video streams pay zero IPC cost).
+        if has_subscription_domains() {
+            for ctx in [
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT,
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE,
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST,
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH,
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING,
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_OTHER,
+            ] {
+                let _ = core_wv.AddWebResourceRequestedFilter(w!("*://*/*"), ctx);
             }
         }
     }
@@ -465,6 +1076,19 @@ pub fn attach_windows_adblock(
             );
             let _ = core_wv.AddWebResourceRequestedFilter(
                 &root_pattern,
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+            );
+        }
+        // Register YouTube first-party ad endpoints directly so WebView2 routes them to our handler
+        for yt_pat in [
+            w!("*://*.youtube.com/pagead/*"),
+            w!("*://*.youtube.com/api/stats/ads*"),
+            w!("*://*.youtube.com/ptracking*"),
+            w!("*://*.youtube.com/get_midroll_info*"),
+            w!("*://*.youtube.com/ad_data_204*"),
+        ] {
+            let _ = core_wv.AddWebResourceRequestedFilter(
+                yt_pat,
                 COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
             );
         }
@@ -981,6 +1605,7 @@ mod tests {
         let mut cfg = AdblockConfig {
             custom_blocked_domains: vec!["Ads.com".into(), "https://ads.com/x".into(), "bad".into()],
             whitelisted_domains: vec!["*.ok.org".into(), "ok.org".into()],
+            ..Default::default()
         };
         cfg.sanitize();
         assert_eq!(cfg.custom_blocked_domains, vec!["ads.com".to_string()]);
@@ -1018,6 +1643,7 @@ mod tests {
         let cfg = AdblockConfig {
             custom_blocked_domains: vec!["tracker.custom.example".into()],
             whitelisted_domains: vec!["friendly.example".into()],
+            ..Default::default()
         };
         sync_dynamic_lists(&cfg);
         set_active_page_url("https://friendly.example/article");
@@ -1090,5 +1716,42 @@ mod tests {
             "rr1---sn.googlevideo.com",
             "https://rr1---sn.googlevideo.com/videoplayback?id=1"
         ));
+    }
+
+    #[test]
+    fn filter_list_parser_extracts_domains_exceptions_and_safe_cosmetics() {
+        let list = r#"
+! Title: Sample List
+||ads.example.com^
+||tracker.test.org^$third-party
+@@||safe.example.com^
+0.0.0.0 pop.badhost.net
+news.example.com##.promo-banner
+news.example.com#@#.keep-me
+news.example.com##div{background:url(evil)}
+"#;
+        let parsed = parse_filter_list_text(list);
+        assert!(parsed.blocked_domains.contains("ads.example.com"));
+        assert!(parsed.blocked_domains.contains("tracker.test.org"));
+        assert!(parsed.blocked_domains.contains("pop.badhost.net"));
+        assert!(parsed.exception_domains.contains("safe.example.com"));
+        let cos = parsed.domain_cosmetic.get("news.example.com").unwrap();
+        assert_eq!(cos, &vec![".promo-banner".to_string()]);
+        assert!(parsed
+            .cosmetic_exceptions
+            .get("news.example.com")
+            .unwrap()
+            .contains(".keep-me"));
+    }
+
+    #[test]
+    fn cosmetic_rule_sanitizer_rejects_css_injection() {
+        assert_eq!(
+            sanitize_cosmetic_rule("Example.com##.ad-float"),
+            Some("example.com##.ad-float".to_string())
+        );
+        assert!(sanitize_cosmetic_rule("example.com##.x{display:block}").is_none());
+        assert!(sanitize_cosmetic_rule("example.com##</style><script>").is_none());
+        assert!(sanitize_cosmetic_rule("example.com##body { url(http://x) }").is_none());
     }
 }

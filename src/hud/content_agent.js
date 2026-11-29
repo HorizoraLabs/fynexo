@@ -1259,31 +1259,91 @@
       return parts.join(' > ');
    }
 
+   let pickerLockedTarget = null;
+   let pickerChildStack = [];
+   let pickerSelInputEl = null;
+   let pickerMatchCountEl = null;
+   let pickerConfirmWrapEl = null;
+   let pickerPreviewActive = false;
+
+   function updatePickerHighlight(el) {
+      if (!el || !pickerBoxEl) return;
+      const r = el.getBoundingClientRect();
+      pickerBoxEl.style.display = 'block';
+      pickerBoxEl.style.left = r.left + 'px';
+      pickerBoxEl.style.top = r.top + 'px';
+      pickerBoxEl.style.width = r.width + 'px';
+      pickerBoxEl.style.height = r.height + 'px';
+   }
+
+   function setPickerPreview(sel, enable) {
+      const existing = document.getElementById('__fynexo_picker_preview__');
+      if (!enable || !sel) {
+         if (existing) existing.remove();
+         pickerPreviewActive = false;
+         return;
+      }
+      const st = existing || document.createElement('style');
+      st.id = '__fynexo_picker_preview__';
+      st.textContent = sel + ' { display: none !important; }';
+      (document.head || document.documentElement).appendChild(st);
+      pickerPreviewActive = true;
+   }
+
+   function updatePickerCount(sel) {
+      if (!pickerMatchCountEl) return;
+      try {
+         const n = sel ? document.querySelectorAll(sel).length : 0;
+         pickerMatchCountEl.textContent = isZh() ? `${n} 个匹配` : `${n} match`;
+      } catch (_) {
+         pickerMatchCountEl.textContent = isZh() ? '无效选择器' : 'Invalid';
+      }
+   }
+
    function stopVisualElementPicker() {
       if (!pickerActive) return;
       pickerActive = false;
       pickerHoverTarget = null;
+      pickerLockedTarget = null;
+      pickerChildStack = [];
+      setPickerPreview('', false);
       if (pickerBoxEl) pickerBoxEl.style.display = 'none';
       if (pickerBarEl) pickerBarEl.style.display = 'none';
+      if (pickerConfirmWrapEl) pickerConfirmWrapEl.style.display = 'none';
       window.removeEventListener('mousemove', onPickerMove, true);
       window.removeEventListener('click', onPickerClick, true);
+      window.removeEventListener('keydown', onPickerKeydown, true);
       if (typeof reportContentPageMetaRef === 'function') reportContentPageMetaRef(true);
    }
 
-   function onPickerMove(e) {
+   function onPickerKeydown(e) {
       if (!pickerActive) return;
+      if (e.key === 'Escape') {
+         e.preventDefault();
+         e.stopPropagation();
+         stopVisualElementPicker();
+      }
+   }
+
+   function onPickerMove(e) {
+      if (!pickerActive || pickerLockedTarget) return;
       const t = e.target;
       if (!t || t === hostEl || (t.closest && t.closest('#__fynexo_host__'))) return;
       pickerHoverTarget = t;
-      const r = t.getBoundingClientRect();
-      if (pickerBoxEl) {
-         pickerBoxEl.style.display = 'block';
-         pickerBoxEl.style.left = r.left + 'px';
-         pickerBoxEl.style.top = r.top + 'px';
-         pickerBoxEl.style.width = r.width + 'px';
-         pickerBoxEl.style.height = r.height + 'px';
-      }
+      updatePickerHighlight(t);
       if (pickerSelEl) pickerSelEl.textContent = buildUniqueCssSelector(t);
+   }
+
+   function lockPickerTarget(el) {
+      if (!el || el === document.body || el === document.documentElement) return;
+      pickerLockedTarget = el;
+      const sel = buildUniqueCssSelector(el);
+      updatePickerHighlight(el);
+      if (pickerSelEl) pickerSelEl.textContent = sel;
+      if (pickerSelInputEl) pickerSelInputEl.value = sel;
+      updatePickerCount(sel);
+      if (pickerConfirmWrapEl) pickerConfirmWrapEl.style.display = 'flex';
+      setPickerPreview('', false);
    }
 
    function onPickerClick(e) {
@@ -1292,16 +1352,8 @@
       if (!t || t === hostEl || (t.closest && t.closest('#__fynexo_host__'))) return;
       e.preventDefault();
       e.stopPropagation();
-      const sel = buildUniqueCssSelector(t);
-      if (sel) {
-         pickerSessionCss += '\n' + sel + ' { display: none !important; }';
-         const st = document.getElementById('__fynexo_picker_rules__') || document.createElement('style');
-         st.id = '__fynexo_picker_rules__';
-         st.textContent = pickerSessionCss;
-         (document.head || document.documentElement).appendChild(st);
-         showHudToast((isZh() ? '已隐藏元素：' : 'Hidden: ') + sel);
-      }
-      stopVisualElementPicker();
+      pickerChildStack = [];
+      lockPickerTarget(t);
    }
 
    function startVisualElementPicker() {
@@ -1320,22 +1372,91 @@
       if (!pickerBarEl) {
          pickerBarEl = document.createElement('div');
          pickerBarEl.id = '__fynexo_picker_bar__';
+         pickerBarEl.style.flexWrap = 'wrap';
+         pickerBarEl.style.maxWidth = '560px';
+
          const lbl = document.createElement('span');
-         lbl.textContent = isZh() ? '点击元素以隐藏' : 'Click element to hide';
+         lbl.textContent = isZh() ? '点选要永久屏蔽的页面元素' : 'Click element to block permanently';
          pickerSelEl = document.createElement('span');
          pickerSelEl.id = '__fynexo_picker_sel__';
+
+         pickerConfirmWrapEl = document.createElement('div');
+         pickerConfirmWrapEl.style.cssText = 'display:none;align-items:center;gap:6px;width:100%;margin-top:6px;flex-wrap:wrap;';
+
+         pickerSelInputEl = document.createElement('input');
+         pickerSelInputEl.type = 'text';
+         pickerSelInputEl.style.cssText = 'flex:1 1 200px;min-width:140px;height:26px;padding:0 8px;border-radius:6px;border:1px solid rgba(255,255,255,0.16);background:rgba(0,0,0,0.35);color:inherit;font-family:monospace;font-size:11px;outline:none;';
+         pickerSelInputEl.addEventListener('input', () => {
+            const v = pickerSelInputEl.value.trim();
+            updatePickerCount(v);
+            if (pickerPreviewActive) setPickerPreview(v, true);
+         });
+
+         pickerMatchCountEl = document.createElement('span');
+         pickerMatchCountEl.style.cssText = 'font-size:11px;opacity:0.75;white-space:nowrap;';
+
+         const upBtn = document.createElement('button');
+         upBtn.type = 'button';
+         upBtn.className = 'fnx-ca-btn';
+         upBtn.textContent = isZh() ? '扩大 ↑' : 'Parent ↑';
+         upBtn.onclick = () => {
+            if (pickerLockedTarget && pickerLockedTarget.parentElement && pickerLockedTarget.parentElement !== document.body) {
+               pickerChildStack.push(pickerLockedTarget);
+               lockPickerTarget(pickerLockedTarget.parentElement);
+            }
+         };
+
+         const downBtn = document.createElement('button');
+         downBtn.type = 'button';
+         downBtn.className = 'fnx-ca-btn';
+         downBtn.textContent = isZh() ? '缩小 ↓' : 'Child ↓';
+         downBtn.onclick = () => {
+            if (pickerChildStack.length > 0) {
+               lockPickerTarget(pickerChildStack.pop());
+            }
+         };
+
+         const prevBtn = document.createElement('button');
+         prevBtn.type = 'button';
+         prevBtn.className = 'fnx-ca-btn';
+         prevBtn.textContent = isZh() ? '预览' : 'Preview';
+         prevBtn.onclick = () => {
+            const sel = (pickerSelInputEl && pickerSelInputEl.value.trim()) || '';
+            setPickerPreview(sel, !pickerPreviewActive);
+         };
+
+         const blockBtn = document.createElement('button');
+         blockBtn.type = 'button';
+         blockBtn.className = 'fnx-ca-btn';
+         blockBtn.style.cssText = 'background:var(--fnx-accent,#6366f1);color:#fff;border-color:transparent;font-weight:600;';
+         blockBtn.textContent = isZh() ? '永久屏蔽' : 'Block';
+         blockBtn.onclick = () => {
+            const sel = (pickerSelInputEl && pickerSelInputEl.value.trim()) || '';
+            if (sel) {
+               sendIpc({ type: 'ADBLOCK_ADD_COSMETIC_RULE', selector: sel });
+            }
+            stopVisualElementPicker();
+         };
+
+         pickerConfirmWrapEl.append(pickerSelInputEl, pickerMatchCountEl, upBtn, downBtn, prevBtn, blockBtn);
+
          const cancelBtn = document.createElement('button');
          cancelBtn.type = 'button';
          cancelBtn.className = 'fnx-ca-btn';
          cancelBtn.textContent = isZh() ? '取消 (Esc)' : 'Cancel (Esc)';
          cancelBtn.onclick = stopVisualElementPicker;
-         pickerBarEl.append(lbl, pickerSelEl, cancelBtn);
+
+         pickerBarEl.append(lbl, pickerSelEl, cancelBtn, pickerConfirmWrapEl);
          shellEl.appendChild(pickerBarEl);
       }
+      pickerLockedTarget = null;
+      pickerChildStack = [];
+      if (pickerConfirmWrapEl) pickerConfirmWrapEl.style.display = 'none';
       pickerBarEl.style.display = 'flex';
       pickerActive = true;
       window.addEventListener('mousemove', onPickerMove, true);
       window.addEventListener('click', onPickerClick, true);
+      window.addEventListener('keydown', onPickerKeydown, true);
       if (typeof reportContentPageMetaRef === 'function') reportContentPageMetaRef(true);
    }
 
@@ -2701,9 +2822,124 @@
 
    exposeBridge('__fynexo_on_translate_result__', handleTranslateResult);
 
+   // Adblock Cosmetic CSS Injection (EasyList + Element Picker permanent rules)
+   exposeBridge('__fynexo_apply_cosmetic_css__', function (cssText) {
+      try {
+         const existing = document.getElementById('__fynexo_cosmetic_style__');
+         const clean = typeof cssText === 'string' ? cssText.trim() : '';
+         if (!clean) {
+            if (existing) existing.remove();
+            return;
+         }
+         const st = existing || document.createElement('style');
+         st.id = '__fynexo_cosmetic_style__';
+         st.textContent = clean;
+         (document.head || document.documentElement).appendChild(st);
+      } catch (_) {}
+   });
+
+   // Password Vault: Form Autofill + Submit Capture
+   function setNativeInputValue(input, val) {
+      if (!input) return;
+      try {
+         const proto = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value');
+         if (proto && typeof proto.set === 'function') {
+            proto.set.call(input, val);
+         } else {
+            input.value = val;
+         }
+         input.dispatchEvent(new Event('input', { bubbles: true }));
+         input.dispatchEvent(new Event('change', { bubbles: true }));
+      } catch (_) {}
+   }
+
+   function isVisibleInput(el) {
+      if (!el || el.disabled || el.readOnly) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+   }
+
+   function findLoginInputs(rootForm) {
+      const scope = rootForm && rootForm.querySelectorAll ? rootForm : document;
+      const pwCandidates = Array.from(scope.querySelectorAll('input[type="password"]')).filter(isVisibleInput);
+      const pwInput = pwCandidates[0] || null;
+      const formScope = (pwInput && pwInput.form) || scope;
+      const allInputs = Array.from(formScope.querySelectorAll('input')).filter(isVisibleInput);
+      let userInput = null;
+      for (let i = 0; i < allInputs.length; i++) {
+         const inp = allInputs[i];
+         if (inp === pwInput) break;
+         const t = String(inp.type || 'text').toLowerCase();
+         if (t === 'email' || t === 'text' || t === 'tel' || t === 'username') {
+            userInput = inp;
+         }
+      }
+      if (!userInput) {
+         userInput = allInputs.find((inp) => {
+            const ac = String(inp.autocomplete || '').toLowerCase();
+            const nm = String(inp.name || inp.id || '').toLowerCase();
+            return ac.includes('username') || ac.includes('email') || nm.includes('user') || nm.includes('email') || nm.includes('login');
+         }) || null;
+      }
+      return { userInput, pwInput };
+   }
+
+   function fillVaultCredentials(username, password) {
+      const { userInput, pwInput } = findLoginInputs(document);
+      if (userInput && username) setNativeInputValue(userInput, username);
+      if (pwInput && password) setNativeInputValue(pwInput, password);
+      if (userInput || pwInput) {
+         showHudToast(isZh() ? '已填充已保存的登录信息' : 'Filled saved login credentials');
+      } else {
+         showHudToast(isZh() ? '当前页面未找到可见的登录输入框' : 'No visible login fields found on this page');
+      }
+   }
+
+   let lastVaultCaptureSig = '';
+   function tryCaptureVaultForm(rootForm) {
+      if (isInternalAny() || !config.password_autosave || config.incognito) return;
+      const { userInput, pwInput } = findLoginInputs(rootForm || document);
+      if (!pwInput) return;
+      const pw = String(pwInput.value || '');
+      if (pw.length < 3) return;
+      const user = userInput ? String(userInput.value || '').trim() : '';
+      const sig = location.host + '|' + user + '|' + pw.length;
+      if (sig === lastVaultCaptureSig) return;
+      lastVaultCaptureSig = sig;
+      setTimeout(() => { lastVaultCaptureSig = ''; }, 4000);
+      sendIpc({
+         type: 'VAULT_CAPTURE_SUBMIT',
+         username: user,
+         password: pw,
+         title: String(document.title || location.hostname || '').slice(0, 120),
+      });
+   }
+
+   if (!isInternalAny()) {
+      document.addEventListener('submit', (e) => {
+         tryCaptureVaultForm(e.target);
+      }, true);
+      document.addEventListener('click', (e) => {
+         const btn = e.target && e.target.closest ? e.target.closest('button, input[type="submit"], [role="button"]') : null;
+         if (!btn) return;
+         const form = btn.form || (btn.closest && btn.closest('form'));
+         if (form) {
+            tryCaptureVaultForm(form);
+         } else if (document.querySelector('input[type="password"]')) {
+            const txt = String(btn.textContent || btn.value || '').toLowerCase();
+            if (/log\s*in|sign\s*in|submit|continue|next|登录|登入|登陆|提交/.test(txt)) {
+               tryCaptureVaultForm(document);
+            }
+         }
+      }, true);
+   }
+
    exposeBridge('__fynexo_content_action__', function (action, payload) {
       const data = payload || {};
       switch (action) {
+         case 'vault_fill':
+            fillVaultCredentials(String(data.username || ''), String(data.password || ''));
+            break;
          case 'toggle_translate':
             if (trActive && !data.force) restoreTranslatedPage(false);
             else startInPlaceTranslate(data.target_lang || (isZh() ? 'zh-CN' : 'en'));

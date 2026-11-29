@@ -43,6 +43,17 @@
                     ['path', { d: 'M8 3.2v9.6M3.2 8h9.6', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round' }]
                 ]);
                 break;
+            case 'key':
+                svg = buildSvg(15, 15, '0 0 16 16', [
+                    ['circle', { cx: '5.5', cy: '8.5', r: '2.7', stroke: 'currentColor', 'stroke-width': '1.4' }],
+                    ['path', { d: 'M7.9 7.3L13.4 3.4M11.6 4.7l1.2 1.5M9.9 5.9l1.1 1.3', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }]
+                ]);
+                break;
+            case 'send':
+                svg = buildSvg(14, 14, '0 0 16 16', [
+                    ['path', { d: 'M13.6 2.4L7.2 8.8M13.6 2.4l-4 11.2-2.4-4.8-4.8-2.4 11.2-4z', stroke: 'currentColor', 'stroke-width': '1.35', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }]
+                ]);
+                break;
             case 'search':
                 svg = buildSvg(12.5, 12.5, '0 0 16 16', [
                     ['circle', { cx: '7.2', cy: '7.2', r: '4.5', stroke: 'currentColor', 'stroke-width': '1.5' }],

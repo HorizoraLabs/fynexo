@@ -36,85 +36,70 @@
       window.ipc && typeof window.ipc.postMessage === 'function'
          ? window.ipc.postMessage.bind(window.ipc)
          : null;
+   const __fnxAndroidRaw = window.__fynexo_android__ || null;
    const __fnxAndroidGetPageBlocked =
-      window.__fynexo_android__ &&
-      typeof window.__fynexo_android__.getPageBlockedAds === 'function'
-         ? window.__fynexo_android__.getPageBlockedAds.bind(window.__fynexo_android__)
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.getPageBlockedAds === 'function'
+         ? () => __fnxAndroidRaw.getPageBlockedAds()
          : null;
    const __fnxAndroidPrintPage =
-      window.__fynexo_android__ &&
-      typeof window.__fynexo_android__.printPage === 'function'
-         ? window.__fynexo_android__.printPage.bind(window.__fynexo_android__)
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.printPage === 'function'
+         ? (title) => __fnxAndroidRaw.printPage(String(title || ''), __FNX_BRIDGE_TOKEN)
          : null;
    const __fnxAndroidSetZoom =
-      window.__fynexo_android__ &&
-      typeof window.__fynexo_android__.setZoomPercent === 'function'
-         ? window.__fynexo_android__.setZoomPercent.bind(window.__fynexo_android__)
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.setZoomPercent === 'function'
+         ? (pct) => __fnxAndroidRaw.setZoomPercent(Number(pct) || 100, __FNX_BRIDGE_TOKEN)
          : null;
    const __fnxAndroidOpenDownloads =
-      window.__fynexo_android__ &&
-      typeof window.__fynexo_android__.openDownloads === 'function'
-         ? window.__fynexo_android__.openDownloads.bind(window.__fynexo_android__)
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.openDownloads === 'function'
+         ? () => __fnxAndroidRaw.openDownloads(__FNX_BRIDGE_TOKEN)
          : null;
    const __fnxAndroidSetUaMode =
-      window.__fynexo_android__ &&
-      typeof window.__fynexo_android__.setUserAgentMode === 'function'
-         ? window.__fynexo_android__.setUserAgentMode.bind(window.__fynexo_android__)
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.setUserAgentMode === 'function'
+         ? (mode) => __fnxAndroidRaw.setUserAgentMode(String(mode || 'default'), __FNX_BRIDGE_TOKEN)
          : null;
    const __fnxAndroidSetUaModeAndReload =
-      window.__fynexo_android__ &&
-      typeof window.__fynexo_android__.setUserAgentModeAndReload === 'function'
-         ? window.__fynexo_android__.setUserAgentModeAndReload.bind(window.__fynexo_android__)
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.setUserAgentModeAndReload === 'function'
+         ? (mode, reloadCurrent) => __fnxAndroidRaw.setUserAgentModeAndReload(String(mode || 'default'), !!reloadCurrent, __FNX_BRIDGE_TOKEN)
          : null;
    const __fnxAndroidFetchSuggest =
-      window.__fynexo_android__ &&
-      typeof window.__fynexo_android__.fetchSearchSuggestions === 'function'
-         ? window.__fynexo_android__.fetchSearchSuggestions.bind(window.__fynexo_android__)
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.fetchSearchSuggestions === 'function'
+         ? __fnxAndroidRaw.fetchSearchSuggestions.bind(__fnxAndroidRaw)
          : null;
    const __fnxAndroidShareUrl =
-      window.__fynexo_android__ &&
-      typeof window.__fynexo_android__.shareUrl === 'function'
-         ? window.__fynexo_android__.shareUrl.bind(window.__fynexo_android__)
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.shareUrl === 'function'
+         ? (title, url) => __fnxAndroidRaw.shareUrl(String(title || ''), String(url || ''), __FNX_BRIDGE_TOKEN)
          : null;
    const __fnxAndroidDownloadUrl =
-      window.__fynexo_android__ &&
-      typeof window.__fynexo_android__.downloadUrl === 'function'
-         ? window.__fynexo_android__.downloadUrl.bind(window.__fynexo_android__)
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.downloadUrl === 'function'
+         ? (url, fileName) => __fnxAndroidRaw.downloadUrl(String(url || ''), String(fileName || ''), __FNX_BRIDGE_TOKEN)
          : null;
    const __fnxAndroidSetSystemBarTheme =
-      window.__fynexo_android__ &&
-      typeof window.__fynexo_android__.setSystemBarTheme === 'function'
-         ? window.__fynexo_android__.setSystemBarTheme.bind(window.__fynexo_android__)
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.setSystemBarTheme === 'function'
+         ? __fnxAndroidRaw.setSystemBarTheme.bind(__fnxAndroidRaw)
          : null;
    const __fnxAndroidHaptic =
-      window.__fynexo_android__ &&
-      typeof window.__fynexo_android__.haptic === 'function'
-         ? window.__fynexo_android__.haptic.bind(window.__fynexo_android__)
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.haptic === 'function'
+         ? __fnxAndroidRaw.haptic.bind(__fnxAndroidRaw)
          : null;
    const __fnxAndroidSyncNavState =
-      window.__fynexo_android__ &&
-      typeof window.__fynexo_android__.syncNavState === 'function'
-         ? window.__fynexo_android__.syncNavState.bind(window.__fynexo_android__)
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.syncNavState === 'function'
+         ? __fnxAndroidRaw.syncNavState.bind(__fnxAndroidRaw)
          : null;
    const __fnxAndroidTranslateBatch =
-      window.__fynexo_android__ &&
-      typeof window.__fynexo_android__.translateBatch === 'function'
-         ? window.__fynexo_android__.translateBatch.bind(window.__fynexo_android__)
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.translateBatch === 'function'
+         ? __fnxAndroidRaw.translateBatch.bind(__fnxAndroidRaw)
          : null;
    const __fnxAndroidCloudSync =
-      window.__fynexo_android__ &&
-      typeof window.__fynexo_android__.cloudSyncRequest === 'function'
-         ? window.__fynexo_android__.cloudSyncRequest.bind(window.__fynexo_android__)
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.cloudSyncRequest === 'function'
+         ? __fnxAndroidRaw.cloudSyncRequest.bind(__fnxAndroidRaw)
          : null;
    const __fnxAndroidFlushExports =
-      window.__fynexo_android__ &&
-      typeof window.__fynexo_android__.flushPendingExports === 'function'
-         ? window.__fynexo_android__.flushPendingExports.bind(window.__fynexo_android__)
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.flushPendingExports === 'function'
+         ? () => __fnxAndroidRaw.flushPendingExports(__FNX_BRIDGE_TOKEN)
          : null;
    const __fnxAndroidCaptureScreenshot =
-      window.__fynexo_android__ &&
-      typeof window.__fynexo_android__.captureScreenshot === 'function'
-         ? window.__fynexo_android__.captureScreenshot.bind(window.__fynexo_android__)
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.captureScreenshot === 'function'
+         ? (fullPage, zh) => __fnxAndroidRaw.captureScreenshot(!!fullPage, !!zh, __FNX_BRIDGE_TOKEN)
          : null;
    let lastAndroidBarThemeSig = '';
 
@@ -662,6 +647,7 @@
    let isPromptOpenRef = null;
    let toggleDevDrawerRef = null;
    let startVisualElementPickerRef = null;
+   let toggleVaultPopoverRef = null;
    let isDevDrawerOpenRef = null;
    let renderDevConsoleRef = null;
    let renderDevNetworkRef = null;
@@ -4580,6 +4566,18 @@
                  onClick: () => sendIpc({ type: 'DETACH_TAB', id: tab.id }),
               }
             : null,
+         /^https?:\/\//i.test(String(tab.url || ''))
+            ? {
+                 label: zh ? '发送到其他设备 (云同步)' : 'Send tab to devices',
+                 icon: 'send',
+                 onClick: () =>
+                    sendIpc({
+                       type: 'SEND_TAB_TO_CLOUD',
+                       url: tab.url,
+                       title: tab.title || '',
+                    }),
+              }
+            : null,
          { sep: true },
          ...groupEntries,
          { sep: true },
@@ -5076,6 +5074,16 @@
                label: zh ? '导出文章为 Markdown (.md)' : 'Export article as Markdown',
                icon: 'markdown',
                onClick: () => triggerExportMarkdown(),
+            });
+            entries.push({
+               label: zh ? '屏蔽页面元素 (点选)' : 'Block page element',
+               icon: 'shield',
+               onClick: () => { if (typeof startVisualElementPickerRef === 'function') startVisualElementPickerRef(); },
+            });
+            entries.push({
+               label: zh ? '发送当前页到其他设备' : 'Send page to devices',
+               icon: 'send',
+               onClick: () => sendIpc({ type: 'SEND_TAB_TO_CLOUD', url: curUrl, title: document.title || '' }),
             });
             entries.push({
                label: zh ? '本页二维码 (离线)' : 'QR code for this page',
@@ -5600,7 +5608,10 @@
             },
          },
          { zh: '打开开发者调试抽屉', en: 'Open Developer Drawer', kw: 'dev drawer console network 调试 开发者 抽屉', run: () => { if (typeof toggleDevDrawerRef === 'function') toggleDevDrawerRef(true); } },
-         { zh: '点选隐藏页面元素', en: 'Pick element to hide', kw: 'pick hide element 点选 隐藏 元素', run: () => { if (typeof startVisualElementPickerRef === 'function') startVisualElementPickerRef(); } },
+         { zh: '点选隐藏页面元素', en: 'Pick element to hide', kw: 'pick hide block element 点选 隐藏 屏蔽 元素', run: () => { if (typeof startVisualElementPickerRef === 'function') startVisualElementPickerRef(); } },
+         { zh: '发送当前标签到其他设备 (云同步)', en: 'Send current tab to cloud devices', kw: 'send tab cloud sync device 发送 标签 设备 同步', run: () => sendIpc({ type: 'SEND_TAB_TO_CLOUD' }) },
+         { zh: '打开加密密码库', en: 'Open Encrypted Password Vault', kw: 'password vault autofill login 密码 密码库 自动填充', run: () => sendIpc({ type: 'NAVIGATE', url: 'fynexo://settings#sec-passwords' }) },
+         { zh: '从 Chrome / Edge 导入数据', en: 'Import from Chrome / Edge / Firefox', kw: 'import migrate chrome edge firefox 导入 迁移 书签', run: () => sendIpc({ type: 'NAVIGATE', url: 'fynexo://settings#sec-privacy' }) },
          {
             zh: '保存当前标签组为工作区', en: 'Save tabs as workspace', kw: 'workspace snapshot save 工作区 快照 保存',
             run: () => {
@@ -8386,6 +8397,21 @@
             }
          };
          rightZone.appendChild(uaTopPill);
+
+         // 3.85 Vault Autofill Key Button (visible when matching logins exist for active host)
+         const btnVault = makeDesktopIconBtn(
+            'key',
+            isZh() ? '自动填充已保存密码' : 'Autofill saved password',
+            (e) => {
+               if (e && e.stopPropagation) e.stopPropagation();
+               if (typeof toggleVaultPopoverRef === 'function') toggleVaultPopoverRef();
+            },
+         );
+         btnVault.id = '__fynexo_btn_vault__';
+         btnVault.classList.add('fnx-popover-trigger');
+         btnVault.style.display = 'none';
+         btnVault.style.color = 'var(--fnx-accent)';
+         rightZone.appendChild(btnVault);
 
          // 3.9 Pinned Chrome Extensions & Extensions Hub Button (Desktop)
          const pinnedExtsBar = document.createElement('div');
@@ -11214,6 +11240,11 @@
             sendIpc({
                type: 'PATCH_HUD_PREFS',
                append_site_css_rule: { domain: domain, selector: selector },
+            });
+            sendIpc({
+               type: 'ADBLOCK_ADD_COSMETIC_RULE',
+               host: domain,
+               selector: selector,
             });
             showHudToast(
                (isZh() ? '已永久隐藏区块：' : 'Hidden & saved rule: ') + selector,
@@ -19134,6 +19165,8 @@
                   '__fynexo_tab_hover_card__',
                   '__fynexo_store_pill__',
                   '__fynexo_split_divider__',
+                  '__fynexo_vault_pop__',
+                  '__fynexo_vault_save_card__',
                ];
                for (let i = 0; i < passiveWidgetIds.length; i++) {
                   const wr = measureVisibleRect(passiveWidgetIds[i], 0, -1, false);
@@ -19521,6 +19554,29 @@
                      }
                      sendContentPageMetaNow(true);
                      break;
+                  case 'vault_fill': {
+                     try {
+                        const pwInput = document.querySelector('input[type="password"]');
+                        const allIn = Array.from(document.querySelectorAll('input'));
+                        let uInput = null;
+                        for (let i = 0; i < allIn.length; i++) {
+                           if (allIn[i] === pwInput) break;
+                           const t = String(allIn[i].type || 'text').toLowerCase();
+                           if (t === 'email' || t === 'text' || t === 'tel') uInput = allIn[i];
+                        }
+                        const setV = (inp, v) => {
+                           if (!inp || !v) return;
+                           const desc = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value');
+                           if (desc && desc.set) desc.set.call(inp, v); else inp.value = v;
+                           inp.dispatchEvent(new Event('input', { bubbles: true }));
+                           inp.dispatchEvent(new Event('change', { bubbles: true }));
+                        };
+                        setV(uInput, String(data.username || ''));
+                        setV(pwInput, String(data.password || ''));
+                        showHudToast(isZh() ? '已填充已保存的登录信息' : 'Filled saved login credentials');
+                     } catch (_) {}
+                     break;
+                  }
                   case 'clear_site_storage':
                      clearCurrentSiteStorageLocal();
                      break;
@@ -20358,6 +20414,214 @@
    }
 
    onBootSyncDoneCb = () => maybeSchedulePaintReady(false);
+
+   // Password Vault HUD Popover + Save Prompt + Embedded Cosmetic CSS & Capture
+   let vaultCurrentMatches = [];
+   let vaultCurrentHost = '';
+   let vaultPopEl = null;
+   let vaultSaveCardEl = null;
+
+   function closeVaultPopover() {
+      if (vaultPopEl) {
+         vaultPopEl.style.display = 'none';
+         if (IS_HUD_SHELL && typeof syncHudLayoutRef === 'function') syncHudLayoutRef();
+      }
+   }
+
+   function closeVaultSaveCard() {
+      if (vaultSaveCardEl) {
+         vaultSaveCardEl.style.display = 'none';
+         vaultSaveCardEl.textContent = '';
+         if (IS_HUD_SHELL && typeof syncHudLayoutRef === 'function') syncHudLayoutRef();
+      }
+   }
+
+   function renderVaultPopover() {
+      if (!shadowRoot) return;
+      const shell = shadowRoot.getElementById('__fynexo_shell__') || shadowRoot;
+      if (!vaultPopEl) {
+         vaultPopEl = document.createElement('div');
+         vaultPopEl.id = '__fynexo_vault_pop__';
+         vaultPopEl.style.cssText = 'position:fixed;top:82px;right:86px;z-index:2147483644;width:270px;background:var(--fnx-surface,var(--fnx-panel));border:1px solid var(--fnx-border);border-radius:12px;box-shadow:0 14px 36px rgba(0,0,0,0.45);padding:10px;display:none;flex-direction:column;gap:6px;pointer-events:auto;color:var(--fnx-fg);font-family:var(--fnx-font,sans-serif);';
+         shell.appendChild(vaultPopEl);
+      }
+      vaultPopEl.textContent = '';
+      const zh = isZh();
+      const head = document.createElement('div');
+      head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:2px 4px 6px;border-bottom:1px solid var(--fnx-border);font-size:12px;font-weight:600;';
+      const hTitle = document.createElement('span');
+      hTitle.textContent = (zh ? '密码填充 · ' : 'Vault · ') + (vaultCurrentHost || '');
+      const mgrBtn = document.createElement('button');
+      mgrBtn.type = 'button';
+      mgrBtn.textContent = zh ? '管理' : 'Manage';
+      mgrBtn.style.cssText = 'border:none;background:transparent;color:var(--fnx-accent);font-size:11px;cursor:pointer;';
+      mgrBtn.onclick = () => {
+         closeVaultPopover();
+         sendIpc({ type: 'NAVIGATE', url: 'fynexo://settings#sec-passwords' });
+      };
+      head.append(hTitle, mgrBtn);
+      vaultPopEl.appendChild(head);
+
+      for (let i = 0; i < vaultCurrentMatches.length; i++) {
+         const m = vaultCurrentMatches[i];
+         const row = document.createElement('button');
+         row.type = 'button';
+         row.style.cssText = 'display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;padding:7px 9px;border-radius:8px;border:1px solid transparent;background:rgba(255,255,255,0.03);color:inherit;cursor:pointer;text-align:left;';
+         row.onmouseenter = () => { row.style.background = 'var(--fnx-accent-bg,rgba(99,102,241,0.16))'; };
+         row.onmouseleave = () => { row.style.background = 'rgba(255,255,255,0.03)'; };
+         const uEl = document.createElement('span');
+         uEl.style.cssText = 'font-size:12.5px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%;';
+         uEl.textContent = m.username || (zh ? '(无用户名)' : '(no username)');
+         const subEl = document.createElement('span');
+         subEl.style.cssText = 'font-size:11px;opacity:0.65;';
+         subEl.textContent = zh ? '点击自动填充用户名与密码' : 'Click to autofill credentials';
+         row.append(uEl, subEl);
+         row.onclick = () => {
+            closeVaultPopover();
+            sendIpc({ type: 'VAULT_FILL_ENTRY', id: m.id });
+         };
+         vaultPopEl.appendChild(row);
+      }
+      const btn = shadowRoot.getElementById('__fynexo_btn_vault__');
+      if (btn) {
+         const r = btn.getBoundingClientRect();
+         vaultPopEl.style.top = Math.round(r.bottom + 6) + 'px';
+         vaultPopEl.style.right = Math.max(12, Math.round((window.innerWidth || 1024) - r.right)) + 'px';
+      }
+      vaultPopEl.style.display = 'flex';
+      if (IS_HUD_SHELL && typeof syncHudLayoutRef === 'function') syncHudLayoutRef();
+   }
+
+   toggleVaultPopoverRef = function () {
+      if (vaultPopEl && vaultPopEl.style.display === 'flex') {
+         closeVaultPopover();
+         return;
+      }
+      if (!vaultCurrentMatches.length) return;
+      renderVaultPopover();
+   };
+
+   exposeBridge('__fynexo_vault_matches__', function (data) {
+      vaultCurrentHost = (data && data.host) || '';
+      vaultCurrentMatches = Array.isArray(data && data.matches) ? data.matches : [];
+      const btn = shadowRoot ? shadowRoot.getElementById('__fynexo_btn_vault__') : null;
+      if (btn) {
+         btn.style.display = vaultCurrentMatches.length > 0 ? '' : 'none';
+         btn.title = isZh()
+            ? `已为 ${vaultCurrentHost} 保存 ${vaultCurrentMatches.length} 个密码（点击填充）`
+            : `${vaultCurrentMatches.length} saved login(s) for ${vaultCurrentHost}`;
+      }
+      if (!vaultCurrentMatches.length) closeVaultPopover();
+   });
+
+   exposeBridge('__fynexo_vault_prompt_save__', function (data) {
+      if (!shadowRoot || !data || !data.origin || !data.password) return;
+      const shell = shadowRoot.getElementById('__fynexo_shell__') || shadowRoot;
+      if (!vaultSaveCardEl) {
+         vaultSaveCardEl = document.createElement('div');
+         vaultSaveCardEl.id = '__fynexo_vault_save_card__';
+         vaultSaveCardEl.style.cssText = 'position:fixed;top:86px;right:18px;z-index:2147483645;width:300px;background:var(--fnx-surface,var(--fnx-panel));border:1px solid var(--fnx-border);border-radius:12px;box-shadow:0 16px 40px rgba(0,0,0,0.48);padding:12px 14px;display:none;flex-direction:column;gap:8px;pointer-events:auto;color:var(--fnx-fg);font-family:var(--fnx-font,sans-serif);';
+         shell.appendChild(vaultSaveCardEl);
+      }
+      vaultSaveCardEl.textContent = '';
+      const zh = isZh();
+      const title = document.createElement('div');
+      title.style.cssText = 'font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:space-between;';
+      const tSpan = document.createElement('span');
+      tSpan.textContent = data.is_update
+         ? (zh ? `更新 ${data.host} 的密码？` : `Update password for ${data.host}?`)
+         : (zh ? `保存 ${data.host} 的密码？` : `Save password for ${data.host}?`);
+      const xBtn = document.createElement('button');
+      xBtn.type = 'button';
+      xBtn.textContent = '×';
+      xBtn.style.cssText = 'border:none;background:transparent;color:inherit;opacity:0.6;font-size:16px;cursor:pointer;line-height:1;';
+      xBtn.onclick = closeVaultSaveCard;
+      title.append(tSpan, xBtn);
+
+      const userInput = document.createElement('input');
+      userInput.type = 'text';
+      userInput.value = String(data.username || '');
+      userInput.placeholder = zh ? '用户名 / 邮箱' : 'Username / Email';
+      userInput.style.cssText = 'height:30px;padding:0 9px;border-radius:7px;border:1px solid var(--fnx-border);background:var(--fnx-bg);color:inherit;font-size:12px;outline:none;width:100%;';
+
+      const pwRow = document.createElement('div');
+      pwRow.style.cssText = 'font-size:11.5px;opacity:0.7;font-family:monospace;padding:0 2px;';
+      pwRow.textContent = (zh ? '密码：' : 'Password: ') + '•'.repeat(Math.min(16, String(data.password).length));
+
+      const actRow = document.createElement('div');
+      actRow.style.cssText = 'display:flex;align-items:center;justify-content:flex-end;gap:6px;margin-top:2px;';
+
+      const neverBtn = document.createElement('button');
+      neverBtn.type = 'button';
+      neverBtn.textContent = zh ? '永不' : 'Never';
+      neverBtn.style.cssText = 'height:28px;padding:0 10px;border-radius:7px;border:1px solid var(--fnx-border);background:transparent;color:inherit;opacity:0.78;font-size:11.5px;cursor:pointer;';
+      neverBtn.onclick = () => {
+         sendIpc({ type: 'VAULT_SAVE_DECISION', decision: 'never', origin: data.origin });
+         closeVaultSaveCard();
+      };
+
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.textContent = data.is_update ? (zh ? '更新密码' : 'Update') : (zh ? '加密保存' : 'Save');
+      saveBtn.style.cssText = 'height:28px;padding:0 12px;border-radius:7px;border:none;background:var(--fnx-accent,#6366f1);color:#fff;font-size:12px;font-weight:600;cursor:pointer;';
+      saveBtn.onclick = () => {
+         sendIpc({
+            type: 'VAULT_SAVE_DECISION',
+            decision: 'save',
+            origin: data.origin,
+            title: data.title || data.host,
+            username: userInput.value.trim(),
+            password: data.password,
+         });
+         closeVaultSaveCard();
+      };
+
+      actRow.append(neverBtn, saveBtn);
+      vaultSaveCardEl.append(title, userInput, pwRow, actRow);
+      vaultSaveCardEl.style.display = 'flex';
+      if (IS_HUD_SHELL && typeof syncHudLayoutRef === 'function') syncHudLayoutRef();
+   });
+
+   // Embedded / Android cosmetic CSS & form autofill support
+   exposeBridge('__fynexo_apply_cosmetic_css__', function (cssText) {
+      if (IS_HUD_SHELL) return;
+      try {
+         const existing = document.getElementById('__fynexo_cosmetic_style__');
+         const clean = typeof cssText === 'string' ? cssText.trim() : '';
+         if (!clean) {
+            if (existing) existing.remove();
+            return;
+         }
+         const st = existing || document.createElement('style');
+         st.id = '__fynexo_cosmetic_style__';
+         st.textContent = clean;
+         (document.head || document.documentElement).appendChild(st);
+      } catch (_) {}
+   });
+
+   if (!IS_HUD_SHELL && !isInternalAny()) {
+      document.addEventListener('submit', (e) => {
+         if (!config.password_autosave || config.incognito) return;
+         try {
+            const scope = e.target && e.target.querySelectorAll ? e.target : document;
+            const pwInput = scope.querySelector('input[type="password"]');
+            if (!pwInput || String(pwInput.value || '').length < 3) return;
+            const inputs = Array.from(scope.querySelectorAll('input'));
+            let userInput = null;
+            for (let i = 0; i < inputs.length; i++) {
+               if (inputs[i] === pwInput) break;
+               const t = String(inputs[i].type || 'text').toLowerCase();
+               if (t === 'email' || t === 'text' || t === 'tel') userInput = inputs[i];
+            }
+            sendIpc({
+               type: 'VAULT_CAPTURE_SUBMIT',
+               username: userInput ? String(userInput.value || '').trim() : '',
+               password: String(pwInput.value || ''),
+               title: String(document.title || location.hostname || '').slice(0, 120),
+            });
+         } catch (_) {}
+      }, true);
+   }
 
    ensureMounted();
    if (!domReadyForPaint) {

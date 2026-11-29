@@ -17,6 +17,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
     let IpcCtx {
         source_win_id,
         source_tab_id: _,
+        origin: _,
         app_state,
         tab_manager,
         proxy,
@@ -36,6 +37,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     .userdata
                     .toggle_bookmark_in_folder(title, &norm_url, folder);
                 locked.shortcuts_mtime = UserData::shortcuts_mtime();
+                locked.sync_dirty_since = Some(std::time::Instant::now());
                 drop(locked);
                 let _ = proxy.send_event(UserEvent::SyncConfig);
                 let _ = proxy.send_event(UserEvent::Toast(
@@ -62,6 +64,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     .add_bookmark_in_folder(title, &norm_url, folder)
                 {
                     locked.shortcuts_mtime = UserData::shortcuts_mtime();
+                    locked.sync_dirty_since = Some(std::time::Instant::now());
                     drop(locked);
                     let _ = proxy.send_event(UserEvent::SyncConfig);
                     let _ = proxy.send_event(UserEvent::Toast(if zh {
@@ -139,12 +142,18 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             }
         }
         "ANDROID_CLOUD_SYNC_CALLBACK" => {
-            let action = val["action"].as_str().unwrap_or("push").to_string();
+            let raw_action = val["action"].as_str().unwrap_or("push");
+            let (silent, action_str) = match raw_action.strip_prefix("silent_") {
+                Some(rest) => (true, rest),
+                None => (false, raw_action),
+            };
+            let action = action_str.to_string();
             let provider = val["provider"].as_str().unwrap_or("webdav").to_string();
             let status = val["status"].as_u64().unwrap_or(0);
             let body = val["body"].as_str().unwrap_or("");
             let err_str = val["error"].as_str().unwrap_or("");
             let zh = is_zh_cfg(app_state);
+            let is_pull = action == "pull" || action == "two_way_pull";
             if !err_str.is_empty() || !(200..300).contains(&status) {
                 let detail = if !err_str.is_empty() {
                     err_str.to_string()
@@ -154,10 +163,11 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 let _ = proxy.send_event(UserEvent::CloudSyncResult {
                     action: action.clone(),
                     ok: false,
+                    silent,
                     message: if zh {
                         format!(
                             "云端{}失败：{}",
-                            if action == "pull" { "拉取" } else { "上传" },
+                            if is_pull { "拉取" } else { "上传" },
                             detail
                         )
                     } else {
@@ -165,16 +175,17 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     },
                     pulled_bundle: None,
                 });
-            } else if action == "pull" {
+            } else if is_pull {
                 match super::super::sync::parse_pulled_bundle_response(&provider, body) {
                     Ok(bundle) => {
                         let _ = proxy.send_event(UserEvent::CloudSyncResult {
                             action,
                             ok: true,
+                            silent,
                             message: if zh {
-                                format!("已从云端拉取 {} 条书签与配置", bundle.bookmarks.len())
+                                format!("已从云端拉取并合并 {} 条书签与配置", bundle.bookmarks.len())
                             } else {
-                                format!("Pulled {} bookmarks & settings from cloud", bundle.bookmarks.len())
+                                format!("Pulled & merged {} bookmarks & settings from cloud", bundle.bookmarks.len())
                             },
                             pulled_bundle: Some(Box::new(bundle)),
                         });
@@ -183,6 +194,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         let _ = proxy.send_event(UserEvent::CloudSyncResult {
                             action,
                             ok: false,
+                            silent,
                             message: if zh {
                                 format!("云端拉取解析失败：{}", e)
                             } else {
@@ -208,6 +220,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 let _ = proxy.send_event(UserEvent::CloudSyncResult {
                     action,
                     ok: true,
+                    silent,
                     message: if zh {
                         "云端同步上传成功".to_string()
                     } else {
@@ -705,7 +718,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 let _ = proxy.send_event(UserEvent::EvalScript {
                     win_id: 1,
                     script: format!(
-                        "if(typeof window.__fynexo_android_call__==='function'){{window.__fynexo_android_call__('openDownloads',null,null,{});}}else if(window.__fynexo_android__&&typeof window.__fynexo_android__.openDownloads==='function'){{window.__fynexo_android__.openDownloads();}}",
+                        "if(typeof window.__fynexo_android_call__==='function'){{window.__fynexo_android_call__('openDownloads',null,null,{0});}}else if(window.__fynexo_android__&&typeof window.__fynexo_android__.openDownloads==='function'){{window.__fynexo_android__.openDownloads({0});}}",
                         tok
                     ),
                 });
@@ -755,7 +768,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     let _ = proxy.send_event(UserEvent::EvalScript {
                         win_id: 1,
                         script: format!(
-                            "if(typeof window.__fynexo_android_call__==='function'){{window.__fynexo_android_call__('openDownloads',null,null,{});}}else if(window.__fynexo_android__&&typeof window.__fynexo_android__.openDownloads==='function'){{window.__fynexo_android__.openDownloads();}}",
+                            "if(typeof window.__fynexo_android_call__==='function'){{window.__fynexo_android_call__('openDownloads',null,null,{0});}}else if(window.__fynexo_android__&&typeof window.__fynexo_android__.openDownloads==='function'){{window.__fynexo_android__.openDownloads({0});}}",
                             tok
                         ),
                     });
@@ -791,7 +804,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     let _ = proxy.send_event(UserEvent::EvalScript {
                         win_id: 1,
                         script: format!(
-                            "if(typeof window.__fynexo_android_call__==='function'){{window.__fynexo_android_call__('openDownloads',null,null,{});}}else if(window.__fynexo_android__&&typeof window.__fynexo_android__.openDownloads==='function'){{window.__fynexo_android__.openDownloads();}}",
+                            "if(typeof window.__fynexo_android_call__==='function'){{window.__fynexo_android_call__('openDownloads',null,null,{0});}}else if(window.__fynexo_android__&&typeof window.__fynexo_android__.openDownloads==='function'){{window.__fynexo_android__.openDownloads({0});}}",
                             tok
                         ),
                     });
@@ -858,7 +871,8 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
         }
         "CLOUD_SYNC_PUSH" => {
             let (sync_cfg, bundle, zh) = {
-                let st = app_state.lock_safe();
+                let mut st = app_state.lock_safe();
+                st.sync_in_flight = true;
                 let sc = super::super::sync::SyncTargetConfig {
                     provider: st.config.sync_provider.clone(),
                     url: st.config.sync_url.clone(),
@@ -868,16 +882,21 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 let b = super::super::sync::CloudSyncBundle::build(
                     &st.config,
                     &st.userdata.bookmarks,
+                    &st.userdata.history,
+                    &st.userdata.shared_tabs,
                     &st.site_rules,
                     &st.themes,
+                    &st.adblock,
                 );
                 (sc, b, is_zh_lang(&st.config.language))
             };
             super::super::sync::spawn_cloud_sync_push(sync_cfg, bundle, proxy.clone(), zh);
         }
-        "CLOUD_SYNC_PULL" => {
+        "CLOUD_SYNC_PULL" | "CLOUD_SYNC_NOW" => {
+            let is_two_way = cmd == "CLOUD_SYNC_NOW";
             let (sync_cfg, zh) = {
-                let st = app_state.lock_safe();
+                let mut st = app_state.lock_safe();
+                st.sync_in_flight = true;
                 let sc = super::super::sync::SyncTargetConfig {
                     provider: st.config.sync_provider.clone(),
                     url: st.config.sync_url.clone(),
@@ -886,7 +905,715 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 };
                 (sc, is_zh_lang(&st.config.language))
             };
-            super::super::sync::spawn_cloud_sync_pull(sync_cfg, proxy.clone(), zh);
+            let tag = if is_two_way { "two_way_pull" } else { "pull" };
+            super::super::sync::spawn_cloud_sync_pull_ex(sync_cfg, proxy.clone(), zh, false, tag);
+        }
+        "SEND_TAB_TO_CLOUD" => {
+            let req_url = val["url"].as_str().unwrap_or("").trim().to_string();
+            let req_title = val["title"].as_str().unwrap_or("").trim().to_string();
+            let (target_url, target_title) = if !req_url.is_empty() {
+                (req_url, req_title)
+            } else {
+                let tm = ctx.tab_manager.lock_safe();
+                tm.tabs
+                    .iter()
+                    .find(|t| t.id == tm.active_id)
+                    .map(|t| (t.url.clone(), t.title.clone()))
+                    .unwrap_or_default()
+            };
+            let (added, sync_opt, zh) = {
+                let mut st = app_state.lock_safe();
+                let zh = is_zh_lang(&st.config.language);
+                let device = st.config.resolved_device_name();
+                let item = st
+                    .userdata
+                    .add_shared_tab(&target_url, &target_title, &device);
+                let sync_ready = if item.is_some() && !st.config.sync_url.trim().is_empty() {
+                    st.sync_in_flight = true;
+                    let sc = super::super::sync::SyncTargetConfig {
+                        provider: st.config.sync_provider.clone(),
+                        url: st.config.sync_url.clone(),
+                        username: st.config.sync_username.clone(),
+                        token: st.config.sync_token.clone(),
+                    };
+                    let b = super::super::sync::CloudSyncBundle::build(
+                        &st.config,
+                        &st.userdata.bookmarks,
+                        &st.userdata.history,
+                        &st.userdata.shared_tabs,
+                        &st.site_rules,
+                        &st.themes,
+                        &st.adblock,
+                    );
+                    Some((sc, b))
+                } else {
+                    None
+                };
+                (item.is_some(), sync_ready, zh)
+            };
+            if !added {
+                let _ = proxy.send_event(UserEvent::Toast(if zh {
+                    "仅支持发送普通网页（http/https）到跨端云同步".to_string()
+                } else {
+                    "Only http/https pages can be sent to cloud devices".to_string()
+                }));
+            } else {
+                let _ = proxy.send_event(UserEvent::SyncConfig);
+                if let Some((sc, b)) = sync_opt {
+                    super::super::sync::spawn_cloud_sync_push_ex(
+                        sc,
+                        b,
+                        proxy.clone(),
+                        zh,
+                        false,
+                        "send_tab_push",
+                    );
+                } else {
+                    let _ = proxy.send_event(UserEvent::Toast(if zh {
+                        "已暂存到共享标签列表（请先在设置中配置云同步以推送到其他设备）"
+                            .to_string()
+                    } else {
+                        "Queued in shared tabs (configure Cloud Sync in Settings to push across devices)"
+                            .to_string()
+                    }));
+                }
+            }
+        }
+        "OPEN_SHARED_TAB" => {
+            if let Some(url) = val["url"].as_str() {
+                if super::super::security::is_safe_navigation_target(url) {
+                    let dismiss_id = val["id"].as_str().unwrap_or("");
+                    if !dismiss_id.is_empty() && val["dismiss"].as_bool().unwrap_or(false) {
+                        let mut st = app_state.lock_safe();
+                        if st.userdata.dismiss_shared_tab(dismiss_id) {
+                            st.sync_dirty_since = Some(std::time::Instant::now());
+                        }
+                    }
+                    let _ = proxy.send_event(UserEvent::OpenUrlInWindow {
+                        win_id: ctx.source_win_id,
+                        url: url.to_string(),
+                    });
+                    let _ = proxy.send_event(UserEvent::SyncConfig);
+                }
+            }
+        }
+        "DISMISS_SHARED_TAB" => {
+            if let Some(id) = val["id"].as_str() {
+                let changed = {
+                    let mut st = app_state.lock_safe();
+                    let c = st.userdata.dismiss_shared_tab(id);
+                    if c {
+                        st.sync_dirty_since = Some(std::time::Instant::now());
+                    }
+                    c
+                };
+                if changed {
+                    let _ = proxy.send_event(UserEvent::SyncConfig);
+                }
+            }
+        }
+        "VAULT_LIST" => {
+            let (entries_json, never_json) = {
+                let st = app_state.lock_safe();
+                (
+                    serde_json::to_string(&st.vault.entries).unwrap_or_else(|_| "[]".to_string()),
+                    serde_json::to_string(&st.vault.never_save_hosts)
+                        .unwrap_or_else(|_| "[]".to_string()),
+                )
+            };
+            let _ = proxy.send_event(UserEvent::EvalInternalScript {
+                win_id: ctx.source_win_id,
+                script: format!(
+                    "window.__fynexo_on_vault_list__ && window.__fynexo_on_vault_list__({}, {});",
+                    entries_json, never_json
+                ),
+            });
+        }
+        "VAULT_UPSERT" => {
+            let id_opt = val["id"].as_str();
+            let origin = val["origin"].as_str().unwrap_or("");
+            let title = val["title"].as_str().unwrap_or("");
+            let username = val["username"].as_str().unwrap_or("");
+            let password = val["password"].as_str().unwrap_or("");
+            let note = val["note"].as_str().unwrap_or("");
+            let (res, entries_json, never_json, zh) = {
+                let mut st = app_state.lock_safe();
+                let zh = is_zh_lang(&st.config.language);
+                let r = st
+                    .vault
+                    .upsert(id_opt, origin, title, username, password, note);
+                (
+                    r,
+                    serde_json::to_string(&st.vault.entries).unwrap_or_else(|_| "[]".to_string()),
+                    serde_json::to_string(&st.vault.never_save_hosts)
+                        .unwrap_or_else(|_| "[]".to_string()),
+                    zh,
+                )
+            };
+            match res {
+                Ok(_) => {
+                    let _ = proxy.send_event(UserEvent::EvalInternalScript {
+                        win_id: ctx.source_win_id,
+                        script: format!(
+                            "window.__fynexo_on_vault_list__ && window.__fynexo_on_vault_list__({}, {});",
+                            entries_json, never_json
+                        ),
+                    });
+                    let _ = proxy.send_event(UserEvent::SyncConfig);
+                    let _ = proxy.send_event(UserEvent::Toast(if zh {
+                        "已加密保存到密码库".to_string()
+                    } else {
+                        "Saved to encrypted password vault".to_string()
+                    }));
+                }
+                Err(e) => {
+                    let _ = proxy.send_event(UserEvent::Toast(if zh {
+                        format!("保存失败：{}", e)
+                    } else {
+                        format!("Save failed: {}", e)
+                    }));
+                }
+            }
+        }
+        "VAULT_DELETE" => {
+            if let Some(id) = val["id"].as_str() {
+                let (deleted, entries_json, never_json, zh) = {
+                    let mut st = app_state.lock_safe();
+                    let zh = is_zh_lang(&st.config.language);
+                    let d = st.vault.delete(id);
+                    (
+                        d,
+                        serde_json::to_string(&st.vault.entries)
+                            .unwrap_or_else(|_| "[]".to_string()),
+                        serde_json::to_string(&st.vault.never_save_hosts)
+                            .unwrap_or_else(|_| "[]".to_string()),
+                        zh,
+                    )
+                };
+                if deleted {
+                    let _ = proxy.send_event(UserEvent::EvalInternalScript {
+                        win_id: ctx.source_win_id,
+                        script: format!(
+                            "window.__fynexo_on_vault_list__ && window.__fynexo_on_vault_list__({}, {});",
+                            entries_json, never_json
+                        ),
+                    });
+                    let _ = proxy.send_event(UserEvent::SyncConfig);
+                    let _ = proxy.send_event(UserEvent::Toast(if zh {
+                        "已删除该密码记录".to_string()
+                    } else {
+                        "Password entry deleted".to_string()
+                    }));
+                }
+            }
+        }
+        "VAULT_REMOVE_NEVER_HOST" => {
+            if let Some(host) = val["host"].as_str() {
+                let (removed, entries_json, never_json) = {
+                    let mut st = app_state.lock_safe();
+                    let r = st.vault.remove_never_save_host(host);
+                    (
+                        r,
+                        serde_json::to_string(&st.vault.entries)
+                            .unwrap_or_else(|_| "[]".to_string()),
+                        serde_json::to_string(&st.vault.never_save_hosts)
+                            .unwrap_or_else(|_| "[]".to_string()),
+                    )
+                };
+                if removed {
+                    let _ = proxy.send_event(UserEvent::EvalInternalScript {
+                        win_id: ctx.source_win_id,
+                        script: format!(
+                            "window.__fynexo_on_vault_list__ && window.__fynexo_on_vault_list__({}, {});",
+                            entries_json, never_json
+                        ),
+                    });
+                }
+            }
+        }
+        "VAULT_IMPORT_CSV" => {
+            if let Some(csv_raw) = val["csv"].as_str() {
+                let (res, entries_json, never_json, zh) = {
+                    let mut st = app_state.lock_safe();
+                    let zh = is_zh_lang(&st.config.language);
+                    let r = st.vault.import_csv(csv_raw);
+                    (
+                        r,
+                        serde_json::to_string(&st.vault.entries)
+                            .unwrap_or_else(|_| "[]".to_string()),
+                        serde_json::to_string(&st.vault.never_save_hosts)
+                            .unwrap_or_else(|_| "[]".to_string()),
+                        zh,
+                    )
+                };
+                match res {
+                    Ok(count) => {
+                        let _ = proxy.send_event(UserEvent::EvalInternalScript {
+                            win_id: ctx.source_win_id,
+                            script: format!(
+                                "window.__fynexo_on_vault_list__ && window.__fynexo_on_vault_list__({}, {});",
+                                entries_json, never_json
+                            ),
+                        });
+                        let _ = proxy.send_event(UserEvent::SyncConfig);
+                        let _ = proxy.send_event(UserEvent::Toast(if zh {
+                            format!("已从 CSV 导入 {} 条加密密码", count)
+                        } else {
+                            format!("Imported {} encrypted password(s) from CSV", count)
+                        }));
+                    }
+                    Err(e) => {
+                        let _ = proxy.send_event(UserEvent::Toast(if zh {
+                            format!("CSV 导入失败：{}", e)
+                        } else {
+                            format!("CSV import failed: {}", e)
+                        }));
+                    }
+                }
+            }
+        }
+        "VAULT_EXPORT_CSV" => {
+            let (csv_data, zh) = {
+                let st = app_state.lock_safe();
+                (st.vault.export_csv(), is_zh_lang(&st.config.language))
+            };
+            super::export_json_with_toast(
+                proxy,
+                "fynexo-passwords.csv",
+                &csv_data,
+                if zh { "已导出密码 CSV" } else { "Exported passwords CSV" },
+                zh,
+            );
+        }
+        "VAULT_GENERATE_PASSWORD" => {
+            let len = val["length"].as_u64().unwrap_or(18) as usize;
+            let symbols = val["symbols"].as_bool().unwrap_or(true);
+            let pw = crate::config::generate_strong_password(len, symbols);
+            let pw_js = serde_json::to_string(&pw).unwrap_or_else(|_| "\"\"".to_string());
+            let _ = proxy.send_event(UserEvent::EvalInternalScript {
+                win_id: ctx.source_win_id,
+                script: format!(
+                    "window.__fynexo_on_vault_generated__ && window.__fynexo_on_vault_generated__({});",
+                    pw_js
+                ),
+            });
+        }
+        "VAULT_CHECK_ORIGIN" => {
+            // Strictly trust the wry-verified origin (or active tab URL when invoked from HUD).
+            let target_url = if super::super::security::is_internal_origin(ctx.origin) {
+                let tm = ctx.tab_manager.lock_safe();
+                tm.tabs
+                    .iter()
+                    .find(|t| t.id == tm.active_id)
+                    .map(|t| t.url.clone())
+                    .unwrap_or_default()
+            } else {
+                ctx.origin.to_string()
+            };
+            let (host, matches) = {
+                let st = app_state.lock_safe();
+                let h = crate::config::normalize_vault_origin_and_host(&target_url)
+                    .map(|(_, h)| h)
+                    .unwrap_or_default();
+                let m = st.vault.match_summaries_for_url(&target_url);
+                (h, m)
+            };
+            let _ = proxy.send_event(UserEvent::VaultMatches {
+                win_id: ctx.source_win_id,
+                host,
+                matches,
+            });
+        }
+        "VAULT_FILL_ENTRY" => {
+            if let Some(id) = val["id"].as_str() {
+                let active_url = {
+                    let tm = ctx.tab_manager.lock_safe();
+                    tm.tabs
+                        .iter()
+                        .find(|t| t.id == tm.active_id)
+                        .map(|t| t.url.clone())
+                        .unwrap_or_default()
+                };
+                let cred_opt = {
+                    let st = app_state.lock_safe();
+                    st.vault
+                        .get_verified_for_fill(id, &active_url)
+                        .map(|e| (e.username.clone(), e.password.clone()))
+                };
+                if let Some((username, password)) = cred_opt {
+                    let _ = proxy.send_event(UserEvent::VaultFillActiveTab {
+                        win_id: ctx.source_win_id,
+                        username,
+                        password,
+                    });
+                }
+            }
+        }
+        "VAULT_CAPTURE_SUBMIT" => {
+            let username = val["username"].as_str().unwrap_or("").trim().to_string();
+            let password = val["password"].as_str().unwrap_or("").to_string();
+            let title = val["title"].as_str().unwrap_or("").trim().to_string();
+            let target_url = if super::super::security::is_internal_origin(ctx.origin) {
+                let tm = ctx.tab_manager.lock_safe();
+                tm.tabs
+                    .iter()
+                    .find(|t| t.id == tm.active_id)
+                    .map(|t| t.url.clone())
+                    .unwrap_or_default()
+            } else {
+                ctx.origin.to_string()
+            };
+            let prompt_opt = {
+                let st = app_state.lock_safe();
+                if st.config.incognito || !st.config.password_autosave {
+                    None
+                } else {
+                    st.vault
+                        .classify_capture(&target_url, &username, &password)
+                }
+            };
+            if let Some((origin, host, is_update)) = prompt_opt {
+                let _ = proxy.send_event(UserEvent::VaultPromptSave {
+                    win_id: ctx.source_win_id,
+                    origin,
+                    host,
+                    title,
+                    username,
+                    password,
+                    is_update,
+                });
+            }
+        }
+        "VAULT_SAVE_DECISION" => {
+            let decision = val["decision"].as_str().unwrap_or("dismiss");
+            let origin = val["origin"].as_str().unwrap_or("");
+            let title = val["title"].as_str().unwrap_or("");
+            let username = val["username"].as_str().unwrap_or("");
+            let password = val["password"].as_str().unwrap_or("");
+            let zh = is_zh_cfg(app_state);
+            match decision {
+                "save" => {
+                    let ok = {
+                        let mut st = app_state.lock_safe();
+                        st.vault
+                            .upsert(None, origin, title, username, password, "")
+                            .is_ok()
+                    };
+                    if ok {
+                        let _ = proxy.send_event(UserEvent::SyncConfig);
+                        let _ = proxy.send_event(UserEvent::Toast(if zh {
+                            "密码已加密保存".to_string()
+                        } else {
+                            "Password saved to encrypted vault".to_string()
+                        }));
+                    }
+                }
+                "never" => {
+                    let added = {
+                        let mut st = app_state.lock_safe();
+                        st.vault.add_never_save_host(origin)
+                    };
+                    if added {
+                        let _ = proxy.send_event(UserEvent::Toast(if zh {
+                            "已将此站点加入「永不保存密码」列表".to_string()
+                        } else {
+                            "Site added to never-save passwords list".to_string()
+                        }));
+                    }
+                }
+                _ => {}
+            }
+        }
+        "DETECT_BROWSER_PROFILES" => {
+            let profiles = super::super::importer::detect_installed_profiles();
+            let json = serde_json::to_string(&profiles).unwrap_or_else(|_| "[]".to_string());
+            let _ = proxy.send_event(UserEvent::EvalInternalScript {
+                win_id: ctx.source_win_id,
+                script: format!(
+                    "window.__fynexo_on_detected_browsers__ && window.__fynexo_on_detected_browsers__({});",
+                    json
+                ),
+            });
+        }
+        "IMPORT_BROWSER_PROFILE" => {
+            let profile_id = val["profile_id"].as_str().unwrap_or("").trim();
+            let imp_bm = val["bookmarks"].as_bool().unwrap_or(true);
+            let imp_hist = val["history"].as_bool().unwrap_or(true);
+            let imp_eng = val["search_engines"].as_bool().unwrap_or(true);
+            let detected = super::super::importer::detect_installed_profiles();
+            let zh = is_zh_cfg(app_state);
+            if let Some(prof) = detected.iter().find(|p| p.id == profile_id) {
+                let data = super::super::importer::load_browser_profile_data(
+                    prof, imp_bm, imp_hist, imp_eng,
+                );
+                let summary = {
+                    let mut st = app_state.lock_safe();
+                    let bm_added = if imp_bm && !data.bookmarks.is_empty() {
+                        let n = st.userdata.merge_bookmarks(&data.bookmarks);
+                        st.shortcuts_mtime = UserData::shortcuts_mtime();
+                        n
+                    } else {
+                        0
+                    };
+                    let hist_added = if imp_hist && !data.history.is_empty() {
+                        st.userdata.merge_history(&data.history)
+                    } else {
+                        0
+                    };
+                    let mut eng_added = 0usize;
+                    if imp_eng && !data.search_engines.is_empty() {
+                        for eng in data.search_engines {
+                            if !st
+                                .config
+                                .search_engines
+                                .iter()
+                                .any(|e| e.id == eng.id || e.url == eng.url)
+                            {
+                                st.config.search_engines.push(eng);
+                                eng_added += 1;
+                            }
+                        }
+                        if eng_added > 0 {
+                            st.config.save();
+                            st.config_mtime = AppConfig::mtime();
+                        }
+                    }
+                    if bm_added > 0 || hist_added > 0 || eng_added > 0 {
+                        st.sync_dirty_since = Some(std::time::Instant::now());
+                    }
+                    super::super::importer::BrowserImportSummary {
+                        browser: prof.display_name.clone(),
+                        bookmarks_imported: bm_added,
+                        history_imported: hist_added,
+                        search_engines_imported: eng_added,
+                    }
+                };
+                let sum_json =
+                    serde_json::to_string(&summary).unwrap_or_else(|_| "{}".to_string());
+                let _ = proxy.send_event(UserEvent::SyncConfig);
+                let _ = proxy.send_event(UserEvent::EvalInternalScript {
+                    win_id: ctx.source_win_id,
+                    script: format!(
+                        "window.__fynexo_on_browser_import_done__ && window.__fynexo_on_browser_import_done__({});",
+                        sum_json
+                    ),
+                });
+                let msg = if zh {
+                    format!(
+                        "已从 {} 导入：{} 条书签、{} 条历史、{} 个搜索引擎",
+                        summary.browser,
+                        summary.bookmarks_imported,
+                        summary.history_imported,
+                        summary.search_engines_imported
+                    )
+                } else {
+                    format!(
+                        "Imported from {}: {} bookmarks, {} history, {} search engines",
+                        summary.browser,
+                        summary.bookmarks_imported,
+                        summary.history_imported,
+                        summary.search_engines_imported
+                    )
+                };
+                let _ = proxy.send_event(UserEvent::Toast(msg));
+            } else {
+                let _ = proxy.send_event(UserEvent::Toast(if zh {
+                    "未找到所选浏览器配置文件".to_string()
+                } else {
+                    "Selected browser profile not found".to_string()
+                }));
+            }
+        }
+        "ADBLOCK_TOGGLE_SUBSCRIPTION" => {
+            if let (Some(id), Some(enabled)) = (val["id"].as_str(), val["enabled"].as_bool()) {
+                let (changed, needs_fetch) = {
+                    let mut st = app_state.lock_safe();
+                    let mut ch = false;
+                    let mut fetch = false;
+                    if let Some(sub) = st.adblock.subscriptions.iter_mut().find(|s| s.id == id) {
+                        if sub.enabled != enabled {
+                            sub.enabled = enabled;
+                            ch = true;
+                            if enabled
+                                && (sub.last_updated == 0
+                                    || !adblock::AdblockConfig::subscription_cache_path(&sub.id)
+                                        .exists())
+                            {
+                                fetch = true;
+                            }
+                        }
+                    }
+                    if ch {
+                        st.adblock.save();
+                        st.adblock_mtime = adblock::AdblockConfig::mtime();
+                        adblock::sync_dynamic_lists(&st.adblock);
+                    }
+                    (ch, fetch)
+                };
+                if changed {
+                    let _ = proxy.send_event(UserEvent::SyncConfig);
+                    let _ = proxy.send_event(UserEvent::SyncAdblockFilters);
+                    if needs_fetch {
+                        adblock::spawn_update_subscriptions(
+                            std::sync::Arc::clone(app_state),
+                            proxy.clone(),
+                            true,
+                            false,
+                        );
+                    }
+                }
+            }
+        }
+        "ADBLOCK_ADD_SUBSCRIPTION" => {
+            let url = val["url"].as_str().unwrap_or("").trim();
+            let name = val["name"].as_str().unwrap_or("").trim();
+            let zh = is_zh_cfg(app_state);
+            let url_host = adblock::extract_host(url).unwrap_or("");
+            if !url.starts_with("https://")
+                || url.len() > 512
+                || !super::super::sync::is_public_https_host(url_host)
+            {
+                let _ = proxy.send_event(UserEvent::Toast(if zh {
+                    "请输入有效的公网 HTTPS 规则订阅地址（禁止内网/本机地址）".to_string()
+                } else {
+                    "Please enter a valid public https:// filter list URL".to_string()
+                }));
+            } else {
+                let added = {
+                    let mut st = app_state.lock_safe();
+                    if st.adblock.subscriptions.iter().any(|s| s.url == url) {
+                        false
+                    } else {
+                        let id = format!("custom_{}", crate::config::now_unix_secs());
+                        let display_name = if name.is_empty() {
+                            url.trim_start_matches("https://")
+                                .split('/')
+                                .next()
+                                .unwrap_or("Custom List")
+                                .to_string()
+                        } else {
+                            name.chars().take(64).collect()
+                        };
+                        st.adblock.subscriptions.push(adblock::AdblockSubscription {
+                            id,
+                            name: display_name,
+                            url: url.to_string(),
+                            enabled: true,
+                            rule_count: 0,
+                            cosmetic_count: 0,
+                            last_updated: 0,
+                            last_error: String::new(),
+                            builtin: false,
+                        });
+                        st.adblock.save();
+                        st.adblock_mtime = adblock::AdblockConfig::mtime();
+                        true
+                    }
+                };
+                if added {
+                    let _ = proxy.send_event(UserEvent::SyncConfig);
+                    adblock::spawn_update_subscriptions(
+                        std::sync::Arc::clone(app_state),
+                        proxy.clone(),
+                        true,
+                        false,
+                    );
+                }
+            }
+        }
+        "ADBLOCK_REMOVE_SUBSCRIPTION" => {
+            if let Some(id) = val["id"].as_str() {
+                let removed = {
+                    let mut st = app_state.lock_safe();
+                    let prev = st.adblock.subscriptions.len();
+                    st.adblock
+                        .subscriptions
+                        .retain(|s| s.builtin || s.id != id);
+                    if st.adblock.subscriptions.len() != prev {
+                        let _ = std::fs::remove_file(
+                            adblock::AdblockConfig::subscription_cache_path(id),
+                        );
+                        st.adblock.save();
+                        st.adblock_mtime = adblock::AdblockConfig::mtime();
+                        adblock::sync_dynamic_lists(&st.adblock);
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if removed {
+                    let _ = proxy.send_event(UserEvent::SyncConfig);
+                    let _ = proxy.send_event(UserEvent::SyncAdblockFilters);
+                }
+            }
+        }
+        "ADBLOCK_UPDATE_SUBSCRIPTIONS" => {
+            let zh = is_zh_cfg(app_state);
+            let _ = proxy.send_event(UserEvent::Toast(if zh {
+                "正在后台更新广告拦截订阅规则...".to_string()
+            } else {
+                "Updating adblock filter subscriptions in background...".to_string()
+            }));
+            adblock::spawn_update_subscriptions(
+                std::sync::Arc::clone(app_state),
+                proxy.clone(),
+                false,
+                false,
+            );
+        }
+        "ADBLOCK_ADD_COSMETIC_RULE" => {
+            let selector = val["selector"].as_str().unwrap_or("").trim();
+            let raw_host = if super::super::security::is_internal_origin(ctx.origin) {
+                val["host"].as_str().unwrap_or("").trim().to_string()
+            } else {
+                adblock::extract_host(ctx.origin)
+                    .unwrap_or("")
+                    .to_string()
+            };
+            let (saved, zh) = {
+                let mut st = app_state.lock_safe();
+                let zh = is_zh_lang(&st.config.language);
+                let r = st.adblock.add_cosmetic_rule(&raw_host, selector);
+                if r.is_some() {
+                    st.adblock_mtime = adblock::AdblockConfig::mtime();
+                    adblock::sync_dynamic_lists(&st.adblock);
+                    st.sync_dirty_since = Some(std::time::Instant::now());
+                }
+                (r, zh)
+            };
+            if let Some(rule) = saved {
+                let _ = proxy.send_event(UserEvent::SyncConfig);
+                let _ = proxy.send_event(UserEvent::SyncAdblockFilters);
+                let _ = proxy.send_event(UserEvent::Toast(if zh {
+                    format!("已屏蔽元素规则：{}", rule)
+                } else {
+                    format!("Blocked element rule: {}", rule)
+                }));
+            } else {
+                let _ = proxy.send_event(UserEvent::Toast(if zh {
+                    "选择器格式无效或含不安全字符".to_string()
+                } else {
+                    "Invalid or unsafe CSS selector".to_string()
+                }));
+            }
+        }
+        "ADBLOCK_REMOVE_COSMETIC_RULE" => {
+            if let Some(rule) = val["rule"].as_str() {
+                let removed = {
+                    let mut st = app_state.lock_safe();
+                    let r = st.adblock.remove_cosmetic_rule(rule);
+                    if r {
+                        st.adblock_mtime = adblock::AdblockConfig::mtime();
+                        adblock::sync_dynamic_lists(&st.adblock);
+                        st.sync_dirty_since = Some(std::time::Instant::now());
+                    }
+                    r
+                };
+                if removed {
+                    let _ = proxy.send_event(UserEvent::SyncConfig);
+                    let _ = proxy.send_event(UserEvent::SyncAdblockFilters);
+                }
+            }
         }
         "SET_SITE_PERMISSION" => {
             if let (Some(origin), Some(kind), Some(state)) = (
@@ -1587,6 +2314,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 if config_dirty {
                     locked.config.save();
                     locked.config_mtime = AppConfig::mtime();
+                    locked.sync_dirty_since = Some(std::time::Instant::now());
                 }
                 if styles_dirty {
                     locked.styles.save();

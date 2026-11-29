@@ -144,8 +144,33 @@ pub enum UserEvent {
     CloudSyncResult {
         action: String,
         ok: bool,
+        silent: bool,
         message: String,
         pulled_bundle: Option<Box<super::sync::CloudSyncBundle>>,
+    },
+    VaultMatches {
+        win_id: usize,
+        host: String,
+        matches: Vec<crate::config::VaultMatchSummary>,
+    },
+    VaultPromptSave {
+        win_id: usize,
+        origin: String,
+        host: String,
+        title: String,
+        username: String,
+        password: String,
+        is_update: bool,
+    },
+    VaultFillActiveTab {
+        win_id: usize,
+        username: String,
+        password: String,
+    },
+    AdblockListsUpdated {
+        ok: bool,
+        silent: bool,
+        message: String,
     },
     #[cfg(target_os = "android")]
     AndroidCloudSyncHttp {
@@ -178,6 +203,8 @@ pub enum UserEvent {
     ReloadTab { win_id: usize, id: usize },
     OpenDevtools(usize),
     EvalScript { win_id: usize, script: String },
+    /// Strictly gated script evaluation that ONLY executes when the visible tab is an internal `fynexo://` page.
+    EvalInternalScript { win_id: usize, script: String },
     RequestResourceUsage(usize),
     TrimWorkingSet(usize),
     SweepIdleTabs,
