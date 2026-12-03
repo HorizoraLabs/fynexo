@@ -187,7 +187,7 @@ pub fn estimate_initial_inset(
     let bb = state.styles.topbar.bookmarks_bar.trim().to_ascii_lowercase();
     let is_newtab = normalize_logical_url(active_url) == "fynexo://newtab";
     let bm_shown = bb == "always" || (bb == "newtab" && is_newtab);
-    let bm_extra = if bm_shown { 27.0 } else { 1.0 };
+    let bm_extra = if bm_shown { 29.0 } else { 1.0 };
 
     if layout == "vertical" {
         let vw = parse_px_f64(&state.styles.topbar.vertical_width, 216.0);

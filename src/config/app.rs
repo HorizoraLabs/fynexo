@@ -123,6 +123,10 @@ fn default_translate_provider() -> String {
     "google".to_string()
 }
 
+fn default_selection_translate_lang() -> String {
+    "auto".to_string()
+}
+
 fn default_proxy_mode() -> String {
     "system".to_string()
 }
@@ -386,6 +390,8 @@ pub struct AppConfig {
     pub homepage: String,
     #[serde(default = "default_window_mode")]
     pub window_mode: String,
+    #[serde(default = "default_true")]
+    pub confirm_window_close: bool,
     #[serde(default)]
     pub downloads_dir: String,
     #[serde(default)]
@@ -396,6 +402,8 @@ pub struct AppConfig {
     pub download_threads: u8,
     #[serde(default = "default_translate_provider")]
     pub translate_provider: String,
+    #[serde(default = "default_selection_translate_lang")]
+    pub selection_translate_lang: String,
     #[serde(default)]
     pub sync_provider: String,
     #[serde(default)]
@@ -413,6 +421,10 @@ pub struct AppConfig {
     #[serde(default = "default_true")]
     pub sync_history: bool,
     #[serde(default)]
+    pub sync_vault: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub sync_vault_passphrase: String,
+    #[serde(default)]
     pub sync_last_at: u64,
     #[serde(default = "default_true")]
     pub password_autosave: bool,
@@ -420,6 +432,12 @@ pub struct AppConfig {
     pub general_autofill: bool,
     #[serde(default = "default_true")]
     pub clean_urls: bool,
+    #[serde(default = "default_true")]
+    pub filter_nsfw_history: bool,
+    #[serde(default = "default_true")]
+    pub filter_nsfw_session: bool,
+    #[serde(default)]
+    pub private_history_domains: Vec<String>,
     #[serde(default = "default_true")]
     pub selection_popup: bool,
     #[serde(default = "default_proxy_mode")]
@@ -472,11 +490,13 @@ impl Default for AppConfig {
             search_engine: "google".to_string(),
             homepage: "fynexo://newtab".to_string(),
             window_mode: default_window_mode(),
+            confirm_window_close: true,
             downloads_dir: String::new(),
             ask_download_location: false,
             parallel_downloads: true,
             download_threads: default_download_threads(),
             translate_provider: default_translate_provider(),
+            selection_translate_lang: default_selection_translate_lang(),
             sync_provider: String::new(),
             sync_url: String::new(),
             sync_username: String::new(),
@@ -485,10 +505,15 @@ impl Default for AppConfig {
             sync_interval_minutes: default_sync_interval_minutes(),
             sync_device_name: String::new(),
             sync_history: true,
+            sync_vault: false,
+            sync_vault_passphrase: String::new(),
             sync_last_at: 0,
             password_autosave: true,
             general_autofill: true,
             clean_urls: true,
+            filter_nsfw_history: true,
+            filter_nsfw_session: true,
+            private_history_domains: Vec::new(),
             selection_popup: true,
             proxy_mode: default_proxy_mode(),
             proxy_server: String::new(),
@@ -505,9 +530,11 @@ impl AppConfig {
     pub fn redacted_for_external(&self) -> Self {
         let mut c = self.clone();
         c.sync_token.clear();
+        c.sync_vault_passphrase.clear();
         c.sync_username.clear();
         c.sync_url.clear();
         c.proxy_server.clear();
+        c.private_history_domains.clear();
         c
     }
 
@@ -574,15 +601,30 @@ impl AppConfig {
         }
     }
 
+    pub fn normalize_selection_translate_lang(raw: &str) -> &'static str {
+        match raw.trim() {
+            "zh-CN" | "zh-cn" => "zh-CN",
+            "zh-TW" | "zh-tw" => "zh-TW",
+            "en" | "EN" => "en",
+            "ja" | "JA" => "ja",
+            "ko" | "KO" => "ko",
+            _ => "auto",
+        }
+    }
+
     pub fn sanitize_perf_fields(&mut self) {
         self.tab_cache_mode = Self::normalize_tab_cache_mode(&self.tab_cache_mode).to_string();
         self.perf_preset = Self::normalize_perf_preset(&self.perf_preset).to_string();
         self.translate_provider =
             Self::normalize_translate_provider(&self.translate_provider).to_string();
+        self.selection_translate_lang =
+            Self::normalize_selection_translate_lang(&self.selection_translate_lang).to_string();
         if self.tab_sleep_minutes > 240 {
             self.tab_sleep_minutes = 240;
         }
         self.sync_interval_minutes = self.sync_interval_minutes.clamp(5, 1440);
+        self.private_history_domains =
+            super::privacy_filter::sanitize_private_domains(&self.private_history_domains);
         for prof in &mut self.mode_profiles {
             prof.icon = normalize_mode_icon_key(&prof.icon, &prof.id);
         }
@@ -760,6 +802,8 @@ impl AppConfig {
                 if let Ok(mut config) = serde_json::from_str::<AppConfig>(&content) {
                     config.sync_token =
                         super::vault::unprotect_secret_from_disk(&config.sync_token);
+                    config.sync_vault_passphrase =
+                        super::vault::unprotect_secret_from_disk(&config.sync_vault_passphrase);
                     if config.search_engines.is_empty() {
                         config.search_engines = default_search_engines();
                     }
@@ -784,6 +828,8 @@ impl AppConfig {
     pub fn save(&self) {
         let mut on_disk = self.clone();
         on_disk.sync_token = super::vault::protect_secret_for_disk(&on_disk.sync_token);
+        on_disk.sync_vault_passphrase =
+            super::vault::protect_secret_for_disk(&on_disk.sync_vault_passphrase);
         if let Ok(json) = serde_json::to_string_pretty(&on_disk) {
             synced_json_save("config.json", &json);
         }
@@ -834,6 +880,7 @@ mod tests {
         let mut cfg = AppConfig::default();
         assert!(!cfg.enforce_perf);
         assert!(cfg.https_first);
+        assert!(cfg.confirm_window_close);
         assert_eq!(cfg.window_mode, "multi");
         assert_eq!(cfg.perf_preset, "low");
         assert!(cfg.efficiency_mode);

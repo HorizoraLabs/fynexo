@@ -59,6 +59,13 @@ use self::webview::{
     effective_zoom_for_url, estimate_initial_inset, ContentBounds, TabLaunch,
 };
 
+struct BossKeySnapshot {
+    prev_active_tab_id: usize,
+    decoy_tab_id: usize,
+    created_decoy_tab: bool,
+    muted_by_boss: Vec<usize>,
+}
+
 struct BrowserWindow {
     win_id: usize,
     window: tao::window::Window,
@@ -85,6 +92,7 @@ struct BrowserWindow {
     loading_tabs: HashSet<usize>,
     was_minimized: bool,
     last_maximize_time: std::time::Instant,
+    boss_key_state: Option<BossKeySnapshot>,
 }
 
 impl BrowserWindow {
@@ -276,12 +284,13 @@ fn spawn_browser_window(
     app_state: &Arc<Mutex<AppState>>,
     event_proxy: &EventLoopProxy<UserEvent>,
 ) -> Result<BrowserWindow, Box<dyn Error>> {
-    let (homepage, restore_session, global_incog) = {
+    let (homepage, restore_session, global_incog, filter_nsfw_session) = {
         let st = app_state.lock_safe();
         (
             st.config.homepage.clone(),
             st.config.restore_session,
             st.config.incognito,
+            st.config.filter_nsfw_session,
         )
     };
     let effective_incog = global_incog || incognito_window;
@@ -292,6 +301,7 @@ fn spawn_browser_window(
     } else {
         TabManager::new(&init_target, effective_incog)
     };
+    tm.set_filter_nsfw_session(filter_nsfw_session);
     tm.set_persist_session(restore_primary && !incognito_window);
     let tab_manager = Arc::new(Mutex::new(tm));
 
@@ -404,6 +414,7 @@ fn spawn_browser_window(
         loading_tabs: HashSet::new(),
         was_minimized: false,
         last_maximize_time: std::time::Instant::now(),
+        boss_key_state: None,
     })
 }
 
@@ -724,6 +735,131 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     if let Some(wv) = bw.pool.get_webview(id) {
                         set_webview_os_muted(wv, muted);
                         let _ = wv.evaluate_script(&mute_script);
+                    }
+                }
+            }
+            Event::UserEvent(UserEvent::ToggleBossKey(_trigger_win_id)) => {
+                let any_active = windows.values().any(|bw| bw.boss_key_state.is_some());
+                let win_ids: Vec<usize> = windows.keys().copied().collect();
+                if any_active {
+                    let unmute_script = format!(
+                        "window.__fnx_set_tab_muted__ && window.__fnx_set_tab_muted__(false, {});",
+                        bridge_tok_js
+                    );
+                    for wid in win_ids {
+                        let Some(bw) = windows.get_mut(&wid) else {
+                            continue;
+                        };
+                        let Some(snap) = bw.boss_key_state.take() else {
+                            continue;
+                        };
+                        let (target_id, target_url, unmute_ids) = {
+                            let mut tm = bw.tab_manager.lock_safe();
+                            let mut unmuted = Vec::new();
+                            for tid in &snap.muted_by_boss {
+                                if tm.set_tab_muted(*tid, false).is_some() {
+                                    unmuted.push(*tid);
+                                }
+                            }
+                            if snap.created_decoy_tab
+                                && tm.tabs.len() > 1
+                                && tm.tabs.iter().any(|t| {
+                                    t.id == snap.decoy_tab_id
+                                        && t.url.starts_with("fynexo://newtab")
+                                })
+                            {
+                                let _ = tm.close_tab(snap.decoy_tab_id, "fynexo://newtab", true);
+                            }
+                            if let Some(u) = tm.switch_tab(snap.prev_active_tab_id) {
+                                (snap.prev_active_tab_id, u, unmuted)
+                            } else {
+                                (tm.active_id, tm.active_url(), unmuted)
+                            }
+                        };
+                        for tid in unmute_ids {
+                            if let Some(wv) = bw.pool.get_webview(tid) {
+                                set_webview_os_muted(wv, false);
+                                let _ = wv.evaluate_script(&unmute_script);
+                            }
+                        }
+                        if snap.created_decoy_tab && snap.decoy_tab_id != target_id {
+                            let live_tabs = bw.tab_manager.lock_safe().tabs.clone();
+                            bw.pool.prune_closed_tabs(&live_tabs);
+                        }
+                        let _ = event_proxy_for_run.send_event(UserEvent::SwitchTab {
+                            win_id: wid,
+                            id: target_id,
+                            url: target_url,
+                        });
+                        let _ = event_proxy_for_run.send_event(UserEvent::SyncTabs(wid));
+                    }
+                    let zh = crate::i18n::is_zh_locale(&state_for_event.lock_safe().config.language);
+                    let _ = event_proxy_for_run.send_event(UserEvent::Toast(if zh {
+                        "已恢复之前标签与音量".to_string()
+                    } else {
+                        "Restored previous tab & audio".to_string()
+                    }));
+                } else {
+                    let mute_script = format!(
+                        "window.__fnx_set_tab_muted__ && window.__fnx_set_tab_muted__(true, {});",
+                        bridge_tok_js
+                    );
+                    for wid in win_ids {
+                        let Some(bw) = windows.get_mut(&wid) else {
+                            continue;
+                        };
+                        #[cfg(target_os = "windows")]
+                        if bw.split_tab_id.is_some() {
+                            bw.split_tab_id = None;
+                            bw.sync_split_hud_state(&bridge_tok_js);
+                            bw.recompute_dual_layout();
+                        }
+                        let (prev_active_tab_id, decoy_tab_id, created_decoy_tab, muted_by_boss) = {
+                            let mut tm = bw.tab_manager.lock_safe();
+                            let prev_id = tm.active_id;
+                            let mut muted_ids = Vec::new();
+                            let ids_to_mute: Vec<usize> = tm
+                                .tabs
+                                .iter()
+                                .filter(|t| !t.muted)
+                                .map(|t| t.id)
+                                .collect();
+                            for tid in ids_to_mute {
+                                if tm.set_tab_muted(tid, true).is_some() {
+                                    muted_ids.push(tid);
+                                }
+                            }
+                            if let Some(existing_nt) = tm
+                                .tabs
+                                .iter()
+                                .find(|t| t.url.starts_with("fynexo://newtab"))
+                                .map(|t| t.id)
+                            {
+                                let _ = tm.switch_tab(existing_nt);
+                                (prev_id, existing_nt, false, muted_ids)
+                            } else {
+                                let (new_id, _) = tm.new_tab("fynexo://newtab");
+                                (prev_id, new_id, true, muted_ids)
+                            }
+                        };
+                        for tid in &muted_by_boss {
+                            if let Some(wv) = bw.pool.get_webview(*tid) {
+                                set_webview_os_muted(wv, true);
+                                let _ = wv.evaluate_script(&mute_script);
+                            }
+                        }
+                        bw.boss_key_state = Some(BossKeySnapshot {
+                            prev_active_tab_id,
+                            decoy_tab_id,
+                            created_decoy_tab,
+                            muted_by_boss,
+                        });
+                        let _ = event_proxy_for_run.send_event(UserEvent::SwitchTab {
+                            win_id: wid,
+                            id: decoy_tab_id,
+                            url: "fynexo://newtab".to_string(),
+                        });
+                        let _ = event_proxy_for_run.send_event(UserEvent::SyncTabs(wid));
                     }
                 }
             }
@@ -1608,7 +1744,23 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                 st.shortcuts_mtime = crate::config::UserData::shortcuts_mtime();
                             }
                             if st.config.sync_history && !bundle.history.is_empty() {
-                                st.userdata.merge_history(&bundle.history);
+                                let cfg_snap = st.config.clone();
+                                let filtered_hist: Vec<_> = bundle
+                                    .history
+                                    .iter()
+                                    .filter(|h| {
+                                        !crate::config::privacy_filter::should_skip_history_url(
+                                            &h.url, &cfg_snap,
+                                        )
+                                    })
+                                    .cloned()
+                                    .collect();
+                                if !filtered_hist.is_empty() {
+                                    st.userdata.merge_history(&filtered_hist);
+                                }
+                            }
+                            if !bundle.reading_list.is_empty() {
+                                st.userdata.merge_reading_list(&bundle.reading_list);
                             }
                             if !bundle.shared_tabs.is_empty() {
                                 let received = st
@@ -1693,6 +1845,29 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             st.config.https_first = bundle.https_first;
                             crate::adblock::set_enabled(st.config.adblock);
 
+                            // End-to-end encrypted cloud password vault merge (opt-in with user passphrase)
+                            if let Some(enc_blob) = bundle.encrypted_vault {
+                                if st.config.sync_vault
+                                    && !st.config.sync_vault_passphrase.trim().is_empty()
+                                {
+                                    match crate::config::PasswordVault::decrypt_from_cloud(
+                                        &enc_blob,
+                                        &st.config.sync_vault_passphrase,
+                                    ) {
+                                        Ok(remote_vault) => {
+                                            let _ = st.vault.merge_from(&remote_vault);
+                                        }
+                                        Err(_) => {
+                                            incoming_tab_toast = Some(if zh {
+                                                "云端密码库解密失败：请检查「密码库同步主密码」是否与其他设备一致".to_string()
+                                            } else {
+                                                "Cloud vault decrypt failed: check that your E2EE sync passphrase matches other devices".to_string()
+                                            });
+                                        }
+                                    }
+                                }
+                            }
+
                             if action == "two_way_pull" && !st.config.sync_url.trim().is_empty() {
                                 st.sync_in_flight = true;
                                 st.sync_dirty_since = None;
@@ -1707,9 +1882,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                     &st.userdata.bookmarks,
                                     &st.userdata.history,
                                     &st.userdata.shared_tabs,
+                                    &st.userdata.reading_list,
                                     &st.site_rules,
                                     &st.themes,
                                     &st.adblock,
+                                    &st.vault,
                                 );
                                 follow_up_push = Some((sc, merged_bundle, zh));
                             }
@@ -2995,6 +3172,27 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     }
                 }
                 if let Some(&wid) = win_by_tao_id.get(&window_id) {
+                    #[cfg(target_os = "windows")]
+                    {
+                        let need_confirm = state_for_event.lock_safe().config.confirm_window_close;
+                        if need_confirm {
+                            if let Some(bw) = windows.get(&wid) {
+                                if bw.hud_layout_synced {
+                                    if bw.window.is_minimized() {
+                                        bw.window.set_minimized(false);
+                                    }
+                                    bw.window.set_focus();
+                                    let _ = bw.hud_webview.focus();
+                                    let script = format!(
+                                        "window.__fynexo_request_window_close__ && window.__fynexo_request_window_close__({});",
+                                        bridge_tok_js
+                                    );
+                                    let _ = bw.hud_webview.evaluate_script(&script);
+                                    return;
+                                }
+                            }
+                        }
+                    }
                     close_browser_window(
                         wid,
                         &mut windows,
@@ -3549,6 +3747,7 @@ fn serialize_runtime_for_win(
                 profiles: &state.profiles,
                 active_profile_id: &state.active_profile_id,
                 shared_tabs: &state.userdata.shared_tabs,
+                reading_list: &state.userdata.reading_list,
             };
             serde_json::to_string(&slim)
         }

@@ -199,6 +199,8 @@ pub fn is_allowed_hud_action(action: &str) -> bool {
             | "dismiss_overlays"
             | "send_tab_to_cloud"
             | "start_element_picker"
+            | "add_reading_list"
+            | "boss_key"
     )
 }
 
@@ -240,6 +242,8 @@ fn is_content_tab_allowed_command(cmd: &str) -> bool {
             | "VAULT_CHECK_ORIGIN"
             | "VAULT_CAPTURE_SUBMIT"
             | "ADBLOCK_ADD_COSMETIC_RULE"
+            | "BOSS_KEY_TOGGLE"
+            | "SET_SELECTION_TRANSLATE_LANG"
     )
 }
 
@@ -283,6 +287,12 @@ fn is_hud_allowed_command(cmd: &str) -> bool {
             | "EDIT_BOOKMARK"
             | "SET_BOOKMARK_FOLDER"
             | "REMOVE_BOOKMARK"
+            | "ADD_READING_LIST"
+            | "TOGGLE_READING_LIST_READ"
+            | "REMOVE_READING_LIST"
+            | "CLEAR_READ_READING_LIST"
+            | "BOSS_KEY_TOGGLE"
+            | "SET_SELECTION_TRANSLATE_LANG"
             | "SEND_TAB_TO_CLOUD"
             | "OPEN_SHARED_TAB"
             | "DISMISS_SHARED_TAB"

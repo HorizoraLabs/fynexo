@@ -20,8 +20,13 @@ __FNX_BOOKMARKS_CSS__
                         </svg>
                         <h1 class="bm-title" id="bmPageTitle">书签管理</h1>
                         <span class="bm-count-pill" id="bmTotalPill">0</span>
+                        <div class="bm-view-switch" id="bmViewSwitch" role="tablist">
+                            <button type="button" class="bm-view-btn active" id="btnViewBookmarks">书签</button>
+                            <button type="button" class="bm-view-btn" id="btnViewReading">稍后阅读</button>
+                        </div>
                     </div>
                     <div class="bm-head-actions">
+                        <button type="button" class="bm-btn" id="btnRlClearRead" style="display: none;">清理已读</button>
                         <button type="button" class="bm-btn bm-btn-primary" id="btnBmAddToggle">+ 添加</button>
                         <button type="button" class="bm-btn" id="btnBmImport">导入</button>
                         <button type="button" class="bm-btn" id="btnBmExport">导出</button>

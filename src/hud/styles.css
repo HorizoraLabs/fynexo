@@ -125,7 +125,7 @@
                 #__fynexo_bm_list__::-webkit-scrollbar { display: none; }
 
                 .fnx-bm-pill {
-                    height: 22px;
+                    height: 21px;
                     padding: 0 7px;
                     border-radius: var(--r-sm);
                     border: 1px solid transparent;
@@ -2743,6 +2743,32 @@
                 }
                 .fnx-prompt-btn.primary:hover {
                     filter: brightness(1.08);
+                }
+                .fnx-prompt-btn.danger {
+                    background: #e11d48;
+                    border-color: #e11d48;
+                    color: #ffffff;
+                }
+                .fnx-prompt-btn.danger:hover {
+                    filter: brightness(1.1);
+                }
+                .fnx-prompt-check {
+                    display: none;
+                    align-items: center;
+                    gap: 8px;
+                    font-size: 12px;
+                    color: var(--fnx-secondary);
+                    cursor: pointer;
+                    user-select: none;
+                    padding: 2px 0;
+                }
+                .fnx-prompt-check input[type="checkbox"] {
+                    width: 14px;
+                    height: 14px;
+                    margin: 0;
+                    accent-color: var(--fnx-accent);
+                    cursor: pointer;
+                    flex-shrink: 0;
                 }
 
                 #__fynexo_bottom_bar__.fnx-scroll-hidden {

@@ -6,7 +6,9 @@ use super::keybinds::KeybindsConfig;
 use super::rules::{default_site_rules, SiteRule};
 use super::styles::ComponentStyles;
 use super::themes::{ThemeColors, ThemePreset};
-use super::userdata::{default_shortcuts, BookmarkItem, HistoryItem, SharedTabItem};
+use super::userdata::{
+    default_shortcuts, BookmarkItem, HistoryItem, ReadingListItem, SharedTabItem,
+};
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
@@ -56,6 +58,8 @@ pub struct RuntimePayload {
     pub recent_searches: Vec<String>,
     #[serde(default)]
     pub shared_tabs: Vec<SharedTabItem>,
+    #[serde(default)]
+    pub reading_list: Vec<ReadingListItem>,
     pub site_rules: Vec<SiteRule>,
     pub adblock: AdblockConfig,
     pub keybinds: KeybindsConfig,
@@ -128,6 +132,8 @@ pub struct HudBootPayload<'a> {
     pub active_profile_id: &'a str,
     #[serde(skip_serializing_if = "<[SharedTabItem]>::is_empty")]
     pub shared_tabs: &'a [SharedTabItem],
+    #[serde(skip_serializing_if = "<[ReadingListItem]>::is_empty")]
+    pub reading_list: &'a [ReadingListItem],
 }
 
 pub fn collect_mode_themes<'a>(
@@ -174,6 +180,7 @@ impl<'a> HudBootPayload<'a> {
             profiles: &payload.profiles,
             active_profile_id: &payload.active_profile_id,
             shared_tabs: &payload.shared_tabs,
+            reading_list: &payload.reading_list,
         }
     }
 }
@@ -225,6 +232,7 @@ pub struct BookmarksBootPayload<'a> {
     pub styles: &'a ComponentStyles,
     pub active_theme: &'a ThemeColors,
     pub bookmarks: &'a [BookmarkItem],
+    pub reading_list: &'a [ReadingListItem],
 }
 
 /// Downloads manager boot payload for `fynexo://downloads`.

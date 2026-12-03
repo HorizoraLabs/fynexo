@@ -74,6 +74,17 @@ fn default_nt_bg_dim() -> u8 {
     45
 }
 
+pub fn default_toolbar_items() -> Vec<String> {
+    vec![
+        "vault".to_string(),
+        "downloads".to_string(),
+        "extensions".to_string(),
+        "shield".to_string(),
+        "sidepanel".to_string(),
+        "split".to_string(),
+    ]
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct TopbarStyles {
@@ -96,6 +107,8 @@ pub struct TopbarStyles {
     pub show_shield_btn: bool,
     #[serde(default = "default_true")]
     pub show_downloads_btn: bool,
+    #[serde(default = "default_toolbar_items")]
+    pub toolbar_items: Vec<String>,
     pub padding_x: String,
     pub background: String,
     pub border_bottom: String,
@@ -118,6 +131,7 @@ impl Default for TopbarStyles {
             show_star_btn: true,
             show_shield_btn: true,
             show_downloads_btn: true,
+            toolbar_items: default_toolbar_items(),
             padding_x: "8px".to_string(),
             background: "var(--fnx-panel)".to_string(),
             border_bottom: "1px solid var(--fnx-border)".to_string(),

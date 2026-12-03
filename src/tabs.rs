@@ -13,6 +13,10 @@ pub struct TabGroup {
     pub collapsed: bool,
 }
 
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct TabItem {
     pub id: usize,
@@ -33,6 +37,8 @@ pub struct TabItem {
     pub suspended: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub group_id: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub private_ephemeral: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -68,6 +74,7 @@ pub struct TabManager {
     closed_tabs: Vec<ClosedTabEntry>,
     incognito: bool,
     persist_session: bool,
+    filter_nsfw_session: bool,
 }
 
 fn normalize_group_color(raw: &str) -> String {
@@ -131,6 +138,7 @@ impl TabManager {
             playing_audio: false,
             suspended: false,
             group_id: String::new(),
+            private_ephemeral: false,
         };
         Self {
             tabs: vec![first_tab],
@@ -140,6 +148,7 @@ impl TabManager {
             closed_tabs: Vec::new(),
             incognito,
             persist_session: true,
+            filter_nsfw_session: true,
         }
     }
 
@@ -169,6 +178,7 @@ impl TabManager {
                                 closed_tabs: Vec::new(),
                                 incognito,
                                 persist_session: true,
+                                filter_nsfw_session: true,
                             };
                             mgr.prune_empty_groups();
                             return mgr;
@@ -194,11 +204,77 @@ impl TabManager {
         self.persist_session = persist;
     }
 
+    pub fn set_filter_nsfw_session(&mut self, enabled: bool) {
+        if self.filter_nsfw_session != enabled {
+            self.filter_nsfw_session = enabled;
+            self.save();
+        }
+    }
+
+    pub fn set_tab_private_ephemeral(&mut self, id: usize, ephemeral: bool) -> bool {
+        if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+            if t.private_ephemeral != ephemeral {
+                t.private_ephemeral = ephemeral;
+                self.save();
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn persistable_state(&self) -> TabState {
+        if !self.filter_nsfw_session {
+            return self.get_state();
+        }
+        let mut tabs: Vec<TabItem> = self
+            .tabs
+            .iter()
+            .filter(|t| !t.private_ephemeral)
+            .cloned()
+            .collect();
+        if tabs.is_empty() {
+            tabs.push(TabItem {
+                id: 1,
+                title: initial_title_for("fynexo://newtab"),
+                url: "fynexo://newtab".to_string(),
+                is_active: true,
+                scroll_y: 0.0,
+                pinned: false,
+                background_play: false,
+                muted: false,
+                playing_audio: false,
+                suspended: false,
+                group_id: String::new(),
+                private_ephemeral: false,
+            });
+        }
+        let active_id = if tabs.iter().any(|t| t.id == self.active_id) {
+            self.active_id
+        } else {
+            tabs.last().map(|t| t.id).unwrap_or(1)
+        };
+        for t in &mut tabs {
+            t.is_active = t.id == active_id;
+        }
+        let valid_groups: Vec<TabGroup> = self
+            .groups
+            .iter()
+            .filter(|g| tabs.iter().any(|t| t.group_id == g.id))
+            .cloned()
+            .collect();
+        TabState {
+            tabs,
+            active_id,
+            closed_count: self.closed_tabs.len(),
+            groups: valid_groups,
+        }
+    }
+
     pub fn save(&self) {
         if self.incognito || !self.persist_session {
             return;
         }
-        let state = self.get_state();
+        let state = self.persistable_state();
         if let Ok(json) = serde_json::to_string_pretty(&state) {
             crate::util::schedule_atomic_write(
                 Self::session_path(),
@@ -414,6 +490,7 @@ impl TabManager {
             playing_audio: false,
             suspended: !activate,
             group_id: String::new(),
+            private_ephemeral: false,
         };
         if activate {
             self.tabs.push(item);
@@ -500,7 +577,7 @@ impl TabManager {
     }
 
     fn push_closed(&mut self, item: &TabItem) {
-        if self.incognito {
+        if self.incognito || item.private_ephemeral {
             return;
         }
         let u = item.url.trim();
@@ -543,6 +620,7 @@ impl TabManager {
             playing_audio: false,
             suspended: false,
             group_id: String::new(),
+            private_ephemeral: false,
         });
         self.active_id = id;
         self.save();
@@ -569,6 +647,7 @@ impl TabManager {
             playing_audio: false,
             suspended: false,
             group_id: clone_item.group_id,
+            private_ephemeral: clone_item.private_ephemeral,
         };
         self.tabs.insert(pos + 1, new_tab);
         self.active_id = new_id;
@@ -638,6 +717,7 @@ impl TabManager {
             playing_audio: false,
             suspended: false,
             group_id: String::new(),
+            private_ephemeral: false,
         });
         self.active_id = id;
         self.save();
@@ -667,6 +747,7 @@ impl TabManager {
                 t.scroll_y = 0.0;
                 t.pinned = false;
                 t.group_id.clear();
+                t.private_ephemeral = false;
                 self.groups.clear();
                 self.save();
                 return Ok(Some(default_url.to_string()));
@@ -709,6 +790,7 @@ impl TabManager {
                     t.url.push_str(trimmed);
                     t.scroll_y = 0.0;
                     t.playing_audio = false;
+                    t.private_ephemeral = false;
                     changed = true;
                 }
             }
@@ -810,12 +892,13 @@ impl TabManager {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
+        let snap_state = self.persistable_state();
         list.insert(
             0,
             WorkspaceSnapshot {
                 name: trimmed.to_string(),
-                tabs: self.tabs.clone(),
-                active_id: self.active_id,
+                tabs: snap_state.tabs,
+                active_id: snap_state.active_id,
                 updated_at: now,
             },
         );
@@ -1041,5 +1124,21 @@ mod tests {
         let (other_id, _) = m.new_tab("https://b.com");
         assert_eq!(m.active_id, other_id);
         assert_eq!(m.find_tab_by_logical_url("fynexo://settings"), Some(settings_id));
+    }
+
+    #[test]
+    fn private_ephemeral_tab_skips_closed_stack_and_session_persistence() {
+        let mut m = mgr_with(&["https://normal.example/", "https://private.xxx/"]);
+        let priv_id = m.active_id;
+        assert!(m.set_tab_private_ephemeral(priv_id, true));
+
+        // Excluded from persistable session when filter_nsfw_session is enabled (default)
+        let persisted = m.persistable_state();
+        assert!(persisted.tabs.iter().all(|t| t.id != priv_id));
+        assert!(persisted.tabs.iter().any(|t| t.url == "https://normal.example/"));
+
+        // Closing ephemeral tab does NOT push it onto Ctrl+Shift+T closed stack
+        m.close_tab(priv_id, HOME, false).unwrap();
+        assert!(m.reopen_closed_tab().is_none());
     }
 }

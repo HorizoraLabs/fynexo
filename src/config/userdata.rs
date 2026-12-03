@@ -35,6 +35,17 @@ pub struct SharedTabItem {
     pub sent_at: u64,
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ReadingListItem {
+    pub id: String,
+    pub url: String,
+    pub title: String,
+    #[serde(default)]
+    pub added_at: u64,
+    #[serde(default)]
+    pub read: bool,
+}
+
 pub fn default_shortcuts() -> Vec<BookmarkItem> {
     vec![
         BookmarkItem {
@@ -78,6 +89,8 @@ pub struct UserData {
     pub recent_searches: Vec<String>,
     #[serde(default)]
     pub shared_tabs: Vec<SharedTabItem>,
+    #[serde(default)]
+    pub reading_list: Vec<ReadingListItem>,
 }
 
 impl Default for UserData {
@@ -87,6 +100,7 @@ impl Default for UserData {
             history: Vec::new(),
             recent_searches: Vec::new(),
             shared_tabs: Vec::new(),
+            reading_list: Vec::new(),
         }
     }
 }
@@ -354,6 +368,10 @@ impl UserData {
         data_dir().join("fynexo_shared_tabs.json")
     }
 
+    pub fn reading_list_path() -> PathBuf {
+        data_dir().join("fynexo_reading_list.json")
+    }
+
     pub fn load_downloads() -> Vec<super::payloads::DownloadEntry> {
         let p = Self::downloads_path();
         if !p.exists() {
@@ -447,11 +465,22 @@ impl UserData {
             Vec::new()
         };
 
+        let rl_path = Self::reading_list_path();
+        let reading_list = if rl_path.exists() {
+            fs::read_to_string(&rl_path)
+                .ok()
+                .and_then(|raw| serde_json::from_str::<Vec<ReadingListItem>>(&raw).ok())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+
         Self {
             bookmarks,
             history,
             recent_searches,
             shared_tabs,
+            reading_list,
         }
     }
 
@@ -817,6 +846,30 @@ impl UserData {
         self.save_searches();
     }
 
+    /// Purge existing history entries and recent searches matching the active 18+ / private domain filter.
+    pub fn purge_filtered_history(&mut self, cfg: &super::app::AppConfig) -> usize {
+        let hist_before = self.history.len();
+        self.history
+            .retain(|h| !super::privacy_filter::should_skip_history_url(&h.url, cfg));
+        let hist_removed = hist_before.saturating_sub(self.history.len());
+        if hist_removed > 0 {
+            self.save_history();
+        }
+        let search_removed = if cfg.filter_nsfw_history {
+            let s_before = self.recent_searches.len();
+            self.recent_searches
+                .retain(|q| !super::privacy_filter::is_nsfw_search_query(q));
+            let sr = s_before.saturating_sub(self.recent_searches.len());
+            if sr > 0 {
+                self.save_searches();
+            }
+            sr
+        } else {
+            0
+        };
+        hist_removed + search_removed
+    }
+
     pub fn record_search(&mut self, raw_query: &str) -> bool {
         let cleaned: String = raw_query.chars().filter(|c| !c.is_control()).collect();
         let trimmed = cleaned.trim();
@@ -1108,6 +1161,155 @@ impl UserData {
         }
         newly_received
     }
+
+    pub fn save_reading_list(&self) {
+        let slice = &self.reading_list[..self.reading_list.len().min(300)];
+        if let Ok(json) = serde_json::to_string_pretty(slice) {
+            crate::util::schedule_atomic_write(
+                Self::reading_list_path(),
+                json.into_bytes(),
+                std::time::Duration::ZERO,
+            );
+            crate::util::flush_pending_writes();
+        }
+    }
+
+    pub fn add_reading_item(&mut self, title: &str, url: &str) -> Option<ReadingListItem> {
+        let trimmed = url.trim();
+        if trimmed.is_empty()
+            || (!trimmed.starts_with("http://") && !trimmed.starts_with("https://"))
+        {
+            return None;
+        }
+        let now = now_unix_secs();
+        let clean_title: String = if title.trim().is_empty() {
+            trimmed.chars().take(160).collect()
+        } else {
+            title.trim().chars().take(160).collect()
+        };
+        let key = normalize_url_key(trimmed);
+        if let Some(pos) = self
+            .reading_list
+            .iter()
+            .position(|r| normalize_url_key(&r.url).eq_ignore_ascii_case(key))
+        {
+            let mut existing = self.reading_list.remove(pos);
+            existing.title = clean_title;
+            existing.url = trimmed.to_string();
+            existing.added_at = now;
+            existing.read = false;
+            self.reading_list.insert(0, existing.clone());
+            self.save_reading_list();
+            return Some(existing);
+        }
+        let id = format!("rl-{}-{:x}", now, self.reading_list.len() + trimmed.len());
+        let item = ReadingListItem {
+            id,
+            url: trimmed.to_string(),
+            title: clean_title,
+            added_at: now,
+            read: false,
+        };
+        self.reading_list.insert(0, item.clone());
+        if self.reading_list.len() > 300 {
+            self.reading_list.truncate(300);
+        }
+        self.save_reading_list();
+        Some(item)
+    }
+
+    pub fn toggle_reading_read(&mut self, id_or_url: &str, explicit_read: Option<bool>) -> Option<bool> {
+        let trimmed = id_or_url.trim();
+        let key = normalize_url_key(trimmed);
+        let item = self.reading_list.iter_mut().find(|r| {
+            r.id == trimmed || normalize_url_key(&r.url).eq_ignore_ascii_case(key)
+        })?;
+        item.read = explicit_read.unwrap_or(!item.read);
+        let next = item.read;
+        self.save_reading_list();
+        Some(next)
+    }
+
+    pub fn remove_reading_item(&mut self, id_or_url: &str) -> bool {
+        let trimmed = id_or_url.trim();
+        let key = normalize_url_key(trimmed);
+        let prev = self.reading_list.len();
+        self.reading_list.retain(|r| {
+            r.id != trimmed && !normalize_url_key(&r.url).eq_ignore_ascii_case(key)
+        });
+        if self.reading_list.len() != prev {
+            self.save_reading_list();
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn clear_read_reading_items(&mut self) -> usize {
+        let prev = self.reading_list.len();
+        self.reading_list.retain(|r| !r.read);
+        let removed = prev.saturating_sub(self.reading_list.len());
+        if removed > 0 {
+            self.save_reading_list();
+        }
+        removed
+    }
+
+    /// Merge remote reading list items into local list (newer timestamp wins on status/title).
+    pub fn merge_reading_list(&mut self, remote: &[ReadingListItem]) -> usize {
+        let mut changed = 0usize;
+        for item in remote {
+            let trimmed = item.url.trim();
+            if trimmed.is_empty()
+                || (!trimmed.starts_with("http://") && !trimmed.starts_with("https://"))
+            {
+                continue;
+            }
+            let key = normalize_url_key(trimmed);
+            if let Some(existing) = self
+                .reading_list
+                .iter_mut()
+                .find(|r| normalize_url_key(&r.url).eq_ignore_ascii_case(key))
+            {
+                if item.added_at > existing.added_at {
+                    existing.added_at = item.added_at;
+                    existing.read = item.read;
+                    if !item.title.trim().is_empty() {
+                        existing.title = item.title.trim().chars().take(160).collect();
+                    }
+                    changed += 1;
+                } else if item.read && !existing.read {
+                    existing.read = true;
+                    changed += 1;
+                }
+            } else {
+                self.reading_list.push(ReadingListItem {
+                    id: if item.id.trim().is_empty() {
+                        format!("rl-{}-{:x}", item.added_at, trimmed.len())
+                    } else {
+                        item.id.clone()
+                    },
+                    url: trimmed.to_string(),
+                    title: if item.title.trim().is_empty() {
+                        trimmed.chars().take(160).collect()
+                    } else {
+                        item.title.trim().chars().take(160).collect()
+                    },
+                    added_at: item.added_at,
+                    read: item.read,
+                });
+                changed += 1;
+            }
+        }
+        if changed > 0 {
+            self.reading_list.sort_by(|a, b| b.added_at.cmp(&a.added_at));
+            if self.reading_list.len() > 300 {
+                self.reading_list.truncate(300);
+            }
+            self.save_reading_list();
+        }
+        changed
+    }
 }
 
 #[cfg(test)]
@@ -1122,6 +1324,7 @@ mod tests {
             history: Vec::new(),
             recent_searches: Vec::new(),
             shared_tabs: Vec::new(),
+            reading_list: Vec::new(),
         };
         assert!(ud.record_visit("Video A", "https://example.com/watch?v=1"));
         assert_eq!(ud.history.len(), 1);
@@ -1186,5 +1389,55 @@ mod tests {
         assert_eq!(parsed[1].folder, "Dev");
         assert_eq!(parsed[2].url, "https://dash.cloudflare.com/");
         assert_eq!(parsed[2].folder, "Dev / Cloud");
+    }
+
+    #[test]
+    fn reading_list_crud_and_merge_and_history_purge_work() {
+        crate::util::isolate_data_dir();
+        let mut ud = UserData::default();
+        let added = ud
+            .add_reading_item("Rust Book", "https://doc.rust-lang.org/book/")
+            .expect("added");
+        assert!(!added.read);
+        assert_eq!(ud.reading_list.len(), 1);
+        assert_eq!(ud.toggle_reading_read(&added.id, None), Some(true));
+        assert!(ud.reading_list[0].read);
+
+        let remote = vec![
+            ReadingListItem {
+                id: "rl-remote-1".to_string(),
+                url: "https://tokio.rs/tokio/tutorial".to_string(),
+                title: "Tokio Tutorial".to_string(),
+                added_at: added.added_at + 10,
+                read: false,
+            },
+            ReadingListItem {
+                id: "rl-remote-dup".to_string(),
+                url: "https://doc.rust-lang.org/book/".to_string(),
+                title: "Rust Book".to_string(),
+                added_at: added.added_at.saturating_sub(5),
+                read: false,
+            },
+        ];
+        assert_eq!(ud.merge_reading_list(&remote), 1);
+        assert_eq!(ud.reading_list.len(), 2);
+        assert_eq!(ud.clear_read_reading_items(), 1);
+        assert_eq!(ud.reading_list.len(), 1);
+        assert!(ud.remove_reading_item("https://tokio.rs/tokio/tutorial"));
+        assert!(ud.reading_list.is_empty());
+
+        // Verify purge_filtered_history cleans adult & private domains while preserving normal sites
+        ud.record_visit("GitHub", "https://github.com/horizoralabs/fynexo");
+        ud.record_visit("Adult Site", "https://www.pornhub.com/video");
+        ud.record_visit("Private Forum", "https://secret.example.org/post");
+        ud.record_search("rust serde");
+        ud.record_search("pornhub hd");
+        let mut cfg = super::super::app::AppConfig::default();
+        cfg.private_history_domains = vec!["secret.example.org".to_string()];
+        let purged = ud.purge_filtered_history(&cfg);
+        assert_eq!(purged, 3);
+        assert_eq!(ud.history.len(), 1);
+        assert_eq!(ud.history[0].url, "https://github.com/horizoralabs/fynexo");
+        assert_eq!(ud.recent_searches, vec!["rust serde"]);
     }
 }

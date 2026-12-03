@@ -90,14 +90,23 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 if !security::is_safe_navigation_target(&formatted_url) {
                     return true;
                 }
-                let nav_url_with_frag = if formatted_url == "fynexo://settings" {
+                let nav_url_with_frag = if formatted_url == "fynexo://settings"
+                    || formatted_url == "fynexo://bookmarks"
+                {
                     if let Some(hash_idx) = target_url.find('#') {
-                        format!("fynexo://settings{}", &target_url[hash_idx..])
+                        format!("{}{}", formatted_url, &target_url[hash_idx..])
                     } else {
                         formatted_url.clone()
                     }
                 } else {
                     formatted_url.clone()
+                };
+                let pre_ephemeral = {
+                    let st = app_state.lock_safe();
+                    crate::config::privacy_filter::should_skip_history_url(
+                        &formatted_url,
+                        &st.config,
+                    )
                 };
                 let (is_active_source, reused_settings_id) = {
                     let mut tm = tab_manager.lock_safe();
@@ -117,14 +126,17 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                                 (true, Some(existing_id))
                             } else {
                                 tm.update_tab_info(target_tid, None, Some(&formatted_url));
+                                tm.set_tab_private_ephemeral(target_tid, false);
                                 (tm.active_id == target_tid, None)
                             }
                         } else {
                             tm.update_tab_info(target_tid, None, Some(&formatted_url));
+                            tm.set_tab_private_ephemeral(target_tid, false);
                             (tm.active_id == target_tid, None)
                         }
                     } else {
                         tm.update_tab_info(target_tid, None, Some(&formatted_url));
+                        tm.set_tab_private_ephemeral(target_tid, pre_ephemeral);
                         (tm.active_id == target_tid, None)
                     }
                 };
@@ -173,8 +185,19 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             }
             let _ = (is_multi, want_incog);
             let fallback_url = target_opt.unwrap_or(homepage);
+            let pre_ephemeral = {
+                let st = app_state.lock_safe();
+                crate::config::privacy_filter::should_skip_history_url(&fallback_url, &st.config)
+            };
             adblock::set_active_page_url(&fallback_url);
-            let (new_id, nav_url) = tab_manager.lock_safe().new_tab(&fallback_url);
+            let (new_id, nav_url) = {
+                let mut tm = tab_manager.lock_safe();
+                let (id, u) = tm.new_tab(&fallback_url);
+                if pre_ephemeral {
+                    tm.set_tab_private_ephemeral(id, true);
+                }
+                (id, u)
+            };
             let _ = proxy.send_event(UserEvent::SwitchTab {
                 win_id: source_win_id,
                 id: new_id,
@@ -282,12 +305,19 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 }
             });
             let in_bg = val["background"].as_bool().unwrap_or(false);
+            let pre_ephemeral = {
+                let st = app_state.lock_safe();
+                crate::config::privacy_filter::should_skip_history_url(&target, &st.config)
+            };
             if in_bg {
                 {
                     let mut tm = tab_manager.lock_safe();
                     let (new_id, _) = tm.new_tab_with_focus(&target, false);
                     if let Some(ref t) = link_title {
                         tm.update_tab_info(new_id, Some(t), None);
+                    }
+                    if pre_ephemeral {
+                        tm.set_tab_private_ephemeral(new_id, true);
                     }
                 }
                 let _ = proxy.send_event(UserEvent::SyncTabs(source_win_id));
@@ -318,12 +348,15 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         if let Some(ref t) = link_title {
                             tm.update_tab_info(id, Some(t), None);
                         }
+                        if pre_ephemeral {
+                            tm.set_tab_private_ephemeral(id, true);
+                        }
                         (id, url)
                     }
                 };
-                let switch_url = if nav_url == "fynexo://settings" {
+                let switch_url = if nav_url == "fynexo://settings" || nav_url == "fynexo://bookmarks" {
                     if let Some(hash_idx) = raw_target.find('#') {
-                        format!("fynexo://settings{}", &raw_target[hash_idx..])
+                        format!("{}{}", nav_url, &raw_target[hash_idx..])
                     } else {
                         nav_url
                     }
@@ -631,13 +664,26 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             }
             let title = val["title"].as_str();
             let norm_url = val["url"].as_str().map(normalize_logical_url);
+            let nsfw_meta = val["nsfw_meta"].as_bool().unwrap_or(false);
             if matches!(norm_url.as_deref(), Some("about:blank") | Some("")) {
                 return true;
             }
+            let skip_private = {
+                let st = app_state.lock_safe();
+                norm_url.as_deref().is_some_and(|u| {
+                    crate::config::privacy_filter::should_skip_history(
+                        u,
+                        title.unwrap_or(""),
+                        nsfw_meta,
+                        &st.config,
+                    )
+                })
+            };
             let (changed, is_active_source, tab_incog) = {
                 let mut tm = tab_manager.lock_safe();
                 let ch = tm.update_tab_info(source_tab_id, title, norm_url.as_deref());
-                (ch, tm.active_id == source_tab_id, tm.is_incognito())
+                let ephem_ch = tm.set_tab_private_ephemeral(source_tab_id, skip_private);
+                (ch || ephem_ch, tm.active_id == source_tab_id, tm.is_incognito())
             };
             if is_active_source {
                 if let Some(ref u) = norm_url {
@@ -651,7 +697,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     tab_id: source_tab_id,
                 });
             }
-            if !tab_incog {
+            if !tab_incog && !skip_private {
                 if let (Some(t), Some(u)) = (title, norm_url.as_deref()) {
                     let mut st = app_state.lock_safe();
                     if !st.config.incognito {
@@ -727,6 +773,9 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
         "GET_TABS" => {
             let _ = proxy.send_event(UserEvent::SyncTabs(source_win_id));
         }
+        "BOSS_KEY_TOGGLE" => {
+            let _ = proxy.send_event(UserEvent::ToggleBossKey(source_win_id));
+        }
         "WINDOW_DRAG" => {
             let _ = proxy.send_event(UserEvent::WindowDrag(source_win_id));
         }
@@ -737,6 +786,23 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             let _ = proxy.send_event(UserEvent::WindowMaximize(source_win_id));
         }
         "WINDOW_CLOSE" => {
+            if val["disable_confirm"].as_bool().unwrap_or(false) {
+                let changed = {
+                    let mut locked = app_state.lock_safe();
+                    if locked.config.confirm_window_close {
+                        locked.config.confirm_window_close = false;
+                        locked.config.save();
+                        locked.config_mtime = AppConfig::mtime();
+                        true
+                    } else {
+                        false
+                    }
+                };
+                crate::util::flush_pending_writes();
+                if changed {
+                    let _ = proxy.send_event(UserEvent::SyncConfig);
+                }
+            }
             let _ = proxy.send_event(UserEvent::WindowClose(source_win_id));
         }
         "GO_BACK" => {

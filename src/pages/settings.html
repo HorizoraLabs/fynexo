@@ -347,6 +347,16 @@ __FNX_SETTINGS_CSS__
                         </div>
                     </div>
 
+                    <div class="set-row desktop-only-sec">
+                        <div class="set-meta">
+                            <div class="set-label">Confirm before closing window</div>
+                            <div class="set-hint">Show a compact confirmation dialog when closing a desktop window to prevent accidental closes.</div>
+                        </div>
+                        <div class="set-ctrl">
+                            <button type="button" id="btnConfirmCloseToggle" class="fnx-switch on" role="switch" aria-checked="true" aria-label="Confirm before closing window"></button>
+                        </div>
+                    </div>
+
                     <div class="set-row" style="border-bottom: none;">
                         <div class="set-meta">
                             <div class="set-label">Allow Console JS Eval &amp; Native DevTools</div>
@@ -895,6 +905,41 @@ __FNX_SETTINGS_CSS__
 
                     <div class="set-row">
                         <div class="set-meta">
+                            <div class="set-label" id="lblFilterNsfwHistory">Auto-filter 18+ pages from history &amp; recently closed</div>
+                            <div class="set-hint" id="hintFilterNsfwHistory">Offline 3-layer detection (RTA rating meta tags, adult domains/TLDs, and your custom private domains) keeps sensitive visits out of History, Start Page Recent, Omnibox suggestions, Ctrl+Shift+T, and Cloud Sync.</div>
+                        </div>
+                        <div class="set-ctrl">
+                            <button type="button" id="btnFilterNsfwHistoryToggle" class="fnx-switch on" role="switch" aria-checked="true" aria-label="Auto-filter 18+ history"></button>
+                        </div>
+                    </div>
+
+                    <div class="set-row">
+                        <div class="set-meta">
+                            <div class="set-label" id="lblFilterNsfwSession">Do not restore sensitive tabs on restart</div>
+                            <div class="set-hint" id="hintFilterNsfwSession">Excludes filtered 18+ and custom private-domain tabs from session restore and workspace snapshots.</div>
+                        </div>
+                        <div class="set-ctrl">
+                            <button type="button" id="btnFilterNsfwSessionToggle" class="fnx-switch on" role="switch" aria-checked="true" aria-label="Exclude sensitive tabs from session restore"></button>
+                        </div>
+                    </div>
+
+                    <div class="set-block" id="privateDomainsBlock" style="border-bottom: 1px solid var(--fnx-hairline); padding: 12px 0 14px;">
+                        <div class="set-block-head" style="margin-bottom: 8px;">
+                            <div>
+                                <div class="set-label" id="lblPrivateDomains">Custom private domains (never saved to history)</div>
+                                <div class="set-hint" id="hintPrivateDomains">Add any domain (e.g. private forums, medical portals, or extra 18+ sites) to keep completely out of browsing history.</div>
+                            </div>
+                            <button type="button" class="action-btn" id="btnPurgeNsfwHistory">Purge matching history</button>
+                        </div>
+                        <div style="display: flex; gap: 8px; align-items: center;">
+                            <input type="text" id="inputPrivateDomain" class="text-input mono" style="flex: 1;" spellcheck="false" placeholder="example.com">
+                            <button type="button" class="action-btn primary" id="btnAddPrivateDomain">Add domain</button>
+                        </div>
+                        <div id="privateDomainsList" style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px;"></div>
+                    </div>
+
+                    <div class="set-row">
+                        <div class="set-meta">
                             <div class="set-label">Private / Incognito mode</div>
                             <div class="set-hint">Pauses browsing history recording and tab session disk persistence.</div>
                         </div>
@@ -990,6 +1035,18 @@ __FNX_SETTINGS_CSS__
                                         <span class="field-label" id="lblSyncHistory" style="margin: 0; white-space: nowrap;">History</span>
                                         <button type="button" id="btnSyncHistoryToggle" class="fnx-switch on" role="switch" aria-checked="true" aria-label="Sync history"></button>
                                     </div>
+                                </div>
+                            </div>
+                            <div class="editor-2col">
+                                <div class="field-box" style="justify-content: flex-end;">
+                                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; height: 34px;">
+                                        <span class="field-label" id="lblSyncVault" style="margin: 0;">E2EE Password Vault sync</span>
+                                        <button type="button" id="btnSyncVaultToggle" class="fnx-switch" role="switch" aria-checked="false" aria-label="Sync password vault E2EE"></button>
+                                    </div>
+                                </div>
+                                <div class="field-box" id="syncVaultPassField" style="display: none;">
+                                    <label class="field-label" for="inputSyncVaultPass"><span id="lblSyncVaultPass">Vault E2EE passphrase (min 6 chars)</span></label>
+                                    <input type="password" id="inputSyncVaultPass" class="text-input mono" spellcheck="false" placeholder="Same passphrase on all devices">
                                 </div>
                             </div>
                             <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
@@ -1447,6 +1504,19 @@ __FNX_SETTINGS_CSS__
                                 <span class="switch-pair"><span class="switch-status">Star</span><button type="button" id="qsBtnStarToggle" class="fnx-switch on" role="switch" aria-checked="true" aria-label="Show Bookmark button"></button></span>
                                 <span class="switch-pair"><span class="switch-status">Shield</span><button type="button" id="qsBtnShieldToggle" class="fnx-switch on" role="switch" aria-checked="true" aria-label="Show Shield button"></button></span>
                                 <span class="switch-pair"><span class="switch-status">Downloads</span><button type="button" id="qsBtnDlToggle" class="fnx-switch on" role="switch" aria-checked="true" aria-label="Show Downloads button"></button></span>
+                            </div>
+                        </div>
+
+                        <div class="set-block desktop-only-sec" id="toolbarOrderStudio" style="border-top: 1px solid var(--fnx-hairline); margin-top: 8px; padding-top: 12px;">
+                            <div class="set-block-head">
+                                <div>
+                                    <div class="set-label" id="lblToolbarStudio">Customize &amp; reorder desktop toolbar</div>
+                                    <div class="set-hint" id="hintToolbarStudio">Drag items (or use ↑/↓) to reorder right-side toolbar buttons and pin quick actions like Translate, Screenshot, QR, Force Dark, or Send Tab.</div>
+                                </div>
+                                <button type="button" class="action-btn compact" id="btnResetToolbarItems">Reset default</button>
+                            </div>
+                            <div class="rc-table">
+                                <div class="rc-rows" id="toolbarOrderList"></div>
                             </div>
                         </div>
 

@@ -7,7 +7,10 @@ use serde::{Deserialize, Serialize};
 use tao::event_loop::EventLoopProxy;
 
 use crate::adblock::AdblockConfig;
-use crate::config::{AppConfig, BookmarkItem, HistoryItem, SharedTabItem, SiteRule, ThemePreset};
+use crate::config::{
+    AppConfig, BookmarkItem, EncryptedVaultBlob, HistoryItem, PasswordVault, ReadingListItem,
+    SharedTabItem, SiteRule, ThemePreset,
+};
 
 use super::events::UserEvent;
 
@@ -19,11 +22,15 @@ pub struct CloudSyncBundle {
     pub bookmarks: Vec<BookmarkItem>,
     pub history: Vec<HistoryItem>,
     pub shared_tabs: Vec<SharedTabItem>,
+    #[serde(default)]
+    pub reading_list: Vec<ReadingListItem>,
     pub site_rules: Vec<SiteRule>,
     pub custom_themes: Vec<ThemePreset>,
     pub adblock_custom_blocked: Vec<String>,
     pub adblock_whitelisted: Vec<String>,
     pub adblock_cosmetic_rules: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encrypted_vault: Option<EncryptedVaultBlob>,
     pub theme: String,
     pub language: String,
     pub search_engine: String,
@@ -41,11 +48,13 @@ impl Default for CloudSyncBundle {
             bookmarks: Vec::new(),
             history: Vec::new(),
             shared_tabs: Vec::new(),
+            reading_list: Vec::new(),
             site_rules: Vec::new(),
             custom_themes: Vec::new(),
             adblock_custom_blocked: Vec::new(),
             adblock_whitelisted: Vec::new(),
             adblock_cosmetic_rules: Vec::new(),
+            encrypted_vault: None,
             theme: "dark".to_string(),
             language: "zh".to_string(),
             search_engine: "google".to_string(),
@@ -58,19 +67,34 @@ impl Default for CloudSyncBundle {
 }
 
 impl CloudSyncBundle {
+    #[allow(clippy::too_many_arguments)]
     pub fn build(
         config: &AppConfig,
         bookmarks: &[BookmarkItem],
         history: &[HistoryItem],
         shared_tabs: &[SharedTabItem],
+        reading_list: &[ReadingListItem],
         site_rules: &[SiteRule],
         themes: &[ThemePreset],
         adblock: &AdblockConfig,
+        vault: &PasswordVault,
     ) -> Self {
         let hist_slice = if config.sync_history {
-            history.iter().take(300).cloned().collect()
+            history
+                .iter()
+                .filter(|h| !crate::config::privacy_filter::should_skip_history_url(&h.url, config))
+                .take(300)
+                .cloned()
+                .collect()
         } else {
             Vec::new()
+        };
+        let encrypted_vault = if config.sync_vault
+            && config.sync_vault_passphrase.trim().chars().count() >= 6
+        {
+            vault.encrypt_for_cloud(&config.sync_vault_passphrase).ok()
+        } else {
+            None
         };
         Self {
             fynexo_sync_version: 2,
@@ -78,11 +102,13 @@ impl CloudSyncBundle {
             bookmarks: bookmarks.to_vec(),
             history: hist_slice,
             shared_tabs: shared_tabs.iter().take(30).cloned().collect(),
+            reading_list: reading_list.iter().take(300).cloned().collect(),
             site_rules: site_rules.to_vec(),
             custom_themes: themes.iter().filter(|t| !t.builtin).cloned().collect(),
             adblock_custom_blocked: adblock.custom_blocked_domains.clone(),
             adblock_whitelisted: adblock.whitelisted_domains.clone(),
             adblock_cosmetic_rules: adblock.cosmetic_rules.clone(),
+            encrypted_vault,
             theme: config.theme.clone(),
             language: config.language.clone(),
             search_engine: config.search_engine.clone(),
@@ -819,9 +845,11 @@ mod tests {
     fn sync_bundle_roundtrip_preserves_bookmarks_and_excludes_secrets() {
         let cfg = AppConfig::default();
         let adb = AdblockConfig::default();
-        let b = CloudSyncBundle::build(&cfg, &[], &[], &[], &[], &[], &adb);
+        let vault = PasswordVault::default();
+        let b = CloudSyncBundle::build(&cfg, &[], &[], &[], &[], &[], &[], &adb, &vault);
         let json = serde_json::to_string(&b).unwrap();
         assert!(!json.contains("sync_token"));
+        assert!(!json.contains("sync_vault_passphrase"));
         let parsed: CloudSyncBundle = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed.fynexo_sync_version, 2);
 

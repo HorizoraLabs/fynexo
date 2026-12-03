@@ -48,6 +48,7 @@ pub enum UserEvent {
     TabPaintReady { win_id: usize, tab_id: usize },
     ToggleBackgroundPlay { win_id: usize, id: usize, active: bool },
     ToggleTabMute { win_id: usize, id: usize, muted: bool },
+    ToggleBossKey(usize),
     BootSync { win_id: usize, tab_id: usize },
     SyncNavState { win_id: usize, tab_id: usize },
     SyncConfig,

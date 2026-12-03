@@ -40,6 +40,9 @@ fn default_kb_new_window() -> String {
 fn default_kb_new_incognito_window() -> String {
     "Ctrl+Shift+N".to_string()
 }
+fn default_kb_boss_key() -> String {
+    "Alt+Shift+H".to_string()
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
@@ -71,6 +74,8 @@ pub struct KeybindsConfig {
     pub new_window: String,
     #[serde(default = "default_kb_new_incognito_window")]
     pub new_incognito_window: String,
+    #[serde(default = "default_kb_boss_key")]
+    pub boss_key: String,
     pub bookmark_page: String,
     pub find_in_page: String,
     pub reader_mode: String,
@@ -101,6 +106,7 @@ impl Default for KeybindsConfig {
             dev_drawer: default_kb_dev_drawer(),
             new_window: default_kb_new_window(),
             new_incognito_window: default_kb_new_incognito_window(),
+            boss_key: default_kb_boss_key(),
             bookmark_page: "Ctrl+D".to_string(),
             find_in_page: "Ctrl+F".to_string(),
             reader_mode: "Alt+R".to_string(),
@@ -163,5 +169,6 @@ mod tests {
         assert_eq!(partial.omnibox, "Alt+Space");
         assert_eq!(partial.new_tab, "Ctrl+T");
         assert_eq!(partial.new_incognito_window, "Ctrl+Shift+N");
+        assert_eq!(partial.boss_key, "Alt+Shift+H");
     }
 }

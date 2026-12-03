@@ -141,6 +141,115 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 }
             }
         }
+        "ADD_READING_LIST" => {
+            let raw_url = val["url"].as_str().unwrap_or("").trim().to_string();
+            let raw_title = val["title"].as_str().unwrap_or("").trim().to_string();
+            let (target_url, target_title) = if !raw_url.is_empty() {
+                (normalize_logical_url(&raw_url), raw_title)
+            } else {
+                let tm = tab_manager.lock_safe();
+                tm.tabs
+                    .iter()
+                    .find(|t| t.id == tm.active_id)
+                    .map(|t| (normalize_logical_url(&t.url), t.title.clone()))
+                    .unwrap_or_default()
+            };
+            if !security::is_safe_external_http_url(&target_url) {
+                let zh = is_zh_cfg(app_state);
+                let _ = proxy.send_event(UserEvent::Toast(if zh {
+                    "仅支持将普通网页加入稍后阅读".to_string()
+                } else {
+                    "Only http/https pages can be saved to Reading List".to_string()
+                }));
+                return true;
+            }
+            let (added, zh) = {
+                let mut locked = app_state.lock_safe();
+                let zh = is_zh_lang(&locked.config.language);
+                let ok = locked
+                    .userdata
+                    .add_reading_item(&target_title, &target_url)
+                    .is_some();
+                if ok {
+                    locked.sync_dirty_since = Some(std::time::Instant::now());
+                }
+                (ok, zh)
+            };
+            if added {
+                let _ = proxy.send_event(UserEvent::SyncConfig);
+                let _ = proxy.send_event(UserEvent::Toast(if zh {
+                    "已加入稍后阅读".to_string()
+                } else {
+                    "Added to Reading List".to_string()
+                }));
+            }
+        }
+        "TOGGLE_READING_LIST_READ" => {
+            let id_or_url = val["id"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .or_else(|| val["url"].as_str())
+                .unwrap_or("");
+            if !id_or_url.trim().is_empty() {
+                let explicit = val.get("read").and_then(|v| v.as_bool());
+                let changed = {
+                    let mut locked = app_state.lock_safe();
+                    let r = locked.userdata.toggle_reading_read(id_or_url, explicit);
+                    if r.is_some() {
+                        locked.sync_dirty_since = Some(std::time::Instant::now());
+                    }
+                    r.is_some()
+                };
+                if changed {
+                    let _ = proxy.send_event(UserEvent::SyncConfig);
+                }
+            }
+        }
+        "REMOVE_READING_LIST" => {
+            let id_or_url = val["id"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .or_else(|| val["url"].as_str())
+                .unwrap_or("");
+            if !id_or_url.trim().is_empty() {
+                let (removed, zh) = {
+                    let mut locked = app_state.lock_safe();
+                    let zh = is_zh_lang(&locked.config.language);
+                    let r = locked.userdata.remove_reading_item(id_or_url);
+                    if r {
+                        locked.sync_dirty_since = Some(std::time::Instant::now());
+                    }
+                    (r, zh)
+                };
+                if removed {
+                    let _ = proxy.send_event(UserEvent::SyncConfig);
+                    let _ = proxy.send_event(UserEvent::Toast(if zh {
+                        "已从稍后阅读移除".to_string()
+                    } else {
+                        "Removed from Reading List".to_string()
+                    }));
+                }
+            }
+        }
+        "CLEAR_READ_READING_LIST" => {
+            let (removed, zh) = {
+                let mut locked = app_state.lock_safe();
+                let zh = is_zh_lang(&locked.config.language);
+                let n = locked.userdata.clear_read_reading_items();
+                if n > 0 {
+                    locked.sync_dirty_since = Some(std::time::Instant::now());
+                }
+                (n, zh)
+            };
+            if removed > 0 {
+                let _ = proxy.send_event(UserEvent::SyncConfig);
+                let _ = proxy.send_event(UserEvent::Toast(if zh {
+                    format!("已清理 {} 条已读文章", removed)
+                } else {
+                    format!("Cleared {} read item(s)", removed)
+                }));
+            }
+        }
         "ANDROID_CLOUD_SYNC_CALLBACK" => {
             let raw_action = val["action"].as_str().unwrap_or("push");
             let (silent, action_str) = match raw_action.strip_prefix("silent_") {
@@ -579,6 +688,29 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 "Browsing history cleared".to_string()
             }));
         }
+        "PURGE_NSFW_HISTORY" => {
+            let (removed, zh) = {
+                let mut locked = app_state.lock_safe();
+                let cfg_clone = locked.config.clone();
+                let zh = is_zh_lang(&cfg_clone.language);
+                let n = locked.userdata.purge_filtered_history(&cfg_clone);
+                (n, zh)
+            };
+            if removed > 0 {
+                let _ = proxy.send_event(UserEvent::SyncConfig);
+            }
+            let _ = proxy.send_event(UserEvent::Toast(if zh {
+                if removed > 0 {
+                    format!("已从历史与搜索记录中清理 {} 条敏感项", removed)
+                } else {
+                    "当前历史记录中未发现匹配的敏感条目".to_string()
+                }
+            } else if removed > 0 {
+                format!("Purged {} filtered item(s) from history", removed)
+            } else {
+                "No matching filtered items found in history".to_string()
+            }));
+        }
         "DELETE_HISTORY_ITEM" => {
             if let Some(u) = val["url"].as_str() {
                 let removed = app_state.lock_safe().userdata.remove_history_item(u);
@@ -638,7 +770,13 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             if let Some(q) = val["query"].as_str() {
                 let req_incognito = val["incognito"].as_bool().unwrap_or(false);
                 let mut locked = app_state.lock_safe();
-                if !locked.config.incognito && !req_incognito && locked.userdata.record_search(q) {
+                let skip_nsfw = locked.config.filter_nsfw_history
+                    && crate::config::privacy_filter::is_nsfw_search_query(q);
+                if !locked.config.incognito
+                    && !req_incognito
+                    && !skip_nsfw
+                    && locked.userdata.record_search(q)
+                {
                     drop(locked);
                     let _ = proxy.send_event(UserEvent::SyncConfig);
                 }
@@ -659,7 +797,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             if query.is_empty() || req_incognito {
                 return true;
             }
-            let (incognito, engine_id, engine_url_hint, zh) = {
+            let (incognito, skip_nsfw_suggest, engine_id, engine_url_hint, zh) = {
                 let locked = app_state.lock_safe();
                 let eng = val["engine"]
                     .as_str()
@@ -672,14 +810,17 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     .iter()
                     .find(|e| e.id.eq_ignore_ascii_case(&eng))
                     .map(|e| e.url.clone());
+                let skip_nsfw = locked.config.filter_nsfw_history
+                    && crate::config::privacy_filter::is_nsfw_search_query(&query);
                 (
                     locked.config.incognito,
+                    skip_nsfw,
                     eng,
                     hint,
                     is_zh_lang(&locked.config.language),
                 )
             };
-            if !incognito {
+            if !incognito && !skip_nsfw_suggest {
                 super::super::suggest::spawn_fetch_suggestions(
                     source_win_id,
                     req_id,
@@ -884,9 +1025,11 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     &st.userdata.bookmarks,
                     &st.userdata.history,
                     &st.userdata.shared_tabs,
+                    &st.userdata.reading_list,
                     &st.site_rules,
                     &st.themes,
                     &st.adblock,
+                    &st.vault,
                 );
                 (sc, b, is_zh_lang(&st.config.language))
             };
@@ -941,9 +1084,11 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         &st.userdata.bookmarks,
                         &st.userdata.history,
                         &st.userdata.shared_tabs,
+                        &st.userdata.reading_list,
                         &st.site_rules,
                         &st.themes,
                         &st.adblock,
+                        &st.vault,
                     );
                     Some((sc, b))
                 } else {
@@ -1042,6 +1187,9 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 let r = st
                     .vault
                     .upsert(id_opt, origin, title, username, password, note);
+                if r.is_ok() && st.config.sync_vault {
+                    st.sync_dirty_since = Some(std::time::Instant::now());
+                }
                 (
                     r,
                     serde_json::to_string(&st.vault.entries).unwrap_or_else(|_| "[]".to_string()),
@@ -1356,7 +1504,22 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         0
                     };
                     let hist_added = if imp_hist && !data.history.is_empty() {
-                        st.userdata.merge_history(&data.history)
+                        let cfg_snap = st.config.clone();
+                        let safe_hist: Vec<_> = data
+                            .history
+                            .iter()
+                            .filter(|h| {
+                                !crate::config::privacy_filter::should_skip_history_url(
+                                    &h.url, &cfg_snap,
+                                )
+                            })
+                            .cloned()
+                            .collect();
+                        if safe_hist.is_empty() {
+                            0
+                        } else {
+                            st.userdata.merge_history(&safe_hist)
+                        }
                     } else {
                         0
                     };
@@ -1787,6 +1950,12 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 if let Some(v) = val["ask_download_location"].as_bool() {
                     if locked.config.ask_download_location != v {
                         locked.config.ask_download_location = v;
+                        config_dirty = true;
+                    }
+                }
+                if let Some(v) = val["confirm_window_close"].as_bool() {
+                    if locked.config.confirm_window_close != v {
+                        locked.config.confirm_window_close = v;
                         config_dirty = true;
                     }
                 }
@@ -2351,6 +2520,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     let next_pw_save = new_cfg.password_autosave;
                     let next_autofill = new_cfg.general_autofill;
                     let next_allow_eval = new_cfg.allow_page_eval;
+                    let next_filter_nsfw_session = new_cfg.filter_nsfw_session;
 
                     let (adblock_changed, zoom_changed, ua_changed, autofill_changed, eval_changed) = {
                         let mut locked = app_state.lock_safe();
@@ -2377,6 +2547,9 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         tab_manager.lock_safe().set_incognito(next_incog);
                         let _ = proxy.send_event(UserEvent::SyncAutofill(!next_incog));
                     }
+                    tab_manager
+                        .lock_safe()
+                        .set_filter_nsfw_session(next_filter_nsfw_session);
                     if eval_changed {
                         let _ = proxy.send_event(UserEvent::SyncDevTools(next_allow_eval));
                     }
@@ -2420,6 +2593,25 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
         }
         "GET_CONFIG" => {
             let _ = proxy.send_event(UserEvent::SyncConfig);
+        }
+        "SET_SELECTION_TRANSLATE_LANG" => {
+            if let Some(raw_lang) = val["lang"].as_str() {
+                let norm = AppConfig::normalize_selection_translate_lang(raw_lang).to_string();
+                let changed = {
+                    let mut locked = app_state.lock_safe();
+                    if locked.config.selection_translate_lang != norm {
+                        locked.config.selection_translate_lang = norm;
+                        locked.config.save();
+                        locked.config_mtime = AppConfig::mtime();
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if changed {
+                    let _ = proxy.send_event(UserEvent::SyncConfig);
+                }
+            }
         }
         _ => return false,
     }

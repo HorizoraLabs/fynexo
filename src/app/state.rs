@@ -362,6 +362,7 @@ impl AppState {
             history: self.userdata.history.clone(),
             recent_searches: self.userdata.recent_searches.clone(),
             shared_tabs: self.userdata.shared_tabs.clone(),
+            reading_list: self.userdata.reading_list.clone(),
             site_rules: self.site_rules.clone(),
             adblock: self.adblock.clone(),
             keybinds: self.keybinds.clone(),
@@ -415,6 +416,7 @@ impl AppState {
             profiles: &self.profiles,
             active_profile_id: &self.active_profile_id,
             shared_tabs: &self.userdata.shared_tabs,
+            reading_list: &self.userdata.reading_list,
         };
         serde_json::to_string(&slim)
     }
@@ -492,6 +494,7 @@ impl AppState {
             styles: &self.styles,
             active_theme,
             bookmarks: &self.userdata.bookmarks,
+            reading_list: &self.userdata.reading_list,
         };
         crate::util::json_for_html_script(&slim)
     }

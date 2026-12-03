@@ -155,7 +155,7 @@ pub fn parse_chromium_search_engines_json(raw: &str) -> Vec<SearchEngineItem> {
         {
             return;
         }
-        let template = tpl_raw.replace("{searchTerms}", "{q}");
+        let template = tpl_raw.replace("{searchTerms}", "{query}");
         let id: String = name
             .to_ascii_lowercase()
             .chars()

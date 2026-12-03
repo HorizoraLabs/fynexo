@@ -46,6 +46,18 @@ pub struct VaultMatchSummary {
     pub username: String,
 }
 
+/// End-to-end encrypted vault envelope safe for untrusted Cloud Sync targets (WebDAV / GitHub Gist).
+/// Derived with PBKDF2-HMAC-SHA256 + Encrypt-then-MAC (SHA-256 CTR + HMAC-SHA256).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct EncryptedVaultBlob {
+    pub version: u32,
+    pub kdf_iters: u32,
+    pub salt_b64: String,
+    pub nonce_b64: String,
+    pub ciphertext_b64: String,
+    pub mac_b64: String,
+}
+
 #[derive(Serialize, Deserialize)]
 struct EncryptedVaultFile {
     version: u32,
@@ -165,6 +177,23 @@ fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
     outer[..64].copy_from_slice(&o_key_pad);
     outer[64..].copy_from_slice(&inner_hash);
     sha256(&outer)
+}
+
+/// RFC 2898 PBKDF2-HMAC-SHA256 producing a 32-byte derived key.
+fn pbkdf2_hmac_sha256(password: &[u8], salt: &[u8], iterations: u32) -> [u8; 32] {
+    let iters = iterations.max(1);
+    let mut salt_block = Vec::with_capacity(salt.len() + 4);
+    salt_block.extend_from_slice(salt);
+    salt_block.extend_from_slice(&1u32.to_be_bytes());
+    let mut u = hmac_sha256(password, &salt_block);
+    let mut out = u;
+    for _ in 1..iters {
+        u = hmac_sha256(password, &u);
+        for i in 0..32 {
+            out[i] ^= u[i];
+        }
+    }
+    out
 }
 
 fn ct_eq_bytes(a: &[u8], b: &[u8]) -> bool {
@@ -1060,6 +1089,95 @@ impl PasswordVault {
         }
         out
     }
+
+    /// Encrypt the entire vault into an end-to-end encrypted blob using the user's sync passphrase.
+    /// Zero plaintext secrets are ever exposed in the returned JSON-serializable envelope.
+    pub fn encrypt_for_cloud(&self, passphrase: &str) -> Result<EncryptedVaultBlob, String> {
+        let pass = passphrase.trim();
+        if pass.chars().count() < 6 {
+            return Err("Sync passphrase must be at least 6 characters".to_string());
+        }
+        const KDF_ITERS: u32 = 100_000;
+        let plain = serde_json::to_vec(self).map_err(|e| e.to_string())?;
+        let mut salt = [0u8; 16];
+        fill_random(&mut salt);
+        let key = pbkdf2_hmac_sha256(pass.as_bytes(), &salt, KDF_ITERS);
+        let (nonce, ciphertext, mac) = encrypt_etm(&key, &plain);
+        Ok(EncryptedVaultBlob {
+            version: 1,
+            kdf_iters: KDF_ITERS,
+            salt_b64: b64_encode(&salt),
+            nonce_b64: b64_encode(&nonce),
+            ciphertext_b64: b64_encode(&ciphertext),
+            mac_b64: b64_encode(&mac),
+        })
+    }
+
+    /// Decrypt an end-to-end encrypted cloud vault blob with the user's sync passphrase.
+    pub fn decrypt_from_cloud(
+        blob: &EncryptedVaultBlob,
+        passphrase: &str,
+    ) -> Result<PasswordVault, String> {
+        let pass = passphrase.trim();
+        if pass.is_empty() {
+            return Err("Sync passphrase is required to decrypt cloud vault".to_string());
+        }
+        if !(10_000..=500_000).contains(&blob.kdf_iters) {
+            return Err("Unsupported cloud vault KDF iteration count".to_string());
+        }
+        let salt = b64_decode(&blob.salt_b64)?;
+        let nonce = b64_decode(&blob.nonce_b64)?;
+        let ct = b64_decode(&blob.ciphertext_b64)?;
+        let mac = b64_decode(&blob.mac_b64)?;
+        if salt.len() < 16 {
+            return Err("Invalid cloud vault salt".to_string());
+        }
+        let key = pbkdf2_hmac_sha256(pass.as_bytes(), &salt, blob.kdf_iters);
+        let plain = decrypt_etm(&key, &nonce, &ct, &mac)
+            .map_err(|_| "Wrong sync passphrase or corrupted cloud vault".to_string())?;
+        serde_json::from_slice::<PasswordVault>(&plain)
+            .map_err(|e| format!("Invalid decrypted vault data: {}", e))
+    }
+
+    /// Smart-merge a decrypted remote vault into local without losing newer local logins.
+    /// Returns number of added or updated entries.
+    pub fn merge_from(&mut self, remote: &PasswordVault) -> usize {
+        let mut changed = 0usize;
+        for r in &remote.entries {
+            if r.host.trim().is_empty() || r.password.is_empty() {
+                continue;
+            }
+            if let Some(local) = self
+                .entries
+                .iter_mut()
+                .find(|e| e.host == r.host && e.username.eq_ignore_ascii_case(&r.username))
+            {
+                if r.updated_at > local.updated_at {
+                    local.origin = r.origin.clone();
+                    local.title = r.title.clone();
+                    local.password = r.password.clone();
+                    local.note = r.note.clone();
+                    local.updated_at = r.updated_at;
+                    changed += 1;
+                }
+            } else {
+                self.entries.push(r.clone());
+                changed += 1;
+            }
+        }
+        for nh in &remote.never_save_hosts {
+            let clean = nh.trim().to_ascii_lowercase();
+            if !clean.is_empty() && !self.never_save_hosts.iter().any(|h| h == &clean) {
+                self.never_save_hosts.push(clean);
+                changed += 1;
+            }
+        }
+        if changed > 0 {
+            self.entries.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+            let _ = self.save();
+        }
+        changed
+    }
 }
 
 fn parse_csv_rows(text: &str) -> Vec<Vec<String>> {
@@ -1185,6 +1303,68 @@ mod tests {
         assert_eq!(unprotect_secret_from_disk(&protected), token);
         // Legacy plaintext passes through cleanly
         assert_eq!(unprotect_secret_from_disk("legacy-plain"), "legacy-plain");
+    }
+
+    #[test]
+    fn pbkdf2_matches_rfc6070_sha256_vectors() {
+        // RFC 7914 / standard test vector: PBKDF2-HMAC-SHA256("password", "salt", 1, 32)
+        let dk1 = pbkdf2_hmac_sha256(b"password", b"salt", 1);
+        let hex1: String = dk1.iter().map(|b| format!("{:02x}", b)).collect();
+        assert_eq!(
+            hex1,
+            "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b"
+        );
+        let dk2 = pbkdf2_hmac_sha256(b"password", b"salt", 2);
+        let hex2: String = dk2.iter().map(|b| format!("{:02x}", b)).collect();
+        assert_eq!(
+            hex2,
+            "ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43"
+        );
+    }
+
+    #[test]
+    fn cloud_e2ee_vault_roundtrip_rejects_wrong_passphrase_and_merges() {
+        let mut v1 = PasswordVault::default();
+        v1.entries.push(VaultEntry {
+            id: "a".to_string(),
+            origin: "https://github.com".to_string(),
+            host: "github.com".to_string(),
+            title: "GitHub".to_string(),
+            username: "alice".to_string(),
+            password: "UltraSecretPassword!99".to_string(),
+            note: "".to_string(),
+            created_at: 100,
+            updated_at: 200,
+        });
+        let blob = v1.encrypt_for_cloud("my-strong-sync-passphrase").unwrap();
+        let json = serde_json::to_string(&blob).unwrap();
+        assert!(!json.contains("UltraSecretPassword"));
+        assert!(!json.contains("github.com"));
+
+        // Wrong passphrase must fail MAC authentication
+        assert!(PasswordVault::decrypt_from_cloud(&blob, "wrong-passphrase").is_err());
+
+        // Correct passphrase decrypts cleanly
+        let dec = PasswordVault::decrypt_from_cloud(&blob, "my-strong-sync-passphrase").unwrap();
+        assert_eq!(dec.entries.len(), 1);
+        assert_eq!(dec.entries[0].password, "UltraSecretPassword!99");
+
+        // Merge keeps newer entry and preserves other local logins
+        let mut local = PasswordVault::default();
+        local.entries.push(VaultEntry {
+            id: "b".to_string(),
+            origin: "https://github.com".to_string(),
+            host: "github.com".to_string(),
+            title: "GitHub".to_string(),
+            username: "alice".to_string(),
+            password: "OldPassword".to_string(),
+            note: "".to_string(),
+            created_at: 100,
+            updated_at: 150,
+        });
+        let merged = local.merge_from(&dec);
+        assert_eq!(merged, 1);
+        assert_eq!(local.entries[0].password, "UltraSecretPassword!99");
     }
 
     #[test]

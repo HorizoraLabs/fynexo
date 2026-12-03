@@ -14,6 +14,7 @@
             ['toggle_side_panel', 'Toggle Side Panel', 'Open or close split web & notes drawer', '开关分屏侧边栏', '呼出或收起右侧小网页与便签'],
             ['pin_tab', 'Pin / unpin active tab', 'Toggle compact pinned state on active tab', '固定 / 取消固定当前标签页', '固定常逛网站并防止误点关闭'],
             ['mute_tab', 'Mute / unmute active tab', 'Silence or restore audio on active tab', '静音 / 取消静音当前标签页', '一键关闭或恢复网页里的声音'],
+            ['boss_key', 'Boss Key (Quick Hide & Mute)', 'Mute all tabs and switch to Start Page instantly (press again to restore)', '老板键（一键静音并速隐）', '瞬间静音全部标签并切回干净起始页，再按一次无损恢复'],
             ['bookmark_page', 'Save / remove shortcut', 'Toggle active site in shortcuts.json', '收藏 / 取消收藏当前网站', '快速保存到常用网站栏'],
             ['find_in_page', 'Find in page', 'Open HUD page text search', '页内查找文字', '在当前网页里搜索关键词'],
             ['reader_mode', 'Toggle Reader mode', 'Extract clean distraction-free article', '开关纯净阅读模式', '过滤杂乱广告，专注阅读长文章'],
@@ -77,7 +78,11 @@
             chrome_extensions_enabled: true,
             https_first: true,
             clean_urls: true,
+            filter_nsfw_history: true,
+            filter_nsfw_session: true,
+            private_history_domains: [],
             selection_popup: true,
+            selection_translate_lang: 'auto',
             password_autosave: true,
             general_autofill: true,
             parallel_downloads: true,
@@ -89,6 +94,7 @@
             site_overrides: {},
             search_engine: 'google',
             homepage: 'fynexo://newtab',
+            confirm_window_close: true,
             search_engines: DEFAULT_ENGINES,
             bangs: DEFAULT_BANGS
         }, boot.config || {});
@@ -3026,6 +3032,7 @@
                 ['uaModeGroup', '浏览器身份标识 (User-Agent)', 'User-Agent', '实时切换系统默认（日常推荐）、桌面 Chrome、手机或自定义 UA，并同步伪装 Client Hints 指纹'],
                 ['btnZoomOut', '默认网页缩放比例', 'Default page zoom', '所有浏览标签页的基础缩放大小'],
                 ['btnRestoreToggle', '重启恢复上次标签与滚动位置', 'Restore tabs & scroll position', '重新启动浏览器时自动恢复上次未关闭的网页及浏览位置'],
+                ['btnConfirmCloseToggle', '关闭窗口前弹出确认提示（防误触）', 'Confirm before closing window', '点击窗口关闭按钮或按 Alt+F4 时弹出小型确认框，避免误关浏览器窗口（可在弹窗内勾选不再提示）'],
                 ['btnAllowPageEvalToggle', '允许控制台 JS 执行与原生 DevTools', 'Allow Console JS Eval & Native DevTools', '开启后可在 DevDrawer 控制台执行交互式 JS 表达式，并在 Release 构建中打开 F12 原生开发者工具（默认关闭以防恶意脚本滥用）'],
                 ['btnCustomColorsToggle', '自定义调色盘', 'Custom color palette', '可视化调节界面色彩 Token 并导出为独立主题 `.json` 文件'],
                 ['btnAdblockToggle', '网络广告与追踪拦截盾', 'Network ad & tracker shield', '内置 65+ 常见广告与追踪器域名黑名单及自定义过滤规则'],
@@ -3379,13 +3386,26 @@
             setSwitchState('btnIncognitoToggle', !!config.incognito);
             setSwitchState('btnHttpsFirstToggle', config.https_first !== false);
             setSwitchState('btnCleanUrlsToggle', config.clean_urls !== false);
+            setSwitchState('btnFilterNsfwHistoryToggle', config.filter_nsfw_history !== false);
+            setSwitchState('btnFilterNsfwSessionToggle', config.filter_nsfw_session !== false);
             setSwitchState('btnSelectionPopupToggle', config.selection_popup !== false);
             setSwitchState('btnPwAutosaveToggle', config.password_autosave !== false);
             setSwitchState('btnGenAutofillToggle', config.general_autofill !== false);
-            setPlainRowI18n(document.getElementById('lblSelectionPopup'), '网页划词快捷浮窗（翻译 / 搜索 / 复制）', 'Selection floating toolbar (Translate / Search / Copy)');
-            setPlainRowI18n(document.getElementById('hintSelectionPopup'), '在外网网页选中任意文本时，就地弹出轻量浮窗，支持一键划词翻译、搜索与复制。', 'Show an instant Translate / Search / Copy floating pill when selecting text on web pages.');
+            setPlainRowI18n(document.getElementById('lblSelectionPopup'), '网页划词快捷浮窗（翻译 / 搜索 / 换算 / 复制）', 'Selection floating toolbar (Translate / Search / Convert / Copy)');
+            setPlainRowI18n(document.getElementById('hintSelectionPopup'), '在外部网页选中任意文本（含单个汉字）时弹出浮窗，支持多语种翻译、引擎快切、本地离线换算与划词右键菜单。', 'Show an instant Translate / Search / Offline Converter / Copy floating bar and right-click menu when selecting text.');
             setPlainRowI18n(document.getElementById('lblCleanUrls'), '净化链接追踪参数与跳过外链中转页', 'Strip tracking parameters & skip redirect pages');
             setPlainRowI18n(document.getElementById('hintCleanUrls'), '自动移除 utm_*、fbclid、spm_id_from、si 等追踪参数，并直接跳过知乎/CSDN/掘金/QQ/Google 外链确认页。', 'Automatically removes utm_*, fbclid, spm_id_from, si, etc. and unwraps Zhihu/CSDN/Juejin/QQ/Google outbound redirect pages.');
+            setPlainRowI18n(document.getElementById('lblFilterNsfwHistory'), '自动过滤 18+ 网页不进历史与最近关闭', 'Auto-filter 18+ pages from history & recently closed');
+            setPlainRowI18n(document.getElementById('hintFilterNsfwHistory'), '全本地离线三层识别（RTA 国际成人网页标签 + 成人域名库 + 自定义私密域名），命中后自动屏蔽历史记录、起始页最近访问、地址栏补全、Ctrl+Shift+T 与云同步。', 'Offline 3-layer detection (RTA meta tags, adult domains/TLDs, custom private domains) keeps sensitive visits out of History, Start Page Recent, Omnibox, Ctrl+Shift+T, and Cloud Sync.');
+            setPlainRowI18n(document.getElementById('lblFilterNsfwSession'), '重启时不自动恢复敏感标签页', 'Do not restore sensitive tabs on restart');
+            setPlainRowI18n(document.getElementById('hintFilterNsfwSession'), '将命中 18+ 过滤或自定义私密域名的标签页排除在会话恢复与工作区快照之外。', 'Excludes filtered 18+ and custom private-domain tabs from session restore and workspace snapshots.');
+            setPlainRowI18n(document.getElementById('lblPrivateDomains'), '自定义私密域名（永不记入历史）', 'Custom private domains (never saved to history)');
+            setPlainRowI18n(document.getElementById('hintPrivateDomains'), '可添加任何不想留痕的域名（如私人论坛、医疗网站或额外 18+ 站点），不受上方开关影响始终生效。', 'Add any domain (private forums, medical sites, or extra 18+ domains) to keep completely out of browsing history.');
+            const btnPurgeNsfw = document.getElementById('btnPurgeNsfwHistory');
+            if (btnPurgeNsfw) btnPurgeNsfw.textContent = zh ? '立即清理现有历史中的匹配项' : 'Purge matching history';
+            const btnAddPrivDom = document.getElementById('btnAddPrivateDomain');
+            if (btnAddPrivDom) btnAddPrivDom.textContent = zh ? '添加域名' : 'Add domain';
+            if (typeof renderPrivateDomainsList === 'function') renderPrivateDomainsList();
             setPlainRowI18n(document.getElementById('lblPwAutosave'), '自动记住登录密码', 'Offer to save passwords');
             setPlainRowI18n(document.getElementById('hintPwAutosave'), '开启 WebView2 原生密码保存与登录自动填充（无痕模式下始终自动禁用）。', 'Use WebView2 native password autosave when signing into websites (always disabled in Private mode).');
             setPlainRowI18n(document.getElementById('lblGenAutofill'), '表单与地址自动填充', 'Form & address autofill');
@@ -3408,6 +3428,7 @@
                     : 'Network ad & tracker interception is currently paused.');
 
             setSwitchState('btnRestoreToggle', config.restore_session !== false);
+            setSwitchState('btnConfirmCloseToggle', config.confirm_window_close !== false);
             setSwitchState('btnAllowPageEvalToggle', !!config.allow_page_eval);
 
             document.getElementById('btnClearHistory').textContent = historyCount > 0
@@ -3811,6 +3832,97 @@
                 saveConfig(config.clean_urls
                     ? (isZh() ? '已开启链接追踪净化与外链直达' : 'Clean URLs & redirect skipper enabled')
                     : (isZh() ? '已关闭链接追踪净化' : 'Clean URLs disabled'));
+            };
+        }
+        const btnFilterNsfwHistoryToggle = document.getElementById('btnFilterNsfwHistoryToggle');
+        if (btnFilterNsfwHistoryToggle) {
+            btnFilterNsfwHistoryToggle.onclick = () => {
+                config.filter_nsfw_history = !(config.filter_nsfw_history !== false);
+                syncFormControls();
+                saveConfig(config.filter_nsfw_history
+                    ? (isZh() ? '已开启 18+ 网页自动隐私过滤' : '18+ auto history filter enabled')
+                    : (isZh() ? '已关闭 18+ 网页自动隐私过滤' : '18+ auto history filter disabled'));
+            };
+        }
+        const btnFilterNsfwSessionToggle = document.getElementById('btnFilterNsfwSessionToggle');
+        if (btnFilterNsfwSessionToggle) {
+            btnFilterNsfwSessionToggle.onclick = () => {
+                config.filter_nsfw_session = !(config.filter_nsfw_session !== false);
+                syncFormControls();
+                saveConfig(config.filter_nsfw_session
+                    ? (isZh() ? '已开启：重启时不恢复敏感标签页' : 'Sensitive tabs excluded from session restore')
+                    : (isZh() ? '已关闭敏感标签页会话排除' : 'Sensitive tabs allowed in session restore'));
+            };
+        }
+        function renderPrivateDomainsList() {
+            const box = document.getElementById('privateDomainsList');
+            if (!box) return;
+            box.textContent = '';
+            const list = Array.isArray(config.private_history_domains) ? config.private_history_domains : [];
+            if (list.length === 0) {
+                const empty = document.createElement('span');
+                empty.className = 'set-hint';
+                empty.textContent = isZh()
+                    ? '尚未添加自定义私密域名（内置 RTA 标签与主流 18+ 域名库已自动生效）。'
+                    : 'No custom private domains yet (built-in RTA tag & adult domain detection is active).';
+                box.appendChild(empty);
+                return;
+            }
+            list.forEach((dom) => {
+                const chip = document.createElement('span');
+                chip.style.cssText =
+                    'display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;background:var(--fnx-surface);border:1px solid var(--fnx-border);font-size:12px;font-family:var(--font-mono);color:var(--fnx-fg);';
+                const txt = document.createElement('span');
+                txt.textContent = dom;
+                const rm = document.createElement('button');
+                rm.type = 'button';
+                rm.textContent = '×';
+                rm.title = isZh() ? '移除域名' : 'Remove domain';
+                rm.style.cssText =
+                    'border:none;background:transparent;color:var(--fnx-muted);cursor:pointer;font-size:13px;line-height:1;padding:0 2px;';
+                rm.onclick = () => {
+                    config.private_history_domains = (config.private_history_domains || []).filter((x) => x !== dom);
+                    renderPrivateDomainsList();
+                    saveConfig(isZh() ? `已移除私密域名 ${dom}` : `Removed private domain ${dom}`);
+                };
+                chip.appendChild(txt);
+                chip.appendChild(rm);
+                box.appendChild(chip);
+            });
+        }
+        function addPrivateDomainFromInput() {
+            const inp = document.getElementById('inputPrivateDomain');
+            if (!inp) return;
+            let raw = String(inp.value || '').trim().toLowerCase();
+            raw = raw.replace(/^https?:\/\//i, '').split(/[/?#]/)[0].split(':')[0].replace(/^\*\./, '').replace(/^www\./, '').replace(/\.$/, '');
+            if (!raw || raw.indexOf('.') === -1 || !/^[a-z0-9.-]+$/.test(raw)) {
+                showToast(isZh() ? '请输入有效域名（例如 example.com）' : 'Enter a valid domain (e.g. example.com)');
+                return;
+            }
+            const cur = Array.isArray(config.private_history_domains) ? config.private_history_domains.slice() : [];
+            if (cur.indexOf(raw) === -1) {
+                cur.push(raw);
+                config.private_history_domains = cur;
+                renderPrivateDomainsList();
+                saveConfig(isZh() ? `已添加私密域名 ${raw}` : `Added private domain ${raw}`);
+            }
+            inp.value = '';
+        }
+        const btnAddPrivDom = document.getElementById('btnAddPrivateDomain');
+        if (btnAddPrivDom) btnAddPrivDom.onclick = addPrivateDomainFromInput;
+        const inputPrivDom = document.getElementById('inputPrivateDomain');
+        if (inputPrivDom) {
+            inputPrivDom.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addPrivateDomainFromInput();
+                }
+            });
+        }
+        const btnPurgeNsfwHistory = document.getElementById('btnPurgeNsfwHistory');
+        if (btnPurgeNsfwHistory) {
+            btnPurgeNsfwHistory.onclick = () => {
+                sendIpc({ type: 'PURGE_NSFW_HISTORY' });
             };
         }
         const btnSelectionPopupToggle = document.getElementById('btnSelectionPopupToggle');
@@ -4300,6 +4412,16 @@
                 ? (isZh() ? '已开启重启自动恢复上次页面' : 'Session restore enabled')
                 : (isZh() ? '已关闭重启恢复会话' : 'Session restore disabled'));
         };
+        const btnConfirmCloseToggle = document.getElementById('btnConfirmCloseToggle');
+        if (btnConfirmCloseToggle) {
+            btnConfirmCloseToggle.onclick = () => {
+                config.confirm_window_close = !(config.confirm_window_close !== false);
+                syncFormControls();
+                saveConfig(config.confirm_window_close
+                    ? (isZh() ? '已开启关闭窗口防误触确认' : 'Window close confirmation enabled')
+                    : (isZh() ? '已关闭窗口关闭确认（直接关闭）' : 'Window close confirmation disabled'));
+            };
+        }
         document.getElementById('btnAllowPageEvalToggle').onclick = () => {
             config.allow_page_eval = !config.allow_page_eval;
             syncFormControls();
@@ -4378,6 +4500,18 @@
             const lblHist = document.getElementById('lblSyncHistory');
             if (lblHist) lblHist.textContent = zh ? '同步历史' : 'History';
             setSwitchState('btnSyncHistoryToggle', config.sync_history !== false);
+            const lblSyncVault = document.getElementById('lblSyncVault');
+            if (lblSyncVault) lblSyncVault.textContent = zh ? '密码库端到端加密同步 (PBKDF2)' : 'E2EE Password Vault sync';
+            setSwitchState('btnSyncVaultToggle', !!config.sync_vault);
+            const syncVaultPassField = document.getElementById('syncVaultPassField');
+            if (syncVaultPassField) syncVaultPassField.style.display = config.sync_vault ? 'flex' : 'none';
+            const lblVaultPass = document.getElementById('lblSyncVaultPass');
+            if (lblVaultPass) lblVaultPass.textContent = zh ? '密码库同步主密码（至少 6 位，永不上传明文）' : 'Vault E2EE passphrase (min 6 chars, never uploaded)';
+            const inpVaultPass = document.getElementById('inputSyncVaultPass');
+            if (inpVaultPass) {
+                inpVaultPass.placeholder = zh ? '各设备填写同一主密码以自动解密' : 'Use the same passphrase on all devices';
+                setInputIfNotFocused(inpVaultPass, config.sync_vault_passphrase || '');
+            }
 
             const bSave = document.getElementById('btnSyncSave');
             const bPull = document.getElementById('btnSyncPull');
@@ -4454,11 +4588,13 @@
             const inpTok = document.getElementById('inputSyncToken');
             const inpDev = document.getElementById('inputSyncDeviceName');
             const selInt = document.getElementById('selSyncInterval');
+            const inpVaultPass = document.getElementById('inputSyncVaultPass');
             if (inpUrl) config.sync_url = inpUrl.value.trim();
             if (inpUser) config.sync_username = inpUser.value.trim();
             if (inpTok) config.sync_token = inpTok.value.trim();
             if (inpDev) config.sync_device_name = inpDev.value.trim();
             if (selInt) config.sync_interval_minutes = Number(selInt.value) || 15;
+            if (inpVaultPass) config.sync_vault_passphrase = inpVaultPass.value.trim();
             saveConfig(silent ? '' : (isZh() ? '已保存云同步配置' : 'Cloud sync settings saved'));
         }
         document.querySelectorAll('#syncProviderGroup .seg-btn').forEach((btn) => {
@@ -4484,6 +4620,16 @@
                 config.sync_history = !(config.sync_history !== false);
                 syncCloudSyncControls();
                 saveConfig();
+            };
+        }
+        const btnSyncVaultEl = document.getElementById('btnSyncVaultToggle');
+        if (btnSyncVaultEl) {
+            btnSyncVaultEl.onclick = () => {
+                config.sync_vault = !config.sync_vault;
+                syncCloudSyncControls();
+                saveConfig(config.sync_vault
+                    ? (isZh() ? '已开启密码库 E2EE 同步（请设置至少 6 位主密码）' : 'E2EE Vault sync enabled (set a 6+ char passphrase)')
+                    : (isZh() ? '已关闭密码库云同步（仅本地保存）' : 'Cloud vault sync disabled (local only)'));
             };
         }
         const selSyncIntEl = document.getElementById('selSyncInterval');
@@ -5275,15 +5421,15 @@
         const SECTION_SEARCH_ALIASES = {
             'sec-appearance': 'appearance theme color palette dark light 主题 外观 颜色 调色盘 深色 浅色 夜间 皮肤',
             'sec-styles': 'component studio topbar tab address bar omnibox bookmarks bar wallpaper newtab start page json layout vertical compact deck glass 顶栏 布局 标签栏 地址栏 书签栏 起始页 壁纸 模糊 圆角 宽度 竖排',
-            'sec-general': 'browsing tabs language homepage user agent ua mobile desktop zoom window download save as translate default browser restore session devtools console profile workspace snapshot font selection popup turbo idm thread 浏览 标签 语言 中文 英文 主页 起始页 伪装 手机 桌面 缩放 窗口 下载 另存为 翻译 默认浏览器 恢复 会话 开发者 账户 配置 多开 工作区 快照 字体 划词 浮窗 多线程 加速',
+            'sec-general': 'browsing tabs language homepage user agent ua mobile desktop zoom window download save as translate default browser restore session confirm close exit prompt devtools console profile workspace snapshot font selection popup turbo idm thread 浏览 标签 语言 中文 英文 主页 起始页 伪装 手机 桌面 缩放 窗口 下载 另存为 翻译 默认浏览器 恢复 会话 关闭 防误触 确认 弹窗 退出 开发者 账户 配置 多开 工作区 快照 字体 划词 浮窗 多线程 加速',
             'sec-performance': 'performance ram memory cpu gpu sleep efficiency cache trim hardware acceleration zero fx animation preset 性能 内存 占用 省电 休眠 睡眠 标签缓存 硬件加速 动画 流畅 极简 预设',
             'sec-modes': 'contextual mode auto trigger developer study focus media cinema domain 场景 模式 自动切换 开发 学习 专注 影音 域名',
             'sec-search': 'search engine google duckduckgo bing baidu bang trigger !gh !yt 搜索 引擎 快捷指令',
-            'sec-bookmarks': 'shortcuts bookmarks favorites folder import export html 快捷方式 书签 收藏 文件夹 导入 导出',
-            'sec-shortcuts': 'keybinds hotkeys keyboard shortcuts ctrl alt shift 快捷键 键盘 绑定 组合键',
+            'sec-bookmarks': 'shortcuts bookmarks favorites folder reading list later import export html 快捷方式 书签 收藏 稍后阅读 文件夹 导入 导出',
+            'sec-shortcuts': 'keybinds hotkeys keyboard shortcuts ctrl alt shift boss key panic hide mute 快捷键 键盘 绑定 组合键 老板键 速隐 隐藏',
             'sec-rules': 'adblock shield tracker block whitelist domain filter easylist easyprivacy subscription cosmetic element picker 广告 拦截 追踪 屏蔽 白名单 规则 盾牌 订阅 过滤 元素 隐藏',
             'sec-passwords': 'password vault autofill login credential csv generator dpapi key 密码 密码库 自动填充 登录 导入 导出 生成器 凭证',
-            'sec-privacy': 'privacy data https incognito private cache cookies history permissions camera microphone location notification clipboard backup bundle sync webdav gist cloud shared tabs password autofill proxy socks5 http clearurls utm tracking redirect import migrate chrome edge brave firefox 隐私 数据 安全 无痕 缓存 历史记录 权限 摄像头 麦克风 定位 通知 剪贴板 备份 导出 导入 迁移 云同步 同步 共享标签 密码 自动填充 代理 净化 追踪 参数 外链 中转',
+            'sec-privacy': 'privacy data https incognito private cache cookies history permissions camera microphone location notification clipboard backup bundle sync webdav gist cloud shared tabs password autofill proxy socks5 http clearurls utm tracking redirect import migrate chrome edge brave firefox 18+ nsfw adult rta filter purge 隐私 数据 安全 无痕 缓存 历史记录 权限 摄像头 麦克风 定位 通知 剪贴板 备份 导出 导入 迁移 云同步 同步 共享标签 密码 自动填充 代理 净化 追踪 参数 外链 中转 成人 敏感 过滤 屏蔽 私密域名',
             'sec-extensions': 'extensions scriptforge userscript gm chrome store crx zip cloud supabase reader side panel youtube github media booster gesture 扩展 插件 脚本 油猴 商店 侧边栏 阅读模式 音量 手势 云端',
         };
 
@@ -5298,6 +5444,7 @@
             'selTranslateProvider': 'translate google bing youdao 翻译 网页翻译',
             'btnSetDefaultBrowser': 'default browser windows version 默认浏览器 版本',
             'btnRestoreToggle': 'restore session tabs scroll 恢复 标签 滚动 会话',
+            'btnConfirmCloseToggle': 'confirm close window exit prompt dialog accidental 关闭 防误触 确认 弹窗 退出',
             'btnAllowPageEvalToggle': 'devtools f12 console eval js 开发者工具 控制台 调试',
             'profilesTable': 'profile account multi user work personal 账户 配置 多开 隔离',
             'workspacesTable': 'workspace snapshot tabs save restore 工作区 快照 标签组',
@@ -6489,6 +6636,195 @@
             };
         }
 
+        // =========================================================================
+        // Customizable & Drag-Reorderable Desktop Toolbar Studio
+        // =========================================================================
+        const DEFAULT_TOOLBAR_ITEMS = ['vault', 'downloads', 'extensions', 'shield', 'sidepanel', 'split'];
+        const TOOLBAR_ITEM_CATALOG = [
+            { id: 'vault', zh: '密码自动填充钥匙', en: 'Password Vault autofill key', descZh: '命中已保存登录信息的网站时自动亮起', descEn: 'Appears automatically on sites with saved logins' },
+            { id: 'downloads', zh: '下载管理', en: 'Downloads manager', descZh: '正在下载或有近期下载时显示', descEn: 'Shows active or recent downloads' },
+            { id: 'extensions', zh: 'Chrome 扩展中心', en: 'Chrome Extensions hub', descZh: '已钉选扩展与扩展菜单', descEn: 'Pinned Chrome extensions & hub' },
+            { id: 'shield', zh: '隐私与广告拦截盾', en: 'Adblock & Privacy Shield', descZh: '拦截计数与站点盾牌开关', descEn: 'Block counter & per-site shield' },
+            { id: 'sidepanel', zh: '分屏侧边栏 (Alt+S)', en: 'Side Panel (Alt+S)', descZh: '开启侧边栏扩展后显示', descEn: 'Shown when Side Panel extension is on' },
+            { id: 'split', zh: '双栏分屏视图', en: 'Split View toggle', descZh: '左右双网页并排分屏', descEn: 'Side-by-side dual webpage view' },
+            { id: 'translate', zh: '一键双语翻译 (快捷钉选)', en: 'Bilingual Translate (Pin)', descZh: '在顶栏一键触发整页双语翻译', descEn: 'One-click in-place page translation' },
+            { id: 'screenshot', zh: '整页滚动长截图 (快捷钉选)', en: 'Full-Page Screenshot (Pin)', descZh: '一键截取完整网页长 PNG', descEn: 'Capture full scrollable page PNG' },
+            { id: 'qr', zh: '离线网页二维码 (快捷钉选)', en: 'Offline QR Code (Pin)', descZh: '一键弹出当前页二维码供手机扫码', descEn: 'Instant offline QR code for mobile handoff' },
+            { id: 'force_dark', zh: '智能夜间开关 (快捷钉选)', en: 'Smart Force Dark (Pin)', descZh: '在顶栏快速切换护眼深色模式', descEn: 'Quick toggle for Smart Force Dark' },
+            { id: 'send_tab', zh: '发送标签到其他设备 (快捷钉选)', en: 'Send Tab to Devices (Pin)', descZh: '一键推送当前页到跨端云同步', descEn: 'Push active page to synced devices' },
+            { id: 'passwords', zh: '打开密码库 (快捷钉选)', en: 'Open Password Vault (Pin)', descZh: '一键直达本地加密密码管理页', descEn: 'Quick shortcut to encrypted Password Vault' },
+        ];
+        let draggedToolbarKey = '';
+
+        function getActiveToolbarItems() {
+            if (styles && styles.topbar && Array.isArray(styles.topbar.toolbar_items) && styles.topbar.toolbar_items.length) {
+                return styles.topbar.toolbar_items.slice();
+            }
+            return DEFAULT_TOOLBAR_ITEMS.slice();
+        }
+
+        function setActiveToolbarItems(nextItems, toastMsg) {
+            if (!styles.topbar) styles.topbar = {};
+            styles.topbar.toolbar_items = nextItems.slice();
+            renderToolbarOrderStudio();
+            pushStyles(toastMsg || '');
+        }
+
+        function renderToolbarOrderStudio() {
+            const zh = isZh();
+            setPlainRowI18n(
+                document.getElementById('lblToolbarStudio'),
+                '自定义工具栏按钮顺序与快捷钉选',
+                'Customize & reorder desktop toolbar'
+            );
+            setPlainRowI18n(
+                document.getElementById('hintToolbarStudio'),
+                '支持拖拽排序（或点击 ↑ / ↓）自由编排顶栏右侧按钮顺序，并可把双语翻译、长截图、二维码、夜间模式、发送标签、密码库直接钉到顶栏。',
+                'Drag items (or click ↑/↓) to reorder right-side toolbar buttons and pin quick actions like Translate, Screenshot, QR, Force Dark, or Send Tab.'
+            );
+            const btnReset = document.getElementById('btnResetToolbarItems');
+            if (btnReset) btnReset.textContent = zh ? '恢复默认' : 'Reset default';
+
+            const box = document.getElementById('toolbarOrderList');
+            if (!box) return;
+            box.textContent = '';
+
+            const active = getActiveToolbarItems();
+            const activeSet = new Set(active);
+            const orderedCatalog = [];
+            active.forEach((id) => {
+                const def = TOOLBAR_ITEM_CATALOG.find((c) => c.id === id);
+                if (def) orderedCatalog.push(def);
+            });
+            TOOLBAR_ITEM_CATALOG.forEach((def) => {
+                if (!activeSet.has(def.id)) orderedCatalog.push(def);
+            });
+
+            const frag = document.createDocumentFragment();
+            orderedCatalog.forEach((item) => {
+                const enabled = activeSet.has(item.id);
+                const activeIdx = active.indexOf(item.id);
+                const row = document.createElement('div');
+                row.className = 'rc-row';
+                row.style.cssText = 'gap:10px;align-items:center;' + (enabled ? 'cursor:grab;' : 'opacity:0.72;');
+                row.draggable = enabled;
+
+                if (enabled) {
+                    row.addEventListener('dragstart', (ev) => {
+                        draggedToolbarKey = item.id;
+                        row.style.opacity = '0.45';
+                        try { ev.dataTransfer.setData('text/plain', item.id); } catch (_) {}
+                    });
+                    row.addEventListener('dragend', () => {
+                        draggedToolbarKey = '';
+                        row.style.opacity = '';
+                    });
+                    row.addEventListener('dragover', (ev) => {
+                        if (draggedToolbarKey && draggedToolbarKey !== item.id) {
+                            ev.preventDefault();
+                            row.style.borderColor = 'var(--fnx-accent)';
+                        }
+                    });
+                    row.addEventListener('dragleave', () => {
+                        row.style.borderColor = '';
+                    });
+                    row.addEventListener('drop', (ev) => {
+                        ev.preventDefault();
+                        row.style.borderColor = '';
+                        const fromId = draggedToolbarKey;
+                        if (!fromId || fromId === item.id) return;
+                        const next = getActiveToolbarItems();
+                        const fromIdx = next.indexOf(fromId);
+                        const toIdx = next.indexOf(item.id);
+                        if (fromIdx < 0 || toIdx < 0) return;
+                        const [moved] = next.splice(fromIdx, 1);
+                        next.splice(toIdx, 0, moved);
+                        setActiveToolbarItems(next, zh ? '已更新顶栏按钮顺序' : 'Updated toolbar button order');
+                    });
+                }
+
+                const grip = document.createElement('span');
+                grip.className = 'mono';
+                grip.style.cssText = 'font-size:12px;color:var(--fnx-faint);user-select:none;width:16px;text-align:center;';
+                grip.textContent = enabled ? '::' : '·';
+
+                const info = document.createElement('div');
+                info.style.cssText = 'flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;';
+                const titleEl = document.createElement('div');
+                titleEl.style.cssText = 'font-size:12.5px;font-weight:500;color:var(--fnx-fg);';
+                titleEl.textContent = zh ? item.zh : item.en;
+                const descEl = document.createElement('div');
+                descEl.style.cssText = 'font-size:11px;color:var(--fnx-muted);';
+                descEl.textContent = zh ? item.descZh : item.descEn;
+                info.appendChild(titleEl);
+                info.appendChild(descEl);
+
+                const ctrls = document.createElement('div');
+                ctrls.style.cssText = 'display:inline-flex;align-items:center;gap:5px;flex-shrink:0;';
+
+                if (enabled) {
+                    const upBtn = document.createElement('button');
+                    upBtn.type = 'button';
+                    upBtn.className = 'action-btn compact';
+                    upBtn.textContent = '↑';
+                    upBtn.disabled = activeIdx <= 0;
+                    upBtn.onclick = () => {
+                        const next = getActiveToolbarItems();
+                        if (activeIdx > 0) {
+                            [next[activeIdx - 1], next[activeIdx]] = [next[activeIdx], next[activeIdx - 1]];
+                            setActiveToolbarItems(next);
+                        }
+                    };
+                    const dnBtn = document.createElement('button');
+                    dnBtn.type = 'button';
+                    dnBtn.className = 'action-btn compact';
+                    dnBtn.textContent = '↓';
+                    dnBtn.disabled = activeIdx < 0 || activeIdx >= active.length - 1;
+                    dnBtn.onclick = () => {
+                        const next = getActiveToolbarItems();
+                        if (activeIdx >= 0 && activeIdx < next.length - 1) {
+                            [next[activeIdx], next[activeIdx + 1]] = [next[activeIdx + 1], next[activeIdx]];
+                            setActiveToolbarItems(next);
+                        }
+                    };
+                    ctrls.appendChild(upBtn);
+                    ctrls.appendChild(dnBtn);
+                }
+
+                const sw = document.createElement('button');
+                sw.type = 'button';
+                sw.className = 'fnx-switch' + (enabled ? ' on' : '');
+                sw.setAttribute('role', 'switch');
+                sw.setAttribute('aria-checked', enabled ? 'true' : 'false');
+                sw.onclick = () => {
+                    const next = getActiveToolbarItems();
+                    if (enabled) {
+                        const filtered = next.filter((k) => k !== item.id);
+                        setActiveToolbarItems(filtered.length ? filtered : ['shield'], zh ? '已更新顶栏按钮' : 'Toolbar updated');
+                    } else {
+                        next.push(item.id);
+                        setActiveToolbarItems(next, zh ? '已钉选到顶栏' : 'Pinned to toolbar');
+                    }
+                };
+                ctrls.appendChild(sw);
+                row.appendChild(grip);
+                row.appendChild(info);
+                row.appendChild(ctrls);
+                frag.appendChild(row);
+            });
+            box.appendChild(frag);
+        }
+
+        const btnResetTbEl = document.getElementById('btnResetToolbarItems');
+        if (btnResetTbEl) {
+            btnResetTbEl.onclick = () => {
+                setActiveToolbarItems(
+                    DEFAULT_TOOLBAR_ITEMS.slice(),
+                    isZh() ? '已恢复默认顶栏按钮布局' : 'Restored default toolbar buttons'
+                );
+            };
+        }
+
         function renderAllSections() {
             renderProfilesTable();
             renderSitePermissionsTable();
@@ -6496,6 +6832,7 @@
             renderHistoryTable();
             renderThemeGrid();
             renderColorTokensStudio();
+            renderToolbarOrderStudio();
             renderModeProfilesSection();
             renderEngineTable();
             renderBangsTable();

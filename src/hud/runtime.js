@@ -291,6 +291,7 @@
          https_first: true,
          allow_page_eval: false,
          window_mode: 'multi',
+         confirm_window_close: true,
          language: 'zh',
          default_zoom: 1.0,
          user_agent_mode: 'default',
@@ -645,6 +646,7 @@
    let openPromptModalRef = null;
    let closePromptModalRef = null;
    let isPromptOpenRef = null;
+   let requestWindowCloseRef = null;
    let toggleDevDrawerRef = null;
    let startVisualElementPickerRef = null;
    let toggleVaultPopoverRef = null;
@@ -1699,10 +1701,10 @@
       const bmShown = isBookmarksBarShown();
       if (isDeck) {
          return bmShown
-            ? `calc(${titlebarH} + ${navH} + 27px)`
+            ? `calc(${titlebarH} + ${navH} + 29px)`
             : `calc(${titlebarH} + ${navH} + 1px)`;
       }
-      return bmShown ? `calc(${navH} + 27px)` : `calc(${navH} + 1px)`;
+      return bmShown ? `calc(${navH} + 29px)` : `calc(${navH} + 1px)`;
    }
 
    function resolveSiteOverrideKey() {
@@ -1738,30 +1740,45 @@
          const wasDisabled = pr ? pr.disabled : false;
          if (pr) pr.disabled = true;
 
-         const checkEl = (el) => {
-            if (!el || !window.getComputedStyle) return null;
-            const bg = window.getComputedStyle(el).backgroundColor || '';
-            const m = bg.match(
+         const parseLum = (colorStr, requireOpaque) => {
+            const m = String(colorStr || '').match(
                /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/i,
             );
             if (!m) return null;
             const a = m[4] !== undefined ? parseFloat(m[4]) : 1;
-            if (a < 0.12) return null;
-            return (
-               0.299 * Number(m[1]) +
-               0.587 * Number(m[2]) +
-               0.114 * Number(m[3])
-            );
+            if (requireOpaque && a < 0.12) return null;
+            return 0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3]);
+         };
+         const checkElBg = (el) => {
+            if (!el || !window.getComputedStyle) return null;
+            return parseLum(window.getComputedStyle(el).backgroundColor, true);
          };
 
          let dark = false;
-         const lumBody = checkEl(document.body);
-         if (lumBody !== null) {
-            dark = lumBody < 112;
-         } else {
-            const lumHtml = checkEl(document.documentElement);
-            if (lumHtml !== null) {
-               dark = lumHtml < 112;
+         if (window.getComputedStyle && document.documentElement) {
+            const csRoot = String(window.getComputedStyle(document.documentElement).colorScheme || '').toLowerCase();
+            if (csRoot === 'dark' || (csRoot.includes('dark') && !csRoot.includes('light'))) {
+               dark = true;
+            }
+         }
+         if (!dark) {
+            const lumBody = checkElBg(document.body);
+            if (lumBody !== null) {
+               dark = lumBody < 112;
+            } else {
+               const lumHtml = checkElBg(document.documentElement);
+               if (lumHtml !== null) {
+                  dark = lumHtml < 112;
+               } else {
+                  const mainEl = document.querySelector('#app, #root, #__next, ytd-app, main, [role="main"]');
+                  const lumMain = checkElBg(mainEl);
+                  if (lumMain !== null) {
+                     dark = lumMain < 112;
+                  } else if (document.body && window.getComputedStyle) {
+                     const fgLum = parseLum(window.getComputedStyle(document.body).color, false);
+                     if (fgLum !== null && fgLum > 195) dark = true;
+                  }
+               }
             }
          }
 
@@ -1769,6 +1786,228 @@
          return dark;
       } catch (_) {}
       return false;
+   }
+
+   let forceDarkObs = null;
+   let forceDarkScanTimer = null;
+   let forceDarkChecked = typeof WeakSet === 'function' ? new WeakSet() : null;
+   let forceDarkActive = false;
+
+   function isChromaticColorStr(raw) {
+      const s = String(raw || '').trim().toLowerCase();
+      if (!s || s === 'none' || s === 'transparent' || s === 'currentcolor' || s === 'inherit') return '';
+      if (s.startsWith('url(')) return 'grad';
+      let r = -1, g = -1, b = -1;
+      const hex = s.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/);
+      if (hex) {
+         let h = hex[1];
+         if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+         r = parseInt(h.slice(0, 2), 16);
+         g = parseInt(h.slice(2, 4), 16);
+         b = parseInt(h.slice(4, 6), 16);
+      } else {
+         const rgb = s.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+         if (rgb) {
+            r = Number(rgb[1]);
+            g = Number(rgb[2]);
+            b = Number(rgb[3]);
+         }
+      }
+      if (r < 0) return '';
+      return Math.max(r, g, b) - Math.min(r, g, b) >= 26 ? r + ',' + g + ',' + b : '';
+   }
+
+   function isColorfulSvg(svg) {
+      try {
+         if (svg.querySelector('image, linearGradient, radialGradient')) return true;
+         const svgColor = window.getComputedStyle ? String(window.getComputedStyle(svg).color || '') : '';
+         const colors = new Set();
+         const nodes = svg.querySelectorAll('path, circle, rect, polygon, ellipse, polyline, line');
+         const lim = Math.min(nodes.length, 48);
+         for (let i = 0; i < lim; i++) {
+            const n = nodes[i];
+            let fAttr = n.getAttribute('fill');
+            let sAttr = n.getAttribute('stroke');
+            if (!fAttr && !sAttr && window.getComputedStyle && i < 16) {
+               const cs = window.getComputedStyle(n);
+               if (cs.fill && cs.fill !== svgColor) fAttr = cs.fill;
+               if (cs.stroke && cs.stroke !== svgColor) sAttr = cs.stroke;
+            }
+            const c1 = isChromaticColorStr(fAttr);
+            if (c1) colors.add(c1);
+            const c2 = isChromaticColorStr(sAttr);
+            if (c2) colors.add(c2);
+            if (colors.size >= 2) return true;
+         }
+         if (colors.size === 1) {
+            const rect = svg.getBoundingClientRect();
+            if (rect && (rect.width >= 36 || rect.height >= 36)) return true;
+         }
+      } catch (_) {}
+      return false;
+   }
+
+   let forceDarkChunkTimer = null;
+   function scanForceDarkMediaNodes(roots, depth) {
+      if (!forceDarkActive || IS_HUD_SHELL || !document.body || !window.getComputedStyle) return;
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 800;
+      let budget = 650;
+      let hitBudget = false;
+      const skipTags = {
+         SCRIPT: 1, STYLE: 1, LINK: 1, META: 1, NOSCRIPT: 1, BR: 1, HR: 1, OPTION: 1,
+         PATH: 1, G: 1, RECT: 1, CIRCLE: 1, LINE: 1, POLYGON: 1, POLYLINE: 1, ELLIPSE: 1,
+         DEFS: 1, STOP: 1, TSPAN: 1, TITLE: 1, DESC: 1, P: 1, H1: 1, H2: 1, H3: 1, H4: 1,
+         H5: 1, H6: 1, B: 1, STRONG: 1, CODE: 1, PRE: 1, SMALL: 1, TR: 1, TD: 1, TH: 1,
+         IMG: 1, VIDEO: 1, CANVAS: 1, IFRAME: 1, SOURCE: 1, PICTURE: 1, INPUT: 1, TEXTAREA: 1,
+      };
+      const inspectEl = (el) => {
+         if (budget <= 0) {
+            hitBudget = true;
+            return;
+         }
+         if (!el || el.nodeType !== 1) return;
+         if (el === document.body || el === document.documentElement || el.id === '__fynexo_host__') return;
+         const tag = el.tagName;
+         if (skipTags[tag]) return;
+         if (forceDarkChecked && forceDarkChecked.has(el)) return;
+         if (forceDarkChecked) forceDarkChecked.add(el);
+         budget--;
+
+         if (tag === 'SVG' || tag === 'svg') {
+            if (el.parentElement && el.parentElement.closest && el.parentElement.closest('svg, [data-fnx-bg-img="1"]')) {
+               return;
+            }
+            if (isColorfulSvg(el)) {
+               el.setAttribute('data-fnx-color-svg', '1');
+            } else if (el.hasAttribute('data-fnx-color-svg')) {
+               el.removeAttribute('data-fnx-color-svg');
+            }
+            return;
+         }
+
+         let bg = '';
+         try {
+            bg = window.getComputedStyle(el).backgroundImage || '';
+         } catch (_) {
+            return;
+         }
+         if (!bg || bg === 'none' || bg.indexOf('url(') === -1) {
+            if (el.hasAttribute('data-fnx-bg-img')) el.removeAttribute('data-fnx-bg-img');
+            return;
+         }
+         if (el.parentElement && el.parentElement.closest && el.parentElement.closest('[data-fnx-bg-img="1"]')) {
+            if (el.hasAttribute('data-fnx-bg-img')) el.removeAttribute('data-fnx-bg-img');
+            return;
+         }
+         try {
+            const r = el.getBoundingClientRect();
+            if (!r || r.width < 4 || r.height < 4) {
+               if (forceDarkChecked) forceDarkChecked.delete(el);
+               return;
+            }
+            if (r.width >= vw * 0.88 && r.height >= vh * 0.85 && el.children && el.children.length > 3) {
+               return;
+            }
+         } catch (_) {}
+         el.setAttribute('data-fnx-bg-img', '1');
+      };
+
+      for (let rIdx = 0; rIdx < roots.length && budget > 0; rIdx++) {
+         const root = roots[rIdx];
+         if (!root || root.nodeType !== 1) continue;
+         inspectEl(root);
+         const all = root.getElementsByTagName ? root.getElementsByTagName('*') : [];
+         for (let i = 0; i < all.length; i++) {
+            if (budget <= 0) {
+               hitBudget = true;
+               break;
+            }
+            inspectEl(all[i]);
+         }
+      }
+      if (hitBudget && (depth || 0) < 5 && !forceDarkChunkTimer) {
+         forceDarkChunkTimer = setTimeout(() => {
+            forceDarkChunkTimer = null;
+            if (forceDarkActive && document.body) {
+               scanForceDarkMediaNodes([document.body], (depth || 0) + 1);
+            }
+         }, 90);
+      }
+   }
+
+   function syncForceDarkMediaObserver(active) {
+      if (IS_HUD_SHELL) return;
+      if (active === forceDarkActive) {
+         if (active && document.body) scanForceDarkMediaNodes([document.body]);
+         return;
+      }
+      forceDarkActive = active;
+      if (!active) {
+         if (forceDarkObs) {
+            try { forceDarkObs.disconnect(); } catch (_) {}
+            forceDarkObs = null;
+         }
+         if (forceDarkScanTimer) {
+            clearTimeout(forceDarkScanTimer);
+            forceDarkScanTimer = null;
+         }
+         if (forceDarkChunkTimer) {
+            clearTimeout(forceDarkChunkTimer);
+            forceDarkChunkTimer = null;
+         }
+         if (typeof WeakSet === 'function') forceDarkChecked = new WeakSet();
+         try {
+            const marked = document.querySelectorAll('[data-fnx-bg-img], [data-fnx-color-svg]');
+            for (let i = 0; i < marked.length; i++) {
+               marked[i].removeAttribute('data-fnx-bg-img');
+               marked[i].removeAttribute('data-fnx-color-svg');
+            }
+         } catch (_) {}
+         return;
+      }
+      if (typeof WeakSet === 'function') forceDarkChecked = new WeakSet();
+      if (document.body) scanForceDarkMediaNodes([document.body]);
+      if (typeof MutationObserver === 'function' && document.documentElement) {
+         const pending = new Set();
+         forceDarkObs = new MutationObserver((muts) => {
+            if (!forceDarkActive) return;
+            for (let i = 0; i < muts.length; i++) {
+               const m = muts[i];
+               if (m.type === 'attributes' && m.target && m.target.nodeType === 1) {
+                  if (forceDarkChecked) forceDarkChecked.delete(m.target);
+                  pending.add(m.target);
+               } else if (m.addedNodes && m.addedNodes.length) {
+                  for (let j = 0; j < m.addedNodes.length; j++) {
+                     const n = m.addedNodes[j];
+                     if (n && n.nodeType === 1) pending.add(n);
+                  }
+               }
+            }
+            if (!pending.size || forceDarkScanTimer) return;
+            forceDarkScanTimer = setTimeout(() => {
+               forceDarkScanTimer = null;
+               const batch = Array.from(pending);
+               pending.clear();
+               scanForceDarkMediaNodes(batch);
+            }, 220);
+         });
+         try {
+            forceDarkObs.observe(document.documentElement, {
+               childList: true,
+               subtree: true,
+               attributes: true,
+               attributeFilter: ['style', 'class'],
+            });
+         } catch (_) {}
+      }
+   }
+   if (!IS_HUD_SHELL && !isInternalAny()) {
+      window.addEventListener('load', () => {
+         if (!forceDarkActive || !document.body) return;
+         if (typeof WeakSet === 'function') forceDarkChecked = new WeakSet();
+         scanForceDarkMediaNodes([document.body]);
+      });
    }
 
    __FNX_SCRIPTFORGE__;
@@ -2013,9 +2252,10 @@
             : siteDm === 'off' || (isLocalDev && siteDm === 'auto')
               ? false
               : !!config.force_dark;
-      const forceDarkCss =
-         wantForceDark && !isInt && (siteDm === 'on' || !isDarkAlready)
-            ? `
+      const applyDarkFilter =
+         wantForceDark && !isInt && (siteDm === 'on' || !isDarkAlready);
+      const forceDarkCss = applyDarkFilter
+         ? `
             html:not([data-fynexo-internal]) {
                 background-color: #111113 !important;
             }
@@ -2026,15 +2266,31 @@
             }
             html:not([data-fynexo-internal]) > body img,
             html:not([data-fynexo-internal]) > body video,
-            html:not([data-fynexo-internal]) > body picture,
             html:not([data-fynexo-internal]) > body canvas,
             html:not([data-fynexo-internal]) > body iframe,
-            html:not([data-fynexo-internal]) > body svg:not(:root),
-            html:not([data-fynexo-internal]) > body [style*="background-image"] {
+            html:not([data-fynexo-internal]) > body embed,
+            html:not([data-fynexo-internal]) > body object,
+            html:not([data-fynexo-internal]) > body svg image,
+            html:not([data-fynexo-internal]) > body [data-fnx-bg-img="1"],
+            html:not([data-fynexo-internal]) > body svg[data-fnx-color-svg="1"] {
                 filter: invert(1) hue-rotate(180deg) !important;
             }
+            html:not([data-fynexo-internal]) > body [data-fnx-bg-img="1"] img,
+            html:not([data-fynexo-internal]) > body [data-fnx-bg-img="1"] video,
+            html:not([data-fynexo-internal]) > body [data-fnx-bg-img="1"] canvas,
+            html:not([data-fynexo-internal]) > body [data-fnx-bg-img="1"] iframe,
+            html:not([data-fynexo-internal]) > body [data-fnx-bg-img="1"] embed,
+            html:not([data-fynexo-internal]) > body [data-fnx-bg-img="1"] object,
+            html:not([data-fynexo-internal]) > body [data-fnx-bg-img="1"] svg image,
+            html:not([data-fynexo-internal]) > body [data-fnx-bg-img="1"] svg[data-fnx-color-svg="1"],
+            html:not([data-fynexo-internal]) > body [data-fnx-bg-img="1"] [data-fnx-bg-img="1"],
+            html:not([data-fynexo-internal]) > body svg[data-fnx-color-svg="1"] image,
+            html:not([data-fynexo-internal]) > body svg[data-fnx-color-svg="1"] img {
+                filter: none !important;
+            }
         `
-            : '';
+         : '';
+      syncForceDarkMediaObserver(applyDarkFilter);
 
       const adblockCss =
          config.adblock !== false && !isInternalAny() && !isLocalDev
@@ -2423,10 +2679,6 @@
                 transition: border-color 0.18s ease, box-shadow 0.18s ease;
                 ${tb.custom_css || ''}
             }
-            #__fynexo_topbar__.fnx-mode-active {
-                border-bottom-color: color-mix(in srgb, var(--fnx-accent) 48%, var(--fnx-border));
-                box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--fnx-accent) 24%, transparent);
-            }
 
             #__fynexo_tab_row__ {
                 ${
@@ -2532,11 +2784,50 @@
             ${tb.show_star_btn === false ? '#__fynexo_desk_star__ { display: none !important; }' : ''}
             ${tb.show_shield_btn === false ? '#__fynexo_btn_shield__ { display: none !important; }' : ''}
             ${tb.show_downloads_btn === false ? '#__fynexo_btn_downloads__ { display: none !important; }' : ''}
+            ${(() => {
+               const defaultItems = ['vault', 'downloads', 'extensions', 'shield', 'sidepanel', 'split'];
+               const items = Array.isArray(tb.toolbar_items) && tb.toolbar_items.length ? tb.toolbar_items : defaultItems;
+               const selMap = {
+                  vault: '#__fynexo_btn_vault__',
+                  downloads: '#__fynexo_btn_downloads__',
+                  extensions: '#__fynexo_pinned_exts__, #__fynexo_btn_exts__',
+                  shield: '#__fynexo_btn_shield__',
+                  sidepanel: '#__fynexo_btn_sidepanel__',
+                  split: '#__fynexo_btn_split__',
+                  translate: '#__fynexo_btn_q_translate__',
+                  screenshot: '#__fynexo_btn_q_screenshot__',
+                  qr: '#__fynexo_btn_q_qr__',
+                  force_dark: '#__fynexo_btn_q_dark__',
+                  send_tab: '#__fynexo_btn_q_sendtab__',
+                  passwords: '#__fynexo_btn_q_passwords__',
+               };
+               const optionalSet = new Set(['translate', 'screenshot', 'qr', 'force_dark', 'send_tab', 'passwords']);
+               const enabledSet = new Set(items);
+               let css = '#__fynexo_bg_media_pill__{order:1}#__fynexo_btn_media__{order:2}#__fynexo_mode_pill__{order:3}#__fynexo_ua_pill__{order:4}#__fynexo_btn_more__{order:999}';
+               items.forEach((key, idx) => {
+                  const sel = selMap[key];
+                  if (!sel) return;
+                  const ord = 10 + idx * 2;
+                  if (key === 'extensions') {
+                     css += `#__fynexo_pinned_exts__{order:${ord}}#__fynexo_btn_exts__{order:${ord + 1}}`;
+                  } else if (optionalSet.has(key)) {
+                     css += `${sel}{order:${ord};display:inline-flex !important;}`;
+                  } else {
+                     css += `${sel}{order:${ord};}`;
+                  }
+               });
+               Object.keys(selMap).forEach((key) => {
+                  if (!enabledSet.has(key)) {
+                     css += `${selMap[key]}{display:none !important;}`;
+                  }
+               });
+               return css;
+            })()}
 
             #__fynexo_bm_row__ {
                 display: ${bmShown ? 'flex' : 'none'};
-                height: 26px;
-                padding: 0 ${tb.padding_x || '8px'} 0 12px;
+                height: 28px;
+                padding: 0 ${tb.padding_x || '8px'} 4px 12px;
                 background: ${resolvedChromeBg};
                 border-top: none;
             }
@@ -4568,6 +4859,18 @@
             : null,
          /^https?:\/\//i.test(String(tab.url || ''))
             ? {
+                 label: zh ? '加入稍后阅读' : 'Add to Reading List',
+                 icon: 'reader',
+                 onClick: () =>
+                    sendIpc({
+                       type: 'ADD_READING_LIST',
+                       url: tab.url,
+                       title: tab.title || '',
+                    }),
+              }
+            : null,
+         /^https?:\/\//i.test(String(tab.url || ''))
+            ? {
                  label: zh ? '发送到其他设备 (云同步)' : 'Send tab to devices',
                  icon: 'send',
                  onClick: () =>
@@ -4968,6 +5271,15 @@
             onClick: () => copyTextToClipboard(selText, zh ? '已复制' : 'Copied'),
          });
          entries.push({
+            label: zh ? `翻译“${shortSel}”` : `Translate "${shortSel}"`,
+            icon: 'translate',
+            onClick: () => {
+               if (typeof openSelLocalTranslateRef === 'function') {
+                  openSelLocalTranslateRef(trimmedSel, x, y);
+               }
+            },
+         });
+         entries.push({
             label: zh
                ? `使用 ${eng.name || '搜索'} 搜索“${shortSel}”`
                : `Search ${eng.name || 'web'} for "${shortSel}"`,
@@ -4981,6 +5293,17 @@
                sendIpc({ type: 'NEW_TAB', url: searchUrl });
             },
          });
+         if (/^(https?:\/\/[^\s/$.?#].[^\s]*|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:com|org|net|io|dev|app|ai|cn|co|jp|uk|de|fr|me|tv|gg|edu|gov|info|xyz|cc|top|site|wiki|rs|sh|so|to)(?::\d{1,5})?(?:[/?#][^\s]*)?)$/i.test(trimmedSel)) {
+            const openTarget = /^https?:\/\//i.test(trimmedSel) ? trimmedSel : 'https://' + trimmedSel;
+            entries.push({
+               label: zh ? `打开链接“${shortSel}”` : `Open link "${shortSel}"`,
+               icon: 'external',
+               onClick: () => {
+                  triggerProgress();
+                  sendIpc({ type: 'NEW_TAB', url: openTarget });
+               },
+            });
+         }
          entries.push({ sep: true });
       }
 
@@ -5609,6 +5932,9 @@
          },
          { zh: '打开开发者调试抽屉', en: 'Open Developer Drawer', kw: 'dev drawer console network 调试 开发者 抽屉', run: () => { if (typeof toggleDevDrawerRef === 'function') toggleDevDrawerRef(true); } },
          { zh: '点选隐藏页面元素', en: 'Pick element to hide', kw: 'pick hide block element 点选 隐藏 屏蔽 元素', run: () => { if (typeof startVisualElementPickerRef === 'function') startVisualElementPickerRef(); } },
+         { zh: '老板键：一键静音并速隐 / 恢复', en: 'Boss Key: Mute all & quick hide / restore', kw: 'boss key hide panic mute stealth 老板键 速隐 隐藏 静音 隐私', run: () => sendIpc({ type: 'BOSS_KEY_TOGGLE' }) },
+         { zh: '将当前网页加入稍后阅读', en: 'Save current page to Reading List', kw: 'reading list later read save 稍后阅读 收藏 阅读', run: () => sendIpc({ type: 'ADD_READING_LIST' }) },
+         { zh: '打开稍后阅读列表', en: 'Open Reading List', kw: 'reading list later bookmarks 稍后阅读 列表 书签', run: () => sendIpc({ type: 'NAVIGATE', url: 'fynexo://bookmarks#reading' }) },
          { zh: '发送当前标签到其他设备 (云同步)', en: 'Send current tab to cloud devices', kw: 'send tab cloud sync device 发送 标签 设备 同步', run: () => sendIpc({ type: 'SEND_TAB_TO_CLOUD' }) },
          { zh: '打开加密密码库', en: 'Open Encrypted Password Vault', kw: 'password vault autofill login 密码 密码库 自动填充', run: () => sendIpc({ type: 'NAVIGATE', url: 'fynexo://settings#sec-passwords' }) },
          { zh: '从 Chrome / Edge 导入数据', en: 'Import from Chrome / Edge / Firefox', kw: 'import migrate chrome edge firefox 导入 迁移 书签', run: () => sendIpc({ type: 'NAVIGATE', url: 'fynexo://settings#sec-privacy' }) },
@@ -6549,6 +6875,7 @@
    function fillQueryTemplate(tpl, encodedQuery) {
       const s = String(tpl || 'https://www.google.com/search?q={query}');
       if (s.includes('{query}')) return s.split('{query}').join(encodedQuery);
+      if (s.includes('{q}')) return s.split('{q}').join(encodedQuery);
       if (s.includes('%s')) return s.split('%s').join(encodedQuery);
       return s + encodedQuery;
    }
@@ -7048,6 +7375,7 @@
    let selLocalRenderResRef = null;
    let isSelLocalOpenRef = null;
    let hideSelLocalRef = null;
+   let openSelLocalTranslateRef = null;
    let closeClearDataModalRef = null;
 
    function triggerPictureInPicture(explicitVideo) {
@@ -7696,6 +8024,14 @@
       }
    });
 
+   exposeBridge('__fynexo_request_window_close__', function () {
+      if (typeof requestWindowCloseRef === 'function') {
+         requestWindowCloseRef();
+      } else {
+         sendIpc({ type: 'WINDOW_CLOSE' });
+      }
+   });
+
    exposeBridge('__fynexo_set_page_meta__', function (meta) {
       if (typeof onPageMetaCb === 'function') {
          onPageMetaCb(meta || {});
@@ -8075,9 +8411,13 @@
             ),
          );
          winControls.appendChild(
-            makeWinBtn('winClose', 'Close', 'close', () =>
-               sendIpc({ type: 'WINDOW_CLOSE' }),
-            ),
+            makeWinBtn('winClose', 'Close', 'close', () => {
+               if (typeof requestWindowCloseRef === 'function') {
+                  requestWindowCloseRef();
+               } else {
+                  sendIpc({ type: 'WINDOW_CLOSE' });
+               }
+            }),
          );
          tabRow.appendChild(winControls);
          topbar.appendChild(tabRow);
@@ -8483,6 +8823,38 @@
          btnSplitView.style.display = isMobilePlatform() ? 'none' : '';
          rightZone.appendChild(btnSplitView);
 
+         // 4.7 Optional User-Pinnable Quick Action Buttons (controlled via Component Studio toolbar_items)
+         const mkQuickToolbarBtn = (id, icon, zhTip, enTip, onClick) => {
+            const b = makeDesktopIconBtn(icon, isZh() ? zhTip : enTip, (e) => {
+               if (e && e.stopPropagation) e.stopPropagation();
+               onClick();
+            });
+            b.id = id;
+            b.style.display = 'none';
+            rightZone.appendChild(b);
+            return b;
+         };
+         mkQuickToolbarBtn('__fynexo_btn_q_translate__', 'translate', '原地双语翻译', 'Translate page', () => {
+            if (typeof triggerPageTranslate === 'function') triggerPageTranslate();
+         });
+         mkQuickToolbarBtn('__fynexo_btn_q_screenshot__', 'camera', '整页滚动长截图', 'Full-page screenshot', () => {
+            sendIpc({ type: 'CAPTURE_FULL_SCREENSHOT' });
+         });
+         mkQuickToolbarBtn('__fynexo_btn_q_qr__', 'qr', '本页离线二维码', 'Page QR code', () => {
+            if (typeof openQrModalRef === 'function') openQrModalRef();
+         });
+         mkQuickToolbarBtn('__fynexo_btn_q_dark__', 'moon', '切换智能夜间模式', 'Toggle Smart Force Dark', () => {
+            config.force_dark = !config.force_dark;
+            sendIpc({ type: 'PATCH_HUD_PREFS', force_dark: config.force_dark });
+            showHudToast(config.force_dark ? (isZh() ? '智能夜间已开启' : 'Smart Force Dark on') : (isZh() ? '智能夜间已关闭' : 'Smart Force Dark off'));
+         });
+         mkQuickToolbarBtn('__fynexo_btn_q_sendtab__', 'send', '发送标签到其他设备', 'Send tab to devices', () => {
+            sendIpc({ type: 'SEND_TAB_TO_CLOUD' });
+         });
+         mkQuickToolbarBtn('__fynexo_btn_q_passwords__', 'lock', '打开加密密码库', 'Open Password Vault', () => {
+            sendIpc({ type: 'NAVIGATE', url: 'fynexo://settings#sec-passwords' });
+         });
+
          // 5. Main Menu 3-Dots Button (Always visible)
          const btnMore = makeDesktopIconBtn('more', isZh() ? '主菜单' : 'Menu', (e) => {
             if (e && e.stopPropagation) e.stopPropagation();
@@ -8797,6 +9169,24 @@
                sendIpc({ type: 'NAVIGATE', url: 'fynexo://bookmarks' });
             },
             '书签管理',
+         );
+         addMenuItem(
+            'reader',
+            'Save to Reading List',
+            '',
+            () => {
+               sendIpc({ type: 'ADD_READING_LIST' });
+            },
+            '加入稍后阅读',
+         );
+         addMenuItem(
+            'incognito',
+            'Boss Key (Quick Hide)',
+            keybinds.boss_key || 'Alt+Shift+H',
+            () => {
+               sendIpc({ type: 'BOSS_KEY_TOGGLE' });
+            },
+            '老板键速隐',
          );
          const downloadsMenuItem = addMenuItem(
             'download',
@@ -16248,6 +16638,14 @@
          promptInput.type = 'text';
          promptInput.className = 'fnx-prompt-input';
 
+         const promptCheckWrap = document.createElement('label');
+         promptCheckWrap.className = 'fnx-prompt-check';
+         const promptCheckInput = document.createElement('input');
+         promptCheckInput.type = 'checkbox';
+         const promptCheckText = document.createElement('span');
+         promptCheckWrap.appendChild(promptCheckInput);
+         promptCheckWrap.appendChild(promptCheckText);
+
          const promptActions = document.createElement('div');
          promptActions.className = 'fnx-prompt-actions';
          const promptCancelBtn = document.createElement('button');
@@ -16263,6 +16661,7 @@
 
          promptBody.appendChild(promptDesc);
          promptBody.appendChild(promptInput);
+         promptBody.appendChild(promptCheckWrap);
          promptBody.appendChild(promptActions);
          promptCard.appendChild(promptHeader);
          promptCard.appendChild(promptBody);
@@ -16278,7 +16677,13 @@
             isPromptConfirmOnly = false;
             activePromptConfirm = null;
             promptInput.value = '';
+            promptCheckInput.checked = false;
+            promptCheckWrap.style.display = 'none';
+            promptConfirmBtn.className = 'fnx-prompt-btn primary';
             promptRoot.style.display = 'none';
+            if (IS_HUD_SHELL && typeof syncHudLayoutRef === 'function') {
+               syncHudLayoutRef();
+            }
          }
          function submitPromptModal() {
             const val = isPromptConfirmOnly ? 'confirm' : promptInput.value;
@@ -16288,9 +16693,10 @@
                } catch (_) {}
                return;
             }
+            const checked = !!promptCheckInput.checked;
             const cb = activePromptConfirm;
             closePromptModal();
-            if (typeof cb === 'function') cb(val.trim());
+            if (typeof cb === 'function') cb(val.trim(), checked);
          }
          function openPromptModal(opts, onConfirm) {
             const cfg = opts || {};
@@ -16311,10 +16717,25 @@
             promptInput.style.display = isPromptConfirmOnly ? 'none' : 'block';
             promptInput.placeholder = cfg.placeholder || '';
             promptInput.value = cfg.defaultValue || '';
-            promptConfirmBtn.textContent = cfg.confirmText || 'Confirm';
+            if (cfg.checkboxLabel) {
+               promptCheckText.textContent = cfg.checkboxLabel;
+               promptCheckInput.checked = !!cfg.checkboxDefault;
+               promptCheckWrap.style.display = 'flex';
+            } else {
+               promptCheckInput.checked = false;
+               promptCheckWrap.style.display = 'none';
+            }
+            promptCancelBtn.textContent = cfg.cancelText || (isZh() ? '取消' : 'Cancel');
+            promptConfirmBtn.textContent = cfg.confirmText || (isZh() ? '确定' : 'Confirm');
+            promptConfirmBtn.className = cfg.dangerConfirm
+               ? 'fnx-prompt-btn danger'
+               : 'fnx-prompt-btn primary';
             activePromptConfirm = onConfirm;
             isPromptDialogOpen = true;
             promptRoot.style.display = 'flex';
+            if (IS_HUD_SHELL && typeof syncHudLayoutRef === 'function') {
+               syncHudLayoutRef();
+            }
             requestAnimationFrame(() => {
                try {
                   if (isPromptConfirmOnly) {
@@ -16329,6 +16750,18 @@
          promptCancelBtn.onclick = () => closePromptModal();
          promptConfirmBtn.onclick = () => submitPromptModal();
          promptRoot.onclick = () => closePromptModal();
+         promptCard.onkeydown = (e) => {
+            if (e.key === 'Escape') {
+               e.preventDefault();
+               e.stopPropagation();
+               closePromptModal();
+               restorePageFocus();
+            } else if (e.key === 'Enter' && isPromptConfirmOnly && e.target === promptCheckInput) {
+               e.preventDefault();
+               e.stopPropagation();
+               submitPromptModal();
+            }
+         };
          promptInput.onkeydown = (e) => {
             if (e.key === 'Enter') {
                e.preventDefault();
@@ -16342,6 +16775,43 @@
          openPromptModalRef = openPromptModal;
          closePromptModalRef = closePromptModal;
          isPromptOpenRef = () => isPromptDialogOpen;
+         requestWindowCloseRef = function () {
+            if (isMobilePlatform() || config.confirm_window_close === false) {
+               sendIpc({ type: 'WINDOW_CLOSE' });
+               return;
+            }
+            if (isPromptDialogOpen) {
+               try { promptConfirmBtn.focus(); } catch (_) {}
+               return;
+            }
+            const zh = isZh();
+            const count = Array.isArray(tabState.tabs) ? tabState.tabs.length : 1;
+            openPromptModal(
+               {
+                  title: zh ? '确认关闭窗口' : 'Close window?',
+                  badge: zh ? `${count} 个标签页` : `${count} ${count === 1 ? 'tab' : 'tabs'}`,
+                  description: zh
+                     ? '即将关闭当前浏览器窗口，请确认没有未保存的内容。'
+                     : 'You are about to close this browser window. Make sure you have no unsaved work.',
+                  hideInput: true,
+                  checkboxLabel: zh
+                     ? '不再显示此确认弹窗（以后直接关闭）'
+                     : "Don't ask again (close directly)",
+                  checkboxDefault: false,
+                  cancelText: zh ? '取消' : 'Cancel',
+                  confirmText: zh ? '确认关闭' : 'Close window',
+                  dangerConfirm: true,
+               },
+               (_val, dontAskAgain) => {
+                  if (dontAskAgain) {
+                     config.confirm_window_close = false;
+                     sendIpc({ type: 'WINDOW_CLOSE', disable_confirm: true });
+                  } else {
+                     sendIpc({ type: 'WINDOW_CLOSE' });
+                  }
+               },
+            );
+         };
 
          function syncHudLocalization() {
             const z = isZh();
@@ -17219,6 +17689,12 @@
                   if (tabState.active_id) {
                      sendIpc({ type: 'TOGGLE_MUTE_TAB', id: tabState.active_id });
                   }
+                  return;
+               }
+               if (matchesKeybind(e, keybinds.boss_key || 'Alt+Shift+H')) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  sendIpc({ type: 'BOSS_KEY_TOGGLE' });
                   return;
                }
                if (matchesKeybind(e, keybinds.bookmark_page)) {
@@ -18872,6 +19348,7 @@
 
          let mutLastTitle = '';
          let mutLastUrl = '';
+         let mutLastNsfwMeta = false;
          let titleObserved = false;
 
          function syncTitle() {
@@ -18889,13 +19366,33 @@
                  ? 'fynexo://newtab'
                  : window.location.href;
             if (!u || u === 'about:blank') return;
-            if (t === mutLastTitle && u === mutLastUrl) return;
+            let nsfwMeta = false;
+            if (!isSet && !isNt) {
+               try {
+                  const metas = document.querySelectorAll('meta[name="rating" i], meta[name="RATING"]');
+                  for (let i = 0; i < metas.length; i++) {
+                     const c = String(metas[i].getAttribute('content') || '').trim().toLowerCase();
+                     if (!c) continue;
+                     if (
+                        c.indexOf('rta-5042') !== -1 ||
+                        /^(adult|mature|18\+|restricted|rta)$/i.test(c) ||
+                        /(?:^|[\s,;/|])(adult|mature|18\+|rta-5042)(?:$|[\s,;/|])/i.test(c)
+                     ) {
+                        nsfwMeta = true;
+                        break;
+                     }
+                  }
+               } catch (_) {}
+            }
+            if (t === mutLastTitle && u === mutLastUrl && nsfwMeta === mutLastNsfwMeta) return;
             mutLastTitle = t;
             mutLastUrl = u;
+            mutLastNsfwMeta = nsfwMeta;
             sendIpc({
                type: 'UPDATE_TAB_TITLE',
                title: t,
                url: u,
+               nsfw_meta: nsfwMeta,
             });
             updateAddressLabels();
             if (IS_CONTENT_TAB && typeof reportContentPageMetaRef === 'function') {
@@ -18906,6 +19403,7 @@
          onForegroundResumeCb = function () {
             mutLastTitle = '';
             mutLastUrl = '';
+            mutLastNsfwMeta = false;
             syncTitle();
             if (IS_CONTENT_TAB && typeof reportContentPageMetaRef === 'function') {
                reportContentPageMetaRef(true);
@@ -20102,54 +20600,151 @@
                });
 
                // Selection Floating Bubble (single-WebView / Android)
+               const SEL_TR_LANGS = [
+                  { id: 'auto', zh: '自动', en: 'Auto' },
+                  { id: 'zh-CN', zh: '简体中文', en: 'ZH-CN' },
+                  { id: 'zh-TW', zh: '繁體中文', en: 'ZH-TW' },
+                  { id: 'en', zh: 'English', en: 'EN' },
+                  { id: 'ja', zh: '日本語', en: 'JA' },
+                  { id: 'ko', zh: '한국어', en: 'KO' },
+               ];
+               const getSavedLang = () => {
+                  const v = String((config && config.selection_translate_lang) || 'auto');
+                  if (SEL_TR_LANGS.some((l) => l.id === v)) return v;
+                  return 'auto';
+               };
+               const detectSelUrl = (txt) => {
+                  const s = String(txt || '').trim();
+                  if (!s || s.length > 320 || /\s/.test(s)) return '';
+                  if (/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(s)) return s;
+                  if (/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:com|org|net|io|dev|app|ai|cn|co|jp|uk|de|fr|me|tv|gg|edu|gov|info|xyz|cc|top|site|wiki|rs|sh|so|to)(?::\d{1,5})?(?:[/?#][^\s]*)?$/i.test(s)) {
+                     return 'https://' + s;
+                  }
+                  return '';
+               };
+               const evalSelConv = (rawTxt) => {
+                  const s = String(rawTxt || '').trim();
+                  if (!s || s.length > 64) return null;
+                  const fmt = (n, d) => String(Number(n.toFixed(d == null ? 2 : d)));
+                  const hexM = s.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+                  if (hexM) {
+                     let h = hexM[1];
+                     if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+                     const rgb = 'rgb(' + parseInt(h.slice(0, 2), 16) + ', ' + parseInt(h.slice(2, 4), 16) + ', ' + parseInt(h.slice(4, 6), 16) + ')';
+                     return { label: '#' + h.toUpperCase(), value: rgb, copy: rgb, swatch: '#' + h };
+                  }
+                  if (/^\d{10}$/.test(s) || /^\d{13}$/.test(s)) {
+                     const ms = s.length === 10 ? Number(s) * 1000 : Number(s);
+                     if (ms >= 946684800000 && ms <= 2524608000000) {
+                        const dt = new Date(ms);
+                        if (!isNaN(dt.getTime())) {
+                           const pad = (x) => String(x).padStart(2, '0');
+                           const out = dt.getFullYear() + '-' + pad(dt.getMonth() + 1) + '-' + pad(dt.getDate()) + ' ' + pad(dt.getHours()) + ':' + pad(dt.getMinutes()) + ':' + pad(dt.getSeconds());
+                           return { label: 'Unix', value: out, copy: out };
+                        }
+                     }
+                  }
+                  const tempM = s.match(/^(-?\d+(?:\.\d+)?)\s*(?:°\s*|deg\s*)?(f|fahrenheit|c|celsius|℉|℃)$/i);
+                  if (tempM) {
+                     const v = parseFloat(tempM[1]);
+                     const u = tempM[2].toLowerCase();
+                     if (isFinite(v)) {
+                        if (u === 'f' || u === 'fahrenheit' || u === '℉') {
+                           const out = fmt(((v - 32) * 5) / 9, 1) + ' °C';
+                           return { label: fmt(v, 1) + ' °F', value: out, copy: out };
+                        }
+                        const out = fmt((v * 9) / 5 + 32, 1) + ' °F';
+                        return { label: fmt(v, 1) + ' °C', value: out, copy: out };
+                     }
+                  }
+                  const unitM = s.match(/^(\d+(?:,\d{3})*(?:\.\d+)?)\s*(in|inch|inches|ft|foot|feet|mi|mile|miles|cm|m|km|lb|lbs|pound|pounds|oz|ounce|ounces|kg|gb|mb|tb|kb)$/i);
+                  if (unitM) {
+                     const v = parseFloat(unitM[1].replace(/,/g, ''));
+                     const u = unitM[2].toLowerCase();
+                     if (isFinite(v) && v >= 0) {
+                        const map = {
+                           in: [v * 2.54, 2, ' cm'], inch: [v * 2.54, 2, ' cm'], inches: [v * 2.54, 2, ' cm'],
+                           ft: [v * 0.3048, 2, ' m'], foot: [v * 0.3048, 2, ' m'], feet: [v * 0.3048, 2, ' m'],
+                           mi: [v * 1.60934, 2, ' km'], mile: [v * 1.60934, 2, ' km'], miles: [v * 1.60934, 2, ' km'],
+                           cm: [v / 2.54, 2, ' in'], km: [v / 1.60934, 2, ' mi'], m: [v / 0.3048, 2, ' ft'],
+                           lb: [v * 0.453592, 2, ' kg'], lbs: [v * 0.453592, 2, ' kg'], pound: [v * 0.453592, 2, ' kg'], pounds: [v * 0.453592, 2, ' kg'],
+                           oz: [v * 28.3495, 1, ' g'], ounce: [v * 28.3495, 1, ' g'], ounces: [v * 28.3495, 1, ' g'],
+                           kg: [v / 0.453592, 2, ' lb'],
+                           tb: [v * 1024, 0, ' GB'], gb: [v * 1024, 0, ' MB'],
+                           mb: v >= 1024 ? [v / 1024, 2, ' GB'] : [v * 1024, 0, ' KB'],
+                           kb: [v / 1024, 2, ' MB'],
+                        };
+                        const hit = map[u];
+                        if (hit) {
+                           const out = fmt(hit[0], hit[1]) + hit[2];
+                           return { label: s, value: out, copy: out };
+                        }
+                     }
+                  }
+                  return null;
+               };
+               const isEligibleSelTxt = (txt) => {
+                  if (!txt || txt.length > 600) return false;
+                  if (/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(txt)) return txt.length >= 1;
+                  return txt.length >= 2;
+               };
+
                const selBox = document.createElement('div');
                selBox.id = '__fynexo_sel_pop__';
+               const selConv = document.createElement('div');
+               selConv.style.cssText =
+                  'display:none;align-items:center;justify-content:space-between;gap:8px;padding:4px 8px;border-radius:7px;background:var(--fnx-accent-bg);border:1px solid var(--fnx-border);font-size:12px;color:var(--fnx-fg);';
                const selRow = document.createElement('div');
                selRow.className = 'fnx-sel-row';
+               selRow.style.flexWrap = 'wrap';
                const bTr = document.createElement('button');
                bTr.type = 'button';
                bTr.className = 'fnx-sel-btn';
+               const bSrWrap = document.createElement('div');
+               bSrWrap.style.cssText = 'display:inline-flex;align-items:center;';
                const bSr = document.createElement('button');
                bSr.type = 'button';
                bSr.className = 'fnx-sel-btn';
+               bSr.style.cssText = 'border-top-right-radius:0;border-bottom-right-radius:0;border-right:none;';
+               const bSrPick = document.createElement('button');
+               bSrPick.type = 'button';
+               bSrPick.className = 'fnx-sel-btn';
+               bSrPick.textContent = '▾';
+               bSrPick.style.cssText = 'padding:0 6px;border-top-left-radius:0;border-bottom-left-radius:0;color:var(--fnx-secondary);';
+               bSrWrap.append(bSr, bSrPick);
+               const bOpen = document.createElement('button');
+               bOpen.type = 'button';
+               bOpen.className = 'fnx-sel-btn';
+               bOpen.style.cssText = 'display:none;color:var(--fnx-accent);';
                const bCp = document.createElement('button');
                bCp.type = 'button';
                bCp.className = 'fnx-sel-btn';
+               const selEngRow = document.createElement('div');
+               selEngRow.style.cssText = 'display:none;flex-wrap:wrap;gap:4px;padding-top:4px;border-top:1px solid var(--fnx-border);';
+               const selTrBar = document.createElement('div');
+               selTrBar.style.cssText = 'display:none;align-items:center;justify-content:space-between;gap:8px;font-size:11px;color:var(--fnx-secondary);';
+               const selTrBarLbl = document.createElement('span');
+               const selTrLang = document.createElement('select');
+               selTrLang.style.cssText =
+                  'height:22px;padding:0 6px;border-radius:6px;border:1px solid var(--fnx-border);background:var(--fnx-surface);color:var(--fnx-fg);font-size:11px;outline:none;';
+               SEL_TR_LANGS.forEach((l) => {
+                  const o = document.createElement('option');
+                  o.value = l.id;
+                  o.textContent = l.zh;
+                  selTrLang.appendChild(o);
+               });
+               selTrLang.value = getSavedLang();
+               selTrBar.append(selTrBarLbl, selTrLang);
                const selRes = document.createElement('div');
                selRes.className = 'fnx-sel-res';
-               selRow.append(bTr, bSr, bCp);
-               selBox.append(selRow, selRes);
+               selRow.append(bTr, bSrWrap, bOpen, bCp);
+               selBox.append(selConv, selRow, selEngRow, selTrBar, selRes);
                shell.appendChild(selBox);
                selLocalResEl = selRes;
 
                let selLocalTxt = '';
-               const hideSel = () => {
-                  selBox.style.display = 'none';
-                  selRes.style.display = 'none';
-                  selRes.textContent = '';
-                  selLocalTrReqId = 0;
-               };
-               isSelLocalOpenRef = () => selBox.style.display === 'flex';
-               hideSelLocalRef = hideSel;
-               selLocalRenderResRef = (text, isErr) => {
-                  selRes.textContent = '';
-                  const d = document.createElement('div');
-                  d.textContent = text;
-                  selRes.appendChild(d);
-                  if (!isErr && text) {
-                     const cp = document.createElement('button');
-                     cp.type = 'button';
-                     cp.className = 'fnx-sel-btn';
-                     cp.style.cssText = 'margin-top:6px;height:22px;font-size:11px;padding:0 8px;';
-                     cp.textContent = isZh() ? '复制译文' : 'Copy translation';
-                     cp.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); };
-                     cp.onclick = (e) => {
-                        e.stopPropagation();
-                        copyTextToClipboard(text, isZh() ? '已复制译文' : 'Translation copied');
-                        hideSel();
-                     };
-                     selRes.appendChild(cp);
-                  }
+               let selLocalUrl = '';
+               const clampSelBox = () => {
                   requestAnimationFrame(() => {
                      try {
                         const r = selBox.getBoundingClientRect();
@@ -20160,15 +20755,23 @@
                      } catch (_) {}
                   });
                };
-               [bTr, bSr, bCp].forEach((b) => {
-                  b.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); };
-               });
-               bTr.onclick = (e) => {
-                  e.stopPropagation();
+               const hideSel = () => {
+                  selBox.style.display = 'none';
+                  selRes.style.display = 'none';
+                  selRes.textContent = '';
+                  selEngRow.style.display = 'none';
+                  selTrBar.style.display = 'none';
+                  selConv.style.display = 'none';
+                  selConv.textContent = '';
+                  selLocalTrReqId = 0;
+               };
+               const triggerLocalTranslate = (forcedPref) => {
                   if (!selLocalTxt) return;
-                  const targetLang = /[\u4e00-\u9fff]/.test(selLocalTxt) ? 'en' : 'zh-CN';
+                  const pref = forcedPref || selTrLang.value || getSavedLang();
+                  const targetLang = pref === 'auto' ? (/[\u4e00-\u9fff]/.test(selLocalTxt) ? 'en' : 'zh-CN') : pref;
                   const rid = trLocalReqSeq++;
                   selLocalTrReqId = rid;
+                  selTrBar.style.display = 'flex';
                   selRes.textContent = isZh() ? '翻译中…' : 'Translating...';
                   selRes.style.display = 'block';
                   const batch = [{ id: 1, text: selLocalTxt }];
@@ -20177,17 +20780,113 @@
                   } else {
                      sendIpc({ type: 'TRANSLATE_BATCH', req_id: rid, target_lang: targetLang, items: batch });
                   }
+                  clampSelBox();
+               };
+               selTrLang.onchange = (e) => {
+                  e.stopPropagation();
+                  config.selection_translate_lang = selTrLang.value;
+                  sendIpc({ type: 'SET_SELECTION_TRANSLATE_LANG', lang: selTrLang.value });
+                  triggerLocalTranslate(selTrLang.value);
+               };
+               isSelLocalOpenRef = () => selBox.style.display === 'flex';
+               hideSelLocalRef = hideSel;
+               selLocalRenderResRef = (text, isErr) => {
+                  selRes.textContent = '';
+                  const d = document.createElement('div');
+                  d.textContent = text;
+                  selRes.appendChild(d);
+                  if (!isErr && text) {
+                     const actRow = document.createElement('div');
+                     actRow.style.cssText = 'display:flex;align-items:center;gap:6px;margin-top:6px;';
+                     const cp = document.createElement('button');
+                     cp.type = 'button';
+                     cp.className = 'fnx-sel-btn';
+                     cp.style.cssText = 'height:22px;font-size:11px;padding:0 8px;';
+                     cp.textContent = isZh() ? '复制译文' : 'Copy translation';
+                     cp.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); };
+                     cp.onclick = (e) => {
+                        e.stopPropagation();
+                        copyTextToClipboard(text, isZh() ? '已复制译文' : 'Translation copied');
+                        hideSel();
+                     };
+                     const srTr = document.createElement('button');
+                     srTr.type = 'button';
+                     srTr.className = 'fnx-sel-btn';
+                     srTr.style.cssText = 'height:22px;font-size:11px;padding:0 8px;';
+                     srTr.textContent = isZh() ? '搜索译文' : 'Search translation';
+                     srTr.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); };
+                     srTr.onclick = (e) => {
+                        e.stopPropagation();
+                        const eng = currentEngineObj();
+                        sendIpc({ type: 'NEW_TAB', url: fillQueryTemplate(eng.url, encodeURIComponent(text)) });
+                        hideSel();
+                     };
+                     actRow.append(cp, srTr);
+                     selRes.appendChild(actRow);
+                  }
+                  clampSelBox();
+               };
+               [bTr, bSr, bSrPick, bOpen, bCp].forEach((b) => {
+                  b.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); };
+               });
+               bTr.onclick = (e) => {
+                  e.stopPropagation();
+                  selEngRow.style.display = 'none';
+                  triggerLocalTranslate();
                };
                bSr.onclick = (e) => {
                   e.stopPropagation();
                   if (!selLocalTxt) return;
-                  const engines = Array.isArray(config.search_engines) ? config.search_engines : [];
-                  const activeId = String(config.search_engine || 'google');
-                  const eng = engines.find((x) => x && x.id === activeId) || engines[0];
-                  const tpl = (eng && eng.url) || 'https://www.google.com/search?q={query}';
-                  const q = encodeURIComponent(selLocalTxt);
-                  const url = tpl.includes('{query}') ? tpl.replace('{query}', q) : tpl.replace('%s', q);
-                  sendIpc({ type: 'NEW_TAB', url });
+                  const eng = currentEngineObj();
+                  sendIpc({ type: 'NEW_TAB', url: fillQueryTemplate(eng.url, encodeURIComponent(selLocalTxt)) });
+                  hideSel();
+               };
+               bSrPick.onclick = (e) => {
+                  e.stopPropagation();
+                  if (selEngRow.style.display === 'flex') {
+                     selEngRow.style.display = 'none';
+                     return;
+                  }
+                  selEngRow.textContent = '';
+                  const seen = new Set();
+                  const list = [];
+                  const pushE = (name, url) => {
+                     const k = String(name || '').toLowerCase();
+                     if (!url || seen.has(k)) return;
+                     seen.add(k);
+                     list.push({ name, url });
+                  };
+                  (Array.isArray(config.search_engines) ? config.search_engines : []).forEach((x) => {
+                     if (x && x.name && x.url) pushE(x.name, x.url);
+                  });
+                  pushE('Google', 'https://www.google.com/search?q={query}');
+                  pushE('Bing', 'https://www.bing.com/search?q={query}');
+                  pushE('Baidu', 'https://www.baidu.com/s?wd={query}');
+                  pushE('Bilibili', 'https://search.bilibili.com/all?keyword={query}');
+                  pushE('GitHub', 'https://github.com/search?q={query}');
+                  pushE('Wikipedia', 'https://en.wikipedia.org/w/index.php?search={query}');
+                  list.slice(0, 8).forEach((eng) => {
+                     const eb = document.createElement('button');
+                     eb.type = 'button';
+                     eb.className = 'fnx-sel-btn';
+                     eb.style.cssText = 'height:22px;font-size:11px;padding:0 8px;';
+                     eb.textContent = eng.name;
+                     eb.onmousedown = (ev) => { ev.preventDefault(); ev.stopPropagation(); };
+                     eb.onclick = (ev) => {
+                        ev.stopPropagation();
+                        if (!selLocalTxt) return;
+                        sendIpc({ type: 'NEW_TAB', url: fillQueryTemplate(eng.url, encodeURIComponent(selLocalTxt)) });
+                        hideSel();
+                     };
+                     selEngRow.appendChild(eb);
+                  });
+                  selEngRow.style.display = 'flex';
+                  clampSelBox();
+               };
+               bOpen.onclick = (e) => {
+                  e.stopPropagation();
+                  if (!selLocalUrl) return;
+                  sendIpc({ type: 'NEW_TAB', url: selLocalUrl });
                   hideSel();
                };
                bCp.onclick = (e) => {
@@ -20196,6 +20895,72 @@
                   copyTextToClipboard(selLocalTxt, isZh() ? '已复制选中文本' : 'Selection copied');
                   hideSel();
                };
+               const openSelBubbleAt = (txt, leftPx, topPx, bottomPx, autoTr) => {
+                  selLocalTxt = txt;
+                  selLocalUrl = detectSelUrl(txt);
+                  const zh = isZh();
+                  bTr.textContent = zh ? '翻译' : 'Translate';
+                  bSr.textContent = zh ? '搜索' : 'Search';
+                  bOpen.textContent = zh ? '打开链接' : 'Open link';
+                  bOpen.style.display = selLocalUrl ? 'inline-flex' : 'none';
+                  bCp.textContent = zh ? '复制' : 'Copy';
+                  selTrBarLbl.textContent = zh ? '目标语言' : 'Target';
+                  for (let i = 0; i < selTrLang.options.length && i < SEL_TR_LANGS.length; i++) {
+                     selTrLang.options[i].textContent = zh ? SEL_TR_LANGS[i].zh : SEL_TR_LANGS[i].en;
+                  }
+                  selTrLang.value = getSavedLang();
+                  selEngRow.style.display = 'none';
+                  selTrBar.style.display = 'none';
+                  selRes.style.display = 'none';
+                  selRes.textContent = '';
+                  const conv = evalSelConv(txt);
+                  selConv.textContent = '';
+                  if (conv) {
+                     const lw = document.createElement('span');
+                     lw.style.cssText = 'display:inline-flex;align-items:center;gap:6px;min-width:0;';
+                     if (conv.swatch) {
+                        const sw = document.createElement('span');
+                        sw.style.cssText = 'width:12px;height:12px;border-radius:3px;border:1px solid rgba(255,255,255,0.35);flex-shrink:0;background:' + conv.swatch + ';';
+                        lw.appendChild(sw);
+                     }
+                     const tEl = document.createElement('span');
+                     tEl.style.cssText = 'font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+                     tEl.textContent = conv.label + ' → ' + conv.value;
+                     lw.appendChild(tEl);
+                     const cpC = document.createElement('button');
+                     cpC.type = 'button';
+                     cpC.className = 'fnx-sel-btn';
+                     cpC.style.cssText = 'height:20px;font-size:10.5px;padding:0 6px;';
+                     cpC.textContent = zh ? '复制' : 'Copy';
+                     cpC.onmousedown = (ev) => { ev.preventDefault(); ev.stopPropagation(); };
+                     cpC.onclick = (ev) => {
+                        ev.stopPropagation();
+                        copyTextToClipboard(conv.copy, zh ? '已复制换算结果' : 'Copied conversion');
+                        hideSel();
+                     };
+                     selConv.append(lw, cpC);
+                     selConv.style.display = 'flex';
+                  } else {
+                     selConv.style.display = 'none';
+                  }
+                  const vw = window.innerWidth || 1024;
+                  const vh = window.innerHeight || 720;
+                  const left = Math.max(10, Math.min(vw - 240, Math.round(leftPx)));
+                  const top = isMobilePlatform()
+                     ? (bottomPx + 56 < vh - 72 ? Math.round(bottomPx + 14) : Math.max(12, Math.round(topPx - 50)))
+                     : (topPx > 60 ? Math.round(topPx - 46) : Math.round(bottomPx + 10));
+                  selBox.style.left = left + 'px';
+                  selBox.style.top = Math.max(8, top) + 'px';
+                  selBox.style.display = 'flex';
+                  if (autoTr) {
+                     triggerLocalTranslate();
+                  } else {
+                     clampSelBox();
+                  }
+               };
+               openSelLocalTranslateRef = (txt, x, y) => {
+                  openSelBubbleAt(txt, Math.max(12, (x || 40) - 40), (y || 40) + 48, (y || 40) + 12, true);
+               };
                const showSelectionBubbleNow = (evtTarget) => {
                   try {
                      if (config.selection_popup === false) return;
@@ -20203,34 +20968,35 @@
                      if (isEditableTarget(evtTarget || document.activeElement)) { hideSel(); return; }
                      const sel = window.getSelection ? window.getSelection() : null;
                      const txt = sel ? String(sel.toString() || '').trim() : '';
-                     if (!sel || sel.isCollapsed || txt.length < 2 || txt.length > 600) { hideSel(); return; }
+                     if (!sel || sel.isCollapsed || !isEligibleSelTxt(txt)) { hideSel(); return; }
                      const rect = sel.rangeCount > 0 ? sel.getRangeAt(0).getBoundingClientRect() : null;
                      if (!rect || (rect.width === 0 && rect.height === 0)) { hideSel(); return; }
-                     selLocalTxt = txt;
-                     const zh = isZh();
-                     bTr.textContent = zh ? '翻译' : 'Translate';
-                     bSr.textContent = zh ? '搜索' : 'Search';
-                     bCp.textContent = zh ? '复制' : 'Copy';
-                     selRes.style.display = 'none';
-                     selRes.textContent = '';
-                     const vw = window.innerWidth || 1024;
-                     const vh = window.innerHeight || 720;
-                     const left = Math.max(10, Math.min(vw - 210, Math.round(rect.left + rect.width / 2 - 86)));
-                     // On mobile, place below selection so we stay clear of Android's native top selection toolbar
-                     const top = isMobilePlatform()
-                        ? (rect.bottom + 56 < vh - 72 ? Math.round(rect.bottom + 14) : Math.max(12, Math.round(rect.top - 50)))
-                        : (rect.top > 56 ? Math.round(rect.top - 44) : Math.round(rect.bottom + 10));
-                     selBox.style.left = left + 'px';
-                     selBox.style.top = Math.max(8, top) + 'px';
-                     selBox.style.display = 'flex';
+                     openSelBubbleAt(txt, rect.left + rect.width / 2 - 96, rect.top, rect.bottom, false);
                   } catch (_) {}
                };
                let selChangeTimer = null;
                document.addEventListener('mouseup', (e) => {
+                  if (e && e.button === 2) return;
                   if (config.selection_popup === false) return;
                   if (e && e.target && e.target.closest && e.target.closest('#__fynexo_host__')) return;
                   if (isEditableTarget(e && e.target)) { hideSel(); return; }
                   setTimeout(() => showSelectionBubbleNow(e && e.target), 25);
+               }, true);
+               document.addEventListener('dblclick', (e) => {
+                  if (config.selection_popup === false) return;
+                  if (e && e.target && e.target.closest && e.target.closest('#__fynexo_host__')) return;
+                  if (isEditableTarget(e && e.target)) return;
+                  setTimeout(() => showSelectionBubbleNow(e && e.target), 30);
+               }, true);
+               document.addEventListener('keyup', (e) => {
+                  if (config.selection_popup === false) return;
+                  if (!e || !e.shiftKey || !/^(Arrow|Home|End|Page)/.test(String(e.key || ''))) return;
+                  if (isEditableTarget(e.target)) return;
+                  if (selChangeTimer) clearTimeout(selChangeTimer);
+                  selChangeTimer = setTimeout(() => {
+                     selChangeTimer = null;
+                     showSelectionBubbleNow(e.target);
+                  }, 120);
                }, true);
                document.addEventListener('selectionchange', () => {
                   if (!isMobilePlatform() && window.innerWidth > 768) return;

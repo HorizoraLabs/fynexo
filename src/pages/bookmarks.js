@@ -4,8 +4,13 @@
         let config = Object.assign({ language: 'zh' }, boot.config || {});
         let activeTheme = boot.active_theme || {};
         let bookmarks = Array.isArray(boot.bookmarks) ? boot.bookmarks : [];
+        let readingList = Array.isArray(boot.reading_list) ? boot.reading_list : [];
 
+        let activeView = (typeof window !== 'undefined' && window.location && String(window.location.hash || '').toLowerCase() === '#reading')
+            ? 'reading'
+            : 'bookmarks'; // 'bookmarks' | 'reading'
         let activeFolder = '__all__'; // '__all__' | '__unfiled__' | folderName
+        let readingFilter = 'unread'; // 'all' | 'unread' | 'read'
         let searchQuery = '';
         let editingOrigUrl = null;
 
@@ -194,6 +199,11 @@
                 svg.appendChild(createSvgEl('path', { d: 'M6.5 3.5H3.8A1.3 1.3 0 0 0 2.5 4.8v7.4a1.3 1.3 0 0 0 1.3 1.3h7.4a1.3 1.3 0 0 0 1.3-1.3V9.5M9.5 2.5h4v4M13.5 2.5L7.5 8.5', stroke: 'currentColor', 'stroke-width': 1.35, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
                 return svg;
             }
+            if (kind === 'check') {
+                const svg = createSvgEl('svg', { width: 13, height: 13, viewBox: '0 0 16 16', fill: 'none' });
+                svg.appendChild(createSvgEl('path', { d: 'M3.2 8.4l3.1 3.1 6.5-6.8', stroke: 'currentColor', 'stroke-width': 1.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+                return svg;
+            }
             const svg = createSvgEl('svg', { width: 12, height: 12, viewBox: '0 0 12 12', fill: 'none' });
             svg.appendChild(createSvgEl('path', { d: 'M2.5 2.5l7 7M9.5 2.5l-7 7', stroke: 'currentColor', 'stroke-width': 1.5, 'stroke-linecap': 'round' }));
             return svg;
@@ -201,6 +211,9 @@
 
         const pageTitleEl = document.getElementById('bmPageTitle');
         const totalPillEl = document.getElementById('bmTotalPill');
+        const btnViewBookmarks = document.getElementById('btnViewBookmarks');
+        const btnViewReading = document.getElementById('btnViewReading');
+        const btnRlClearRead = document.getElementById('btnRlClearRead');
         const btnAddToggle = document.getElementById('btnBmAddToggle');
         const btnImport = document.getElementById('btnBmImport');
         const btnExport = document.getElementById('btnBmExport');
@@ -226,9 +239,15 @@
         function openEditor(existingBm) {
             const zh = isZh();
             editingOrigUrl = existingBm ? existingBm.url : null;
-            editorTitleEl.textContent = existingBm
-                ? (zh ? '编辑书签' : 'Edit bookmark')
-                : (zh ? '添加新书签' : 'Add bookmark');
+            if (activeView === 'reading' && !existingBm) {
+                editorTitleEl.textContent = zh ? '加入稍后阅读' : 'Add to Reading List';
+                inputFolder.style.display = 'none';
+            } else {
+                editorTitleEl.textContent = existingBm
+                    ? (zh ? '编辑书签' : 'Edit bookmark')
+                    : (zh ? '添加新书签' : 'Add bookmark');
+                inputFolder.style.display = '';
+            }
             inputTitle.value = existingBm ? (existingBm.title || '') : '';
             inputUrl.value = existingBm ? (existingBm.url || '') : '';
             inputFolder.value = existingBm ? (existingBm.folder || '') : (activeFolder !== '__all__' && activeFolder !== '__unfiled__' ? activeFolder : '');
@@ -252,7 +271,14 @@
             }
             const titleVal = inputTitle.value.trim();
             const folderVal = inputFolder.value.trim();
-            if (editingOrigUrl) {
+            if (activeView === 'reading' && !editingOrigUrl) {
+                const fullUrl = /^https?:\/\//i.test(urlVal) ? urlVal : 'https://' + urlVal;
+                sendIpc({
+                    type: 'ADD_READING_LIST',
+                    title: titleVal,
+                    url: fullUrl,
+                });
+            } else if (editingOrigUrl) {
                 sendIpc({
                     type: 'EDIT_BOOKMARK',
                     orig_url: editingOrigUrl,
@@ -273,12 +299,37 @@
 
         function syncI18n() {
             const zh = isZh();
-            document.title = zh ? '书签管理 — Fynexo' : 'Bookmarks — Fynexo';
-            pageTitleEl.textContent = zh ? '书签管理' : 'Bookmarks';
+            const isRl = activeView === 'reading';
+            document.title = isRl
+                ? (zh ? '稍后阅读 — Fynexo' : 'Reading List — Fynexo')
+                : (zh ? '书签管理 — Fynexo' : 'Bookmarks — Fynexo');
+            pageTitleEl.textContent = isRl
+                ? (zh ? '稍后阅读' : 'Reading List')
+                : (zh ? '书签管理' : 'Bookmarks');
+            const unreadCnt = readingList.filter((r) => r && !r.read).length;
+            if (btnViewBookmarks) {
+                btnViewBookmarks.textContent = zh ? '书签' : 'Bookmarks';
+                btnViewBookmarks.classList.toggle('active', !isRl);
+            }
+            if (btnViewReading) {
+                btnViewReading.textContent = unreadCnt > 0
+                    ? (zh ? `稍后阅读 (${unreadCnt})` : `Reading List (${unreadCnt})`)
+                    : (zh ? '稍后阅读' : 'Reading List');
+                btnViewReading.classList.toggle('active', isRl);
+            }
+            if (btnRlClearRead) {
+                const readCnt = readingList.filter((r) => r && r.read).length;
+                btnRlClearRead.style.display = isRl && readCnt > 0 ? 'inline-flex' : 'none';
+                btnRlClearRead.textContent = zh ? `清理已读 (${readCnt})` : `Clear read (${readCnt})`;
+            }
+            btnImport.style.display = isRl ? 'none' : 'inline-flex';
+            btnExport.style.display = isRl ? 'none' : 'inline-flex';
             btnAddToggle.textContent = zh ? '+ 添加' : '+ Add';
             btnImport.textContent = zh ? '导入' : 'Import';
             btnExport.textContent = zh ? '导出' : 'Export';
-            searchInput.placeholder = zh ? '搜索书签标题、网址或文件夹...' : 'Search bookmarks, URLs, or folders...';
+            searchInput.placeholder = isRl
+                ? (zh ? '搜索稍后阅读标题或网址...' : 'Search reading list titles or URLs...')
+                : (zh ? '搜索书签标题、网址或文件夹...' : 'Search bookmarks, URLs, or folders...');
             btnEditorCancel.textContent = zh ? '取消' : 'Cancel';
             btnEditorSave.textContent = zh ? '保存' : 'Save';
             inputTitle.placeholder = zh ? '名称（如 GitHub）' : 'Title (e.g. GitHub)';
@@ -287,11 +338,178 @@
             btnResetFilters.textContent = zh ? '重置筛选' : 'Reset filters';
         }
 
+        function renderReadingListView() {
+            const zh = isZh();
+            const unreadCount = readingList.filter((r) => r && !r.read).length;
+            const readCount = readingList.filter((r) => r && r.read).length;
+            if (readingFilter === 'unread' && unreadCount === 0 && readCount > 0) {
+                readingFilter = 'all';
+            }
+
+            folderBar.textContent = '';
+            const rlTabs = [
+                ['unread', zh ? '未读' : 'Unread', unreadCount],
+                ['all', zh ? '全部' : 'All', readingList.length],
+                ['read', zh ? '已读' : 'Read', readCount],
+            ];
+            rlTabs.forEach(([id, label, count]) => {
+                const chip = document.createElement('button');
+                chip.type = 'button';
+                chip.className = 'bm-chip' + (readingFilter === id ? ' active' : '');
+                chip.appendChild(document.createTextNode(label));
+                const num = document.createElement('span');
+                num.className = 'bm-chip-num';
+                num.textContent = String(count);
+                chip.appendChild(num);
+                chip.onclick = () => {
+                    readingFilter = id;
+                    renderAll();
+                };
+                folderBar.appendChild(chip);
+            });
+
+            const q = searchQuery.trim().toLowerCase();
+            const filtered = readingList.filter((r) => {
+                if (!r || !r.url) return false;
+                if (readingFilter === 'unread' && r.read) return false;
+                if (readingFilter === 'read' && !r.read) return false;
+                if (q) {
+                    const t = String(r.title || '').toLowerCase();
+                    const u = String(r.url || '').toLowerCase();
+                    if (!t.includes(q) && !u.includes(q)) return false;
+                }
+                return true;
+            });
+
+            totalPillEl.textContent = zh ? `${filtered.length} 篇` : String(filtered.length);
+            groupsContainer.textContent = '';
+
+            if (filtered.length === 0) {
+                const hasFilter = readingFilter !== 'all' || !!q;
+                emptyState.style.display = 'flex';
+                emptyTitleEl.textContent = readingList.length === 0
+                    ? (zh ? '稍后阅读列表为空' : 'Your Reading List is empty')
+                    : (zh ? '没有匹配的文章' : 'No matching reading items');
+                emptyDescEl.textContent = readingList.length === 0
+                    ? (zh ? '在任意网页右键标签页或主菜单点击「加入稍后阅读」，即可先存后看（支持云同步）。' : 'Save articles from the main menu or tab context menu to read later across devices.')
+                    : (zh ? '试试切换「全部 / 未读 / 已读」筛选或清空关键词。' : 'Try switching filters or clearing your search.');
+                btnResetFilters.style.display = hasFilter && readingList.length > 0 ? 'inline-flex' : 'none';
+                return;
+            }
+            emptyState.style.display = 'none';
+
+            const card = document.createElement('section');
+            card.className = 'bm-card';
+            const head = document.createElement('div');
+            head.className = 'bm-group-head';
+            const gt = document.createElement('span');
+            gt.className = 'bm-group-title';
+            gt.textContent = readingFilter === 'unread'
+                ? (zh ? '待阅读文章' : 'Unread articles')
+                : readingFilter === 'read'
+                  ? (zh ? '已读归档' : 'Read archive')
+                  : (zh ? '全部稍后阅读' : 'All saved articles');
+            const gc = document.createElement('span');
+            gc.className = 'bm-group-count';
+            gc.textContent = String(filtered.length);
+            head.appendChild(gt);
+            head.appendChild(gc);
+            card.appendChild(head);
+
+            filtered.forEach((item) => {
+                const row = document.createElement('div');
+                row.className = 'bm-row' + (item.read ? ' is-read' : '');
+
+                const host = formatHost(item.url);
+                row.appendChild(createBookmarkEmblem(item.url, item.title));
+
+                const main = document.createElement('div');
+                main.className = 'bm-row-main';
+                const tEl = document.createElement('div');
+                tEl.className = 'bm-row-title';
+                appendHighlighted(tEl, item.title || host, searchQuery);
+                const uEl = document.createElement('div');
+                uEl.className = 'bm-row-url';
+                uEl.title = item.url;
+                appendHighlighted(uEl, item.url.replace(/^https?:\/\//i, ''), searchQuery);
+                main.appendChild(tEl);
+                main.appendChild(uEl);
+                row.appendChild(main);
+
+                const statusTag = document.createElement('span');
+                statusTag.className = 'bm-read-badge' + (item.read ? '' : ' unread');
+                statusTag.textContent = item.read ? (zh ? '已读' : 'Read') : (zh ? '未读' : 'Unread');
+                row.appendChild(statusTag);
+
+                const acts = document.createElement('div');
+                acts.className = 'bm-row-acts';
+
+                const toggleReadBtn = document.createElement('button');
+                toggleReadBtn.type = 'button';
+                toggleReadBtn.className = 'bm-act-btn';
+                toggleReadBtn.title = item.read
+                    ? (zh ? '标为未读' : 'Mark as unread')
+                    : (zh ? '标为已读' : 'Mark as read');
+                toggleReadBtn.appendChild(createActionSvg('check'));
+                toggleReadBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    item.read = !item.read;
+                    sendIpc({ type: 'TOGGLE_READING_LIST_READ', id: item.id, url: item.url, read: item.read });
+                    renderAll();
+                };
+
+                const ntBtn = document.createElement('button');
+                ntBtn.type = 'button';
+                ntBtn.className = 'bm-act-btn';
+                ntBtn.title = zh ? '新标签页打开' : 'Open in new tab';
+                ntBtn.appendChild(createActionSvg('newtab'));
+                ntBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    if (!item.read) {
+                        item.read = true;
+                        sendIpc({ type: 'TOGGLE_READING_LIST_READ', id: item.id, url: item.url, read: true });
+                    }
+                    sendIpc({ type: 'NEW_TAB', url: item.url, title: item.title || '', background: false });
+                    renderAll();
+                };
+
+                const delBtn = document.createElement('button');
+                delBtn.type = 'button';
+                delBtn.className = 'bm-act-btn del';
+                delBtn.title = zh ? '移除' : 'Remove';
+                delBtn.appendChild(createActionSvg('del'));
+                delBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    readingList = readingList.filter((x) => x.id !== item.id && x.url !== item.url);
+                    sendIpc({ type: 'REMOVE_READING_LIST', id: item.id, url: item.url });
+                    renderAll();
+                };
+
+                acts.appendChild(toggleReadBtn);
+                acts.appendChild(ntBtn);
+                acts.appendChild(delBtn);
+                row.appendChild(acts);
+
+                row.onclick = () => {
+                    if (!item.read) {
+                        sendIpc({ type: 'TOGGLE_READING_LIST_READ', id: item.id, url: item.url, read: true });
+                    }
+                    sendIpc({ type: 'NAVIGATE', url: item.url });
+                };
+                card.appendChild(row);
+            });
+            groupsContainer.appendChild(card);
+        }
+
         function renderAll() {
             syncI18n();
             const zh = isZh();
             btnClearSearch.style.display = searchQuery.length > 0 ? 'flex' : 'none';
             if (searchKbd) searchKbd.style.display = searchQuery.length > 0 ? 'none' : '';
+            if (activeView === 'reading') {
+                renderReadingListView();
+                return;
+            }
 
             // Collect folders
             const folderCounts = Object.create(null);
@@ -540,10 +758,32 @@
         };
         btnResetFilters.onclick = () => {
             activeFolder = '__all__';
+            readingFilter = 'all';
             searchQuery = '';
             searchInput.value = '';
             renderAll();
         };
+        if (btnViewBookmarks) {
+            btnViewBookmarks.onclick = () => {
+                activeView = 'bookmarks';
+                closeEditor();
+                renderAll();
+            };
+        }
+        if (btnViewReading) {
+            btnViewReading.onclick = () => {
+                activeView = 'reading';
+                closeEditor();
+                renderAll();
+            };
+        }
+        if (btnRlClearRead) {
+            btnRlClearRead.onclick = () => {
+                readingList = readingList.filter((x) => !x.read);
+                sendIpc({ type: 'CLEAR_READ_READING_LIST' });
+                renderAll();
+            };
+        }
 
         document.addEventListener('keydown', (e) => {
             if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key || '').toLowerCase() === 'f') {
@@ -573,9 +813,20 @@
             if (payload.config) config = Object.assign(config, payload.config);
             if (payload.active_theme) activeTheme = payload.active_theme;
             if (Array.isArray(payload.bookmarks)) bookmarks = payload.bookmarks;
+            if (Array.isArray(payload.reading_list)) readingList = payload.reading_list;
             applyTheme();
             renderAll();
         };
+
+        window.addEventListener('hashchange', () => {
+            const wantReading = String((window.location && window.location.hash) || '').toLowerCase() === '#reading';
+            const nextView = wantReading ? 'reading' : 'bookmarks';
+            if (activeView !== nextView) {
+                activeView = nextView;
+                closeEditor();
+                renderAll();
+            }
+        });
 
         applyTheme();
         renderAll();
