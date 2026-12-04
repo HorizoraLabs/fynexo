@@ -965,7 +965,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 }
             }
             Event::UserEvent(UserEvent::SyncConfig) => {
+                #[cfg(target_os = "windows")]
+                let sync_prefer_dark = state_for_event
+                    .lock_safe()
+                    .resolve_active_theme()
+                    .is_dark();
                 for bw in windows.values_mut() {
+                    #[cfg(target_os = "windows")]
+                    crate::adblock::apply_windows_color_scheme(&bw.hud_webview, sync_prefer_dark);
                     let live_ids = bw.pool.live_ids();
                     let tab_urls: Vec<(usize, String)> = {
                         let tm = bw.tab_manager.lock_safe();

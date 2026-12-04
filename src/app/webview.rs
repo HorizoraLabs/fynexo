@@ -883,6 +883,8 @@ pub fn build_tab_webview(
         super::downloads::attach_windows_downloads(&webview, Arc::clone(app_state), proxy_for_win.clone());
         super::downloads::attach_windows_permissions(&webview, Arc::clone(app_state));
         super::downloads::attach_windows_fullscreen(&webview, win_id, proxy_for_win);
+        let prefer_dark = app_state.lock_safe().resolve_active_theme().is_dark();
+        adblock::apply_windows_color_scheme(&webview, prefer_dark);
     }
 
     if (default_zoom - 1.0).abs() > 0.01 {

@@ -29,6 +29,27 @@ pub struct ThemeColors {
     pub tab_inactive: String,
 }
 
+impl ThemeColors {
+    /// Returns true if this theme's background color is dark (luminance < 145).
+    pub fn is_dark(&self) -> bool {
+        let s = self.bg.trim().trim_start_matches('#');
+        let (r, g, b) = if s.len() == 6 {
+            let r = u8::from_str_radix(&s[0..2], 16).unwrap_or(12);
+            let g = u8::from_str_radix(&s[2..4], 16).unwrap_or(14);
+            let b = u8::from_str_radix(&s[4..6], 16).unwrap_or(19);
+            (r as f32, g as f32, b as f32)
+        } else if s.len() == 3 {
+            let r = u8::from_str_radix(&s[0..1], 16).unwrap_or(1) * 17;
+            let g = u8::from_str_radix(&s[1..2], 16).unwrap_or(1) * 17;
+            let b = u8::from_str_radix(&s[2..3], 16).unwrap_or(1) * 17;
+            (r as f32, g as f32, b as f32)
+        } else {
+            return true;
+        };
+        (0.299 * r + 0.587 * g + 0.114 * b) <= 145.0
+    }
+}
+
 impl Default for ThemeColors {
     fn default() -> Self {
         Self {
@@ -640,5 +661,14 @@ mod tests {
         assert_eq!(dark.colors.bg, "#0c0e13");
         assert_eq!(dark.colors.panel, "#1c212d");
         assert_eq!(dark.colors.surface, "#151923");
+    }
+
+    #[test]
+    fn theme_colors_is_dark_classifies_builtin_presets() {
+        let presets = builtin_theme_presets();
+        let dark = presets.iter().find(|t| t.id == "dark").expect("dark preset");
+        let light = presets.iter().find(|t| t.id == "light").expect("light preset");
+        assert!(dark.colors.is_dark());
+        assert!(!light.colors.is_dark());
     }
 }

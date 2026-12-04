@@ -1329,6 +1329,30 @@ pub fn apply_windows_devtools(webview: &wry::WebView, enabled: bool) {
 }
 
 #[cfg(target_os = "windows")]
+pub fn apply_windows_color_scheme(webview: &wry::WebView, prefer_dark: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2_13, COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK,
+        COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT,
+    };
+    use windows::core::Interface;
+    use wry::WebViewExtWindows;
+
+    let core_wv = webview.webview();
+    unsafe {
+        if let Ok(wv13) = core_wv.cast::<ICoreWebView2_13>() {
+            if let Ok(profile) = wv13.Profile() {
+                let scheme = if prefer_dark {
+                    COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK
+                } else {
+                    COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT
+                };
+                let _ = profile.SetPreferredColorScheme(scheme);
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
 pub fn attach_windows_resilience(
     webview: &wry::WebView,
     password_autosave: bool,

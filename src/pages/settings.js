@@ -3033,6 +3033,7 @@
                 ['btnZoomOut', '默认网页缩放比例', 'Default page zoom', '所有浏览标签页的基础缩放大小'],
                 ['btnRestoreToggle', '重启恢复上次标签与滚动位置', 'Restore tabs & scroll position', '重新启动浏览器时自动恢复上次未关闭的网页及浏览位置'],
                 ['btnConfirmCloseToggle', '关闭窗口前弹出确认提示（防误触）', 'Confirm before closing window', '点击窗口关闭按钮或按 Alt+F4 时弹出小型确认框，避免误关浏览器窗口（可在弹窗内勾选不再提示）'],
+                ['devtoolsModeGroup', '开发者工具打开方式 (F12)', 'Developer Tools open mode (F12)', '选择按 F12 或“检查元素”时，在当前窗口底部内嵌打开 DevDrawer，还是弹出原生 WebView2 独立新窗口'],
                 ['btnAllowPageEvalToggle', '允许控制台 JS 执行与原生 DevTools', 'Allow Console JS Eval & Native DevTools', '开启后可在 DevDrawer 控制台执行交互式 JS 表达式，并在 Release 构建中打开 F12 原生开发者工具（默认关闭以防恶意脚本滥用）'],
                 ['btnCustomColorsToggle', '自定义调色盘', 'Custom color palette', '可视化调节界面色彩 Token 并导出为独立主题 `.json` 文件'],
                 ['btnAdblockToggle', '网络广告与追踪拦截盾', 'Network ad & tracker shield', '内置 65+ 常见广告与追踪器域名黑名单及自定义过滤规则'],
@@ -3429,6 +3430,14 @@
 
             setSwitchState('btnRestoreToggle', config.restore_session !== false);
             setSwitchState('btnConfirmCloseToggle', config.confirm_window_close !== false);
+            const dtMode = String(config.devtools_mode || 'docked').toLowerCase() === 'window' ? 'window' : 'docked';
+            document.querySelectorAll('#devtoolsModeGroup .seg-btn').forEach((b) => {
+                const modeKey = b.dataset.dtm || 'docked';
+                b.classList.toggle('active', modeKey === dtMode);
+                b.textContent = modeKey === 'window'
+                    ? (zh ? '独立新窗口' : 'New Window')
+                    : (zh ? '当前窗口内嵌' : 'In-Window');
+            });
             setSwitchState('btnAllowPageEvalToggle', !!config.allow_page_eval);
 
             document.getElementById('btnClearHistory').textContent = historyCount > 0
@@ -3765,11 +3774,6 @@
         document.querySelectorAll('#uaModeGroup .seg-btn').forEach(btn => {
             btn.onclick = () => {
                 config.user_agent_mode = btn.dataset.ua;
-                if (window.__fynexo_android__ && typeof window.__fynexo_android__.setUserAgentMode === 'function') {
-                    try {
-                        window.__fynexo_android__.setUserAgentMode(btn.dataset.ua);
-                    } catch (_) {}
-                }
                 syncFormControls();
                 saveConfig((isZh() ? 'UA 模式：' : 'User-Agent mode: ') + btn.textContent);
             };
@@ -4422,6 +4426,15 @@
                     : (isZh() ? '已关闭窗口关闭确认（直接关闭）' : 'Window close confirmation disabled'));
             };
         }
+        document.querySelectorAll('#devtoolsModeGroup .seg-btn').forEach((b) => {
+            b.onclick = () => {
+                config.devtools_mode = b.dataset.dtm === 'window' ? 'window' : 'docked';
+                syncFormControls();
+                saveConfig(config.devtools_mode === 'window'
+                    ? (isZh() ? 'F12 已设为独立新窗口 (原生 DevTools)' : 'F12 set to separate native DevTools window')
+                    : (isZh() ? 'F12 已设为当前窗口内嵌 (DevDrawer)' : 'F12 set to in-window DevDrawer'));
+            };
+        });
         document.getElementById('btnAllowPageEvalToggle').onclick = () => {
             config.allow_page_eval = !config.allow_page_eval;
             syncFormControls();
@@ -5445,6 +5458,7 @@
             'btnSetDefaultBrowser': 'default browser windows version 默认浏览器 版本',
             'btnRestoreToggle': 'restore session tabs scroll 恢复 标签 滚动 会话',
             'btnConfirmCloseToggle': 'confirm close window exit prompt dialog accidental 关闭 防误触 确认 弹窗 退出',
+            'devtoolsModeGroup': 'devtools f12 docked in-window separate drawer 开发者工具 内嵌 独立窗口 面板',
             'btnAllowPageEvalToggle': 'devtools f12 console eval js 开发者工具 控制台 调试',
             'profilesTable': 'profile account multi user work personal 账户 配置 多开 隔离',
             'workspacesTable': 'workspace snapshot tabs save restore 工作区 快照 标签组',

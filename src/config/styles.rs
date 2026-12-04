@@ -265,7 +265,7 @@ impl Default for MobileBarStyles {
             pill_radius: "11px".to_string(),
             button_size: "38px".to_string(),
             auto_hide_on_keyboard: true,
-            auto_hide_on_scroll: false,
+            auto_hide_on_scroll: true,
             custom_css: String::new(),
         }
     }

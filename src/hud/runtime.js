@@ -120,11 +120,43 @@
    }
 
    function applyAndroidZoomNow(zoomFactor) {
-      if (!__fnxAndroidSetZoom) return;
-      const pct = Math.max(50, Math.min(250, Math.round((Number(zoomFactor) || 1.0) * 100)));
+      // Isolated page-only zoom: apply exclusively to document.body so #__fynexo_host__
+      // (mounted on document.documentElement) stays 1:1 and avoids WebView textZoom reflow lag.
+      if (IS_HUD_SHELL || IS_CONTENT_TAB || isInternalAny()) return;
+      const z = Math.max(0.5, Math.min(2.5, Math.round((Number(zoomFactor) || 1.0) * 10) / 10));
       try {
-         __fnxAndroidSetZoom(pct);
+         if (document.documentElement && document.documentElement.style.zoom) {
+            document.documentElement.style.zoom = '';
+         }
+         if (document.body) {
+            const zStr = Math.abs(z - 1.0) < 0.005 ? '' : String(z);
+            if (document.body.style.zoom !== zStr) {
+               document.body.style.zoom = zStr;
+            }
+         }
       } catch (_) {}
+   }
+
+   let zoomIpcDebounceTimer = null;
+   function scheduleZoomCommit(nextZoom, delayMs) {
+      const clamped = Math.max(0.5, Math.min(2.5, Math.round((Number(nextZoom) || 1.0) * 10) / 10));
+      config.default_zoom = clamped;
+      if (rawBaseConfig) rawBaseConfig.default_zoom = clamped;
+      applyAndroidZoomNow(clamped);
+      if (zoomIpcDebounceTimer) {
+         clearTimeout(zoomIpcDebounceTimer);
+      }
+      const wait = typeof delayMs === 'number' && delayMs >= 0 ? delayMs : 220;
+      if (wait === 0) {
+         zoomIpcDebounceTimer = null;
+         sendIpc({ type: 'SET_ZOOM', zoom: clamped });
+      } else {
+         zoomIpcDebounceTimer = setTimeout(() => {
+            zoomIpcDebounceTimer = null;
+            sendIpc({ type: 'SET_ZOOM', zoom: clamped });
+         }, wait);
+      }
+      return clamped;
    }
 
    function triggerNativeOrWindowPrint() {
@@ -2223,18 +2255,33 @@
          : '';
       const perfCss = animCss;
       const siteOv = isInt ? null : getCurrentSiteOverride();
+      let pageZoomCss = '';
       if (!IS_CONTENT_TAB) {
          try {
-            if (document.documentElement) {
-               const zVal =
-                  siteOv &&
-                  typeof siteOv.zoom === 'number' &&
-                  siteOv.zoom >= 0.5 &&
-                  siteOv.zoom <= 2.5
-                     ? String(siteOv.zoom)
-                     : '';
-               if (document.documentElement.style.zoom !== zVal) {
-                  document.documentElement.style.zoom = zVal;
+            if (document.documentElement && document.documentElement.style.zoom) {
+               document.documentElement.style.zoom = '';
+            }
+            let effZoom = 1.0;
+            if (
+               !isInt &&
+               siteOv &&
+               typeof siteOv.zoom === 'number' &&
+               siteOv.zoom >= 0.5 &&
+               siteOv.zoom <= 2.5
+            ) {
+               effZoom = siteOv.zoom;
+            } else if (!isInt && !IS_HUD_SHELL && isMobilePlatform()) {
+               const defZ = Number(config.default_zoom) || 1.0;
+               if (defZ >= 0.5 && defZ <= 2.5) effZoom = defZ;
+            }
+            const zoomApplied = !isInt && !IS_HUD_SHELL && Math.abs(effZoom - 1.0) >= 0.005;
+            if (zoomApplied) {
+               pageZoomCss = `html:not([data-fynexo-internal]) > body { zoom: ${effZoom}; }`;
+            }
+            if (document.body) {
+               const targetBodyZoom = zoomApplied ? String(effZoom) : '';
+               if (document.body.style.zoom !== targetBodyZoom) {
+                  document.body.style.zoom = targetBodyZoom;
                }
             }
          } catch (_) {}
@@ -2522,19 +2569,38 @@
             :root { --fnx-host-top-offset: 0px; --fnx-host-left-offset: 0px; }
         `;
 
-      let mobPaddingRules = '';
+      let mobTopPaddingRules = '';
+      let mobBottomClearance = '';
       if (mobTopVisible) {
-         mobPaddingRules += `padding-top: ${topH} !important;`;
+         mobTopPaddingRules += `padding-top: ${topH};`;
       }
       if (mobBarVisible) {
          if (mobPos === 'top') {
-            mobPaddingRules += `padding-top: calc(${mobH} + env(safe-area-inset-top, 0px)) !important;`;
+            mobTopPaddingRules += `padding-top: calc(${mobH} + env(safe-area-inset-top, 0px));`;
          } else {
             const mobSafeB = __FNX_MOBILE_HOST
                ? 'env(safe-area-inset-bottom, 0px)'
                : 'max(env(safe-area-inset-bottom, 0px), 12px)';
-            mobPaddingRules += `padding-bottom: calc(${mobH} + ${mobSafeB}) !important;`;
+            mobBottomClearance = `calc(${mobH} + ${mobSafeB})`;
          }
+      }
+
+      if (!IS_CONTENT_TAB && isMob && !isInt) {
+         try {
+            if (document.documentElement && document.body) {
+               const bcs = window.getComputedStyle(document.body);
+               const hcs = window.getComputedStyle(document.documentElement);
+               const isLockedMobApp =
+                  (bcs && bcs.overflowY === 'hidden') ||
+                  (hcs && hcs.overflowY === 'hidden') ||
+                  (document.documentElement.scrollHeight <= window.innerHeight + 2 &&
+                     bcs &&
+                     (bcs.display === 'flex' ||
+                        bcs.display === 'grid' ||
+                        bcs.position === 'fixed'));
+               document.documentElement.classList.toggle('fnx-mob-fixed-app', !!isLockedMobApp);
+            }
+         } catch (_) {}
       }
 
       const mobOffsetCss = !IS_CONTENT_TAB && isMob
@@ -2543,8 +2609,24 @@
                 --fnx-host-top-offset: ${mobTopVisible ? topH : mobBarVisible && mobPos === 'top' ? mobH : '0px'};
                 --fnx-host-bottom-offset: ${mobBarVisible && mobPos !== 'top' ? mobH : '0px'};
             }
-            html:not([data-fynexo-internal]) body:not(.fnx-kb-active) {
-                ${mobPaddingRules}
+            ${
+               mobBottomClearance
+                  ? `
+            html:not([data-fynexo-internal]) {
+                scroll-padding-bottom: ${mobBottomClearance};
+            }
+            html:not([data-fynexo-internal]):not(.fnx-mob-dock-hidden):not(.fnx-mob-fixed-app) body:not(.fnx-kb-active) {
+                ${mobTopPaddingRules}
+                padding-bottom: ${mobBottomClearance};
+            }
+            `
+                  : mobTopPaddingRules
+                    ? `
+            html:not([data-fynexo-internal]):not(.fnx-mob-fixed-app) body:not(.fnx-kb-active) {
+                ${mobTopPaddingRules}
+            }
+            `
+                    : ''
             }
             html:not([data-fynexo-internal]) body.fnx-kb-active {
                 padding-bottom: 0px !important;
@@ -2571,6 +2653,7 @@
       const nextCss =
          highlightCss +
          perfCss +
+         pageZoomCss +
          forceDarkCss +
          adblockCss +
          customTypographyCss +
@@ -5434,7 +5517,16 @@
             label: isZh() ? '检查元素 (DevTools)' : 'Inspect',
             shortcut: keybinds.devtools || 'F12',
             icon: 'code',
-            onClick: () => sendIpc({ type: 'OPEN_DEVTOOLS' }),
+            onClick: () => {
+               if (
+                  String(config.devtools_mode || 'docked').toLowerCase() === 'window' ||
+                  typeof toggleDevDrawerRef !== 'function'
+               ) {
+                  sendIpc({ type: 'OPEN_DEVTOOLS' });
+               } else {
+                  toggleDevDrawerRef(true);
+               }
+            },
          });
       }
 
@@ -6771,17 +6863,27 @@
       const zoomPct = Math.round((Number(config.default_zoom) || 1) * 100);
       rightGroup.appendChild(
          makeChip('−', false, () => {
-            sendIpc({ type: 'SET_ZOOM', delta: -0.1 });
+            const cur = Number(config.default_zoom) || 1.0;
+            const next = scheduleZoomCommit(cur - 0.1, 220);
+            if (typeof syncMainMenuUI === 'function') syncMainMenuUI();
+            renderHudQuickBar(quickRow, closeFn);
+            showHudToast((zh ? '缩放：' : 'Zoom: ') + Math.round(next * 100) + '%');
          }),
       );
       rightGroup.appendChild(
          makeChip(`${zoomPct}%`, zoomPct !== 100, () => {
-            sendIpc({ type: 'SET_ZOOM', zoom: 1.0 });
+            scheduleZoomCommit(1.0, 220);
+            if (typeof syncMainMenuUI === 'function') syncMainMenuUI();
+            renderHudQuickBar(quickRow, closeFn);
          }),
       );
       rightGroup.appendChild(
          makeChip('+', false, () => {
-            sendIpc({ type: 'SET_ZOOM', delta: 0.1 });
+            const cur = Number(config.default_zoom) || 1.0;
+            const next = scheduleZoomCommit(cur + 0.1, 220);
+            if (typeof syncMainMenuUI === 'function') syncMainMenuUI();
+            renderHudQuickBar(quickRow, closeFn);
+            showHudToast((zh ? '缩放：' : 'Zoom: ') + Math.round(next * 100) + '%');
          }),
       );
 
@@ -7845,7 +7947,19 @@
 
    exposeBridge('__fynexo_set_config__', function (newCfg) {
       if (!newCfg) return;
+      const prevUaMode = String(config.user_agent_mode || 'default');
+      const prevCustomUa = String(config.custom_user_agent || '');
       config = Object.assign(config, newCfg);
+      const nextUaMode = String(config.user_agent_mode || 'default');
+      const nextCustomUa = String(config.custom_user_agent || '');
+      if (
+         __fnxAndroidSetUaMode &&
+         (nextUaMode !== prevUaMode || (nextUaMode === 'custom' && nextCustomUa !== prevCustomUa))
+      ) {
+         try {
+            __fnxAndroidSetUaMode(nextUaMode);
+         } catch (_) {}
+      }
       syncAllStyles();
    });
 
@@ -9074,7 +9188,7 @@
             '新建窗口',
          );
          const newIncogWindowMenuItem = addMenuItem(
-            'shield',
+            'incognito',
             'New InPrivate window',
             keybinds.new_incognito_window || 'Ctrl+Shift+N',
             () => {
@@ -9082,6 +9196,44 @@
             },
             '新建无痕窗口',
          );
+
+         // Single-window / Mobile InPrivate mode live toggle (shown when multi-window InPrivate is unavailable)
+         const mobIncognitoItem = document.createElement('div');
+         mobIncognitoItem.className = 'fnx-menu-item';
+         mobIncognitoItem.setAttribute('role', 'menuitem');
+         mobIncognitoItem.tabIndex = 0;
+         const mobIncogLeft = document.createElement('div');
+         mobIncogLeft.style.cssText =
+            'display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1;';
+         const mobIncogIconSlot = document.createElement('span');
+         mobIncogIconSlot.className = 'fnx-menu-icon';
+         mobIncogIconSlot.appendChild(createIcon('incognito'));
+         mobIncogLeft.appendChild(mobIncogIconSlot);
+         const mobIncogLabel = document.createElement('span');
+         mobIncogLabel.className = 'fnx-menu-label';
+         mobIncogLabel.textContent = isZh() ? '无痕浏览模式' : 'InPrivate mode';
+         mobIncogLeft.appendChild(mobIncogLabel);
+         mobIncognitoItem.appendChild(mobIncogLeft);
+         const mobIncogSwitch = document.createElement('span');
+         mobIncogSwitch.className = config.incognito
+            ? 'fnx-pop-switch on'
+            : 'fnx-pop-switch';
+         mobIncognitoItem.appendChild(mobIncogSwitch);
+         mobIncognitoItem.onclick = (e) => {
+            e.stopPropagation();
+            const nextIncog = !config.incognito;
+            config.incognito = nextIncog;
+            rawBaseConfig.incognito = nextIncog;
+            sendIpc({ type: 'PATCH_HUD_PREFS', incognito: nextIncog });
+            syncMainMenuUI();
+            if (typeof syncChrome === 'function') syncChrome();
+            showHudToast(
+               isZh()
+                  ? (nextIncog ? '已开启无痕模式（不记录历史与搜索）' : '已退出无痕模式')
+                  : (nextIncog ? 'InPrivate mode on (history & searches paused)' : 'InPrivate mode off'),
+            );
+         };
+         mainMenuEl.appendChild(mobIncognitoItem);
 
          // Mobile-only quick popover launchers (desktop exposes these directly on topbar)
          const mobSiteInfoItem = addMenuItem(
@@ -9234,10 +9386,7 @@
             (e) => {
                e.stopPropagation();
                const cur = Number(config.default_zoom) || 1.0;
-               const next = Math.max(0.5, Number((cur - 0.1).toFixed(1)));
-               config.default_zoom = next;
-               applyAndroidZoomNow(next);
-               sendIpc({ type: 'SET_ZOOM', zoom: next });
+               const next = scheduleZoomCommit(cur - 0.1, 220);
                zoomValSpan.textContent = Math.round(next * 100) + '%';
             },
          );
@@ -9250,9 +9399,7 @@
          zoomValSpan.title = 'Click to reset zoom (100%)';
          zoomValSpan.onclick = (e) => {
             e.stopPropagation();
-            config.default_zoom = 1.0;
-            applyAndroidZoomNow(1.0);
-            sendIpc({ type: 'SET_ZOOM', zoom: 1.0 });
+            scheduleZoomCommit(1.0, 220);
             zoomValSpan.textContent = '100%';
          };
          const btnZoomIn = makeDesktopIconBtn(
@@ -9261,10 +9408,7 @@
             (e) => {
                e.stopPropagation();
                const cur = Number(config.default_zoom) || 1.0;
-               const next = Math.min(2.5, Number((cur + 0.1).toFixed(1)));
-               config.default_zoom = next;
-               applyAndroidZoomNow(next);
-               sendIpc({ type: 'SET_ZOOM', zoom: next });
+               const next = scheduleZoomCommit(cur + 0.1, 220);
                zoomValSpan.textContent = Math.round(next * 100) + '%';
             },
          );
@@ -9432,7 +9576,12 @@
                auto_hide_on_scroll: nextVal,
             });
             const mbEl = shadowRoot ? shadowRoot.getElementById('__fynexo_bottom_bar__') : null;
-            if (!nextVal && mbEl) mbEl.classList.remove('fnx-scroll-hidden');
+            if (!nextVal && mbEl) {
+               mbEl.classList.remove('fnx-scroll-hidden');
+               if (document.documentElement) {
+                  document.documentElement.classList.remove('fnx-mob-dock-hidden');
+               }
+            }
             sendIpc({ type: 'PATCH_HUD_PREFS', mobile_auto_hide_on_scroll: nextVal });
             syncMainMenuUI();
             showHudToast(
@@ -9834,6 +9983,13 @@
             }
             if (typeof newIncogWindowMenuItem !== 'undefined' && newIncogWindowMenuItem) {
                newIncogWindowMenuItem.style.display = showMultiWin ? '' : 'none';
+            }
+            if (typeof mobIncognitoItem !== 'undefined' && mobIncognitoItem) {
+               mobIncognitoItem.style.display = showMultiWin ? 'none' : '';
+               mobIncogLabel.textContent = zh ? '无痕浏览模式' : 'InPrivate mode';
+               mobIncogSwitch.className = config.incognito
+                  ? 'fnx-pop-switch on'
+                  : 'fnx-pop-switch';
             }
             if (typeof devDrawerMenuItem !== 'undefined' && devDrawerMenuItem) {
                const showDevItem =
@@ -14000,6 +14156,12 @@
             // Scroll-based optional bottom bar auto-hide
             let lastScrollY = window.scrollY || 0;
             let scrollAccum = 0;
+            const syncMobDockHidden = (hidden) => {
+               mobileBar.classList.toggle('fnx-scroll-hidden', !!hidden);
+               if (document.documentElement) {
+                  document.documentElement.classList.toggle('fnx-mob-dock-hidden', !!hidden);
+               }
+            };
             window.addEventListener(
                'scroll',
                () => {
@@ -14009,7 +14171,7 @@
                      isReaderOpen ||
                      !(styles.mobile_bar && styles.mobile_bar.auto_hide_on_scroll)
                   ) {
-                     mobileBar.classList.remove('fnx-scroll-hidden');
+                     syncMobDockHidden(false);
                      return;
                   }
                   const curY = Math.max(0, window.scrollY || document.documentElement.scrollTop || 0);
@@ -14017,18 +14179,18 @@
                   lastScrollY = curY;
                   if (curY <= 12) {
                      scrollAccum = 0;
-                     mobileBar.classList.remove('fnx-scroll-hidden');
+                     syncMobDockHidden(false);
                      return;
                   }
                   if ((delta > 0 && scrollAccum < 0) || (delta < 0 && scrollAccum > 0)) {
                      scrollAccum = 0;
                   }
                   scrollAccum += delta;
-                  if (scrollAccum > 42) {
-                     mobileBar.classList.add('fnx-scroll-hidden');
+                  if (scrollAccum > 36) {
+                     syncMobDockHidden(true);
                      scrollAccum = 0;
-                  } else if (scrollAccum < -18) {
-                     mobileBar.classList.remove('fnx-scroll-hidden');
+                  } else if (scrollAccum < -16) {
+                     syncMobDockHidden(false);
                      scrollAccum = 0;
                   }
                },
@@ -15796,7 +15958,10 @@
                btnF12.type = 'button';
                btnF12.className = 'fnx-pop-btn';
                btnF12.style.cssText = 'width: auto; height: 25px; padding: 0 8px; font-size: 11px;';
-               btnF12.textContent = 'F12';
+               btnF12.textContent = isZh() ? '独立窗口' : 'Pop-out';
+               btnF12.title = isZh()
+                  ? '在独立新窗口中打开原生 WebView2 DevTools'
+                  : 'Open native WebView2 DevTools in a separate window';
                btnF12.onclick = () => sendIpc({ type: 'OPEN_DEVTOOLS' });
                rightWrap.appendChild(btnF12);
             }
@@ -17891,10 +18056,15 @@
                if (matchesKeybind(e, keybinds.devtools)) {
                   e.preventDefault();
                   e.stopPropagation();
-                  if (!isMobilePlatform()) {
+                  if (
+                     !isMobilePlatform() &&
+                     String(config.devtools_mode || 'docked').toLowerCase() === 'window'
+                  ) {
                      sendIpc({ type: 'OPEN_DEVTOOLS' });
                   } else if (typeof toggleDevDrawerRef === 'function') {
                      toggleDevDrawerRef();
+                  } else if (!isMobilePlatform()) {
+                     sendIpc({ type: 'OPEN_DEVTOOLS' });
                   }
                   return;
                }
@@ -18071,6 +18241,19 @@
                scrollSaveTimer = setTimeout(flushScrollSync, 350);
             },
             { passive: true, capture: true },
+         );
+
+         window.addEventListener(
+            'wheel',
+            (e) => {
+               if (isMobilePlatform() || !(e.ctrlKey || e.metaKey) || e.altKey || !e.deltaY) return;
+               e.preventDefault();
+               const cur = Number(config.default_zoom) || 1.0;
+               const next = scheduleZoomCommit(cur + (e.deltaY < 0 ? 0.1 : -0.1), 55);
+               if (typeof syncMainMenuUI === 'function') syncMainMenuUI();
+               showHudToast((isZh() ? '缩放：' : 'Zoom: ') + Math.round(next * 100) + '%');
+            },
+            { passive: false, capture: true },
          );
 
          window.addEventListener(

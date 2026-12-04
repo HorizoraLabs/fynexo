@@ -1775,6 +1775,12 @@
             else if (devActiveTab === 'network') devNetLogs.length = 0;
             renderDevDrawerBody();
          };
+         const popBtn = document.createElement('button');
+         popBtn.type = 'button';
+         popBtn.className = 'fnx-ca-btn';
+         popBtn.textContent = isZh() ? '独立窗口' : 'Pop-out';
+         popBtn.title = isZh() ? '在新窗口中打开原生 WebView2 DevTools' : 'Open native DevTools window';
+         popBtn.onclick = () => sendIpc({ type: 'OPEN_DEVTOOLS' });
          const clsBtn = document.createElement('button');
          clsBtn.type = 'button';
          clsBtn.className = 'fnx-ca-btn';
@@ -1784,7 +1790,7 @@
             devDrawerEl.style.display = 'none';
             if (typeof reportContentPageMetaRef === 'function') reportContentPageMetaRef(true);
          };
-         right.append(clrBtn, clsBtn);
+         right.append(clrBtn, popBtn, clsBtn);
          head.append(tabs, right);
 
          devBodyEl = document.createElement('div');
@@ -2294,7 +2300,11 @@
          if (matchesKeybind(e, keybinds.devtools)) {
             e.preventDefault();
             e.stopPropagation();
-            sendIpc({ type: 'OPEN_DEVTOOLS' });
+            if (String(config.devtools_mode || 'docked').toLowerCase() === 'window') {
+               sendIpc({ type: 'OPEN_DEVTOOLS' });
+            } else {
+               toggleDevDrawer();
+            }
             return;
          }
          if (matchesKeybind(e, keybinds.dev_drawer)) {
@@ -2318,6 +2328,7 @@
          if (matchesKeybind(e, keybinds.zoom_reset)) {
             e.preventDefault();
             e.stopPropagation();
+            config.default_zoom = 1.0;
             sendIpc({ type: 'SET_ZOOM', zoom: 1.0 });
             return;
          }
@@ -2398,6 +2409,24 @@
          }
       },
       true,
+   );
+
+   let wheelZoomTimer = null;
+   window.addEventListener(
+      'wheel',
+      (e) => {
+         if (!(e.ctrlKey || e.metaKey) || e.altKey || !e.deltaY) return;
+         e.preventDefault();
+         const cur = Number(config.default_zoom) || 1.0;
+         const next = Math.max(0.5, Math.min(2.5, Number((cur + (e.deltaY < 0 ? 0.1 : -0.1)).toFixed(1))));
+         config.default_zoom = next;
+         if (wheelZoomTimer) clearTimeout(wheelZoomTimer);
+         wheelZoomTimer = setTimeout(() => {
+            wheelZoomTimer = null;
+            sendIpc({ type: 'SET_ZOOM', zoom: next });
+         }, 55);
+      },
+      { passive: false, capture: true },
    );
 
    // Apply Runtime Payload Helper

@@ -904,6 +904,8 @@
                 }
                 .fnx-menu-sep {
                     height: 1px;
+                    min-height: 1px;
+                    flex-shrink: 0;
                     background: var(--fnx-border);
                     margin: 4px -4px;
                 }

@@ -191,6 +191,15 @@
                     ['path', { d: 'M8 1.8l5 2v4.8c0 3.6-2.2 6-5 6.8-2.8-.8-5-3.2-5-6.8V3.8l5-2z', stroke: 'currentColor', 'stroke-width': '1.35', 'stroke-linejoin': 'round' }]
                 ]);
                 break;
+            case 'incognito':
+                svg = buildSvg(14, 14, '0 0 16 16', [
+                    ['path', { d: 'M2.2 8.2h11.6', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linecap': 'round' }],
+                    ['path', { d: 'M4.4 8.2L5.6 3.5a1 1 0 0 1 1-.75h2.8a1 1 0 0 1 1 .75l1.2 4.7', stroke: 'currentColor', 'stroke-width': '1.35', 'stroke-linejoin': 'round' }],
+                    ['circle', { cx: '5.5', cy: '11.4', r: '1.8', stroke: 'currentColor', 'stroke-width': '1.35' }],
+                    ['circle', { cx: '10.5', cy: '11.4', r: '1.8', stroke: 'currentColor', 'stroke-width': '1.35' }],
+                    ['path', { d: 'M7.3 11.4h1.4', stroke: 'currentColor', 'stroke-width': '1.35', 'stroke-linecap': 'round' }]
+                ]);
+                break;
             case 'media':
             case 'music':
                 svg = buildSvg(14, 14, '0 0 16 16', [

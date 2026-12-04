@@ -111,6 +111,10 @@ fn default_window_mode() -> String {
     "multi".to_string()
 }
 
+fn default_devtools_mode() -> String {
+    "docked".to_string()
+}
+
 fn default_perf_preset() -> String {
     "low".to_string()
 }
@@ -342,6 +346,8 @@ pub struct AppConfig {
     pub https_first: bool,
     #[serde(default)]
     pub allow_page_eval: bool,
+    #[serde(default = "default_devtools_mode")]
+    pub devtools_mode: String,
     #[serde(default = "default_language")]
     pub language: String,
     #[serde(default = "default_zoom_one")]
@@ -465,6 +471,7 @@ impl Default for AppConfig {
             incognito: false,
             https_first: true,
             allow_page_eval: false,
+            devtools_mode: default_devtools_mode(),
             language: default_language(),
             default_zoom: 1.0,
             user_agent_mode: "default".to_string(),
@@ -612,6 +619,13 @@ impl AppConfig {
         }
     }
 
+    pub fn normalize_devtools_mode(raw: &str) -> &'static str {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "window" | "separate" | "native" => "window",
+            _ => "docked",
+        }
+    }
+
     pub fn sanitize_perf_fields(&mut self) {
         self.tab_cache_mode = Self::normalize_tab_cache_mode(&self.tab_cache_mode).to_string();
         self.perf_preset = Self::normalize_perf_preset(&self.perf_preset).to_string();
@@ -619,6 +633,7 @@ impl AppConfig {
             Self::normalize_translate_provider(&self.translate_provider).to_string();
         self.selection_translate_lang =
             Self::normalize_selection_translate_lang(&self.selection_translate_lang).to_string();
+        self.devtools_mode = Self::normalize_devtools_mode(&self.devtools_mode).to_string();
         if self.tab_sleep_minutes > 240 {
             self.tab_sleep_minutes = 240;
         }
@@ -881,6 +896,7 @@ mod tests {
         assert!(!cfg.enforce_perf);
         assert!(cfg.https_first);
         assert!(cfg.confirm_window_close);
+        assert_eq!(cfg.devtools_mode, "docked");
         assert_eq!(cfg.window_mode, "multi");
         assert_eq!(cfg.perf_preset, "low");
         assert!(cfg.efficiency_mode);
@@ -956,5 +972,13 @@ mod tests {
         assert_eq!(cfg.mode_profiles[1].icon, "reader");
         assert_eq!(cfg.mode_profiles[2].icon, "media");
         assert_eq!(cfg.mode_profiles[3].icon, "spark");
+    }
+
+    #[test]
+    fn devtools_mode_normalization_handles_variants() {
+        assert_eq!(AppConfig::normalize_devtools_mode("window"), "window");
+        assert_eq!(AppConfig::normalize_devtools_mode("WINDOW"), "window");
+        assert_eq!(AppConfig::normalize_devtools_mode("docked"), "docked");
+        assert_eq!(AppConfig::normalize_devtools_mode("unknown"), "docked");
     }
 }
