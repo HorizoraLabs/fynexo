@@ -2,16 +2,16 @@ use std::sync::OnceLock;
 
 const PAGE_TEMPLATE: &str = include_str!("history.html");
 const FONTS_CSS: &str = include_str!("../hud/fonts.css");
-const TOKENS_CSS: &str = include_str!("../hud/tokens.css");
-const PAGE_CSS: &str = include_str!("history.css");
-const PAGE_JS: &str = include_str!("history.js");
+const TOKENS_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/hud_tokens.min.css"));
+const PAGE_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/page_history.min.css"));
+const PAGE_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/page_history.min.js"));
 
 fn assemble_template() -> String {
     let shared_prelude = format!(
         "{}\n{}\n{}",
         crate::hud::defaults::defaults_script(),
         crate::hud::defaults::internal_pages_tokens_script(),
-        include_str!("../hud/i18n.js"),
+        include_str!(concat!(env!("OUT_DIR"), "/hud_i18n.min.js")),
     );
     let combined_css = format!("{}\n{}\n{}", FONTS_CSS, TOKENS_CSS, PAGE_CSS);
     PAGE_TEMPLATE

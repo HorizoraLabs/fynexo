@@ -140,10 +140,10 @@ const INTERNAL_PAGES_TOKENS_HELPER: &str = r#"function applyGlobalDesignTokens(s
       root.style.setProperty('--r-md', fmtPx(8 * rScale));
       root.style.setProperty('--r-lg', fmtPx(12 * rScale));
       root.style.setProperty('--r-xl', fmtPx(16 * rScale));
-      root.style.setProperty('--t-2xs', fmtPx(10.5 * fScale));
-      root.style.setProperty('--t-xs', fmtPx(11.5 * fScale));
-      root.style.setProperty('--t-sm', fmtPx(12.5 * fScale));
-      root.style.setProperty('--t-md', fmtPx(13.5 * fScale));
+      root.style.setProperty('--t-2xs', fmtPx(11 * fScale));
+      root.style.setProperty('--t-xs', fmtPx(12 * fScale));
+      root.style.setProperty('--t-sm', fmtPx(13 * fScale));
+      root.style.setProperty('--t-md', fmtPx(14 * fScale));
       root.style.setProperty('--t-lg', fmtPx(16 * fScale));
       root.style.setProperty('--t-xl', fmtPx(20 * fScale));
       const incog = /^#[0-9a-f]{6}$/i.test(String(tk.incognito_accent || '').trim())
@@ -162,6 +162,18 @@ const INTERNAL_PAGES_TOKENS_HELPER: &str = r#"function applyGlobalDesignTokens(s
       const animSpd = Number.isFinite(animRaw) ? Math.max(0, Math.min(2, animRaw)) : 1;
       root.style.setProperty('--dur', Math.round(180 * animSpd) + 'ms');
       root.style.setProperty('--dur-fast', Math.round(120 * animSpd) + 'ms');
+      const instantCss = animSpd === 0 ? '*,*::before,*::after{animation-duration:0.01ms!important;transition-duration:0.01ms!important;}' : '';
+      let instEl = document.getElementById('__fynexo_instant_anim_css__');
+      if (instantCss) {
+         if (!instEl && document.head) {
+            instEl = document.createElement('style');
+            instEl.id = '__fynexo_instant_anim_css__';
+            document.head.appendChild(instEl);
+         }
+         if (instEl && instEl.textContent !== instantCss) instEl.textContent = instantCss;
+      } else if (instEl) {
+         instEl.textContent = '';
+      }
       const sbStyle = ['thin', 'hidden'].includes(String(tk.scrollbar_style || '').toLowerCase())
          ? String(tk.scrollbar_style).toLowerCase()
          : 'default';
@@ -223,4 +235,14 @@ pub fn defaults_script() -> String {
     format!(
         "const DEFAULT_ENGINES = {engines};\nconst DEFAULT_BANGS = {bangs};\nconst DEFAULT_KEYBINDS = {keybinds};\nconst DEFAULT_STYLES = {styles};\nconst DEFAULT_MODE_PROFILES = {mode_profiles};\nconst BUILTIN_THEME_COLORS = {themes};\n{SAFE_MATH_HELPER}"
     )
+}
+
+/// Slim defaults injected into external `ContentTab` webviews (only keybinds & default colors,
+/// avoiding ~10 KB of unused engines/bangs/themes/math helpers on every web page).
+pub fn content_defaults_script() -> String {
+    let keybinds =
+        serde_json::to_string(&KeybindsConfig::default()).unwrap_or_else(|_| "{}".to_string());
+    let styles =
+        serde_json::to_string(&ComponentStyles::default()).unwrap_or_else(|_| "{}".to_string());
+    format!("const DEFAULT_KEYBINDS = {keybinds};\nconst DEFAULT_STYLES = {styles};")
 }

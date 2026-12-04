@@ -345,12 +345,12 @@ impl AppState {
         if self.styles.colors.use_custom_colors {
             let custom_bg = self.styles.colors.bg.trim();
             if !custom_bg.is_empty() {
-                let mut probe = self.resolve_active_theme();
-                probe.bg = custom_bg.to_string();
-                return probe.is_dark();
+                return ThemeColors::is_dark_hex(custom_bg);
             }
         }
-        self.resolve_active_theme().is_dark()
+        self.resolve_active_theme_ref()
+            .map(ThemeColors::is_dark)
+            .unwrap_or(true)
     }
 
     fn default_theme_colors() -> &'static ThemeColors {
@@ -540,6 +540,9 @@ impl AppState {
             active_theme,
             keybinds: &self.keybinds,
             enabled_rules,
+            reader: &self.styles.reader,
+            scrollbar_style: &self.styles.tokens.scrollbar_style,
+            animation_speed: self.styles.tokens.animation_speed,
             adblock_whitelist: &self.adblock.whitelisted_domains,
             tabs,
         };

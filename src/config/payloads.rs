@@ -193,6 +193,9 @@ pub struct ContentBootPayload<'a> {
     pub active_theme: &'a ThemeColors,
     pub keybinds: &'a KeybindsConfig,
     pub enabled_rules: Vec<&'a SiteRule>,
+    pub reader: &'a super::ReaderStyles,
+    pub scrollbar_style: &'a str,
+    pub animation_speed: f32,
     #[serde(skip_serializing_if = "<[String]>::is_empty")]
     pub adblock_whitelist: &'a [String],
     #[serde(skip_serializing_if = "Option::is_none")]

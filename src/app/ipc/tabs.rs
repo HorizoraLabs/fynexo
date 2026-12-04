@@ -755,10 +755,10 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 return true;
             }
             if let Some(playing) = val["playing"].as_bool() {
-                if tab_manager
-                    .lock_safe()
-                    .set_tab_playing_audio(source_tab_id, playing)
-                {
+                let mut tm = tab_manager.lock_safe();
+                let tab_url = tm.url_and_scroll_for(source_tab_id).0;
+                let effective_playing = playing && !security::is_internal_origin(&tab_url);
+                if tm.set_tab_playing_audio(source_tab_id, effective_playing) {
                     let _ = proxy.send_event(UserEvent::SyncTabs(source_win_id));
                 }
             }

@@ -129,25 +129,44 @@ impl TabManager {
     }
 
     pub fn new(homepage: &str, incognito: bool) -> Self {
-        let first_tab = TabItem {
-            id: 1,
-            title: initial_title_for(homepage),
-            url: homepage.to_string(),
-            is_active: true,
-            scroll_y: 0.0,
-            pinned: false,
-            background_play: false,
-            muted: false,
-            playing_audio: false,
-            suspended: false,
-            group_id: String::new(),
-            private_ephemeral: false,
+        Self::new_with_urls(&[homepage.to_string()], incognito)
+    }
+
+    pub fn new_with_urls(urls: &[String], incognito: bool) -> Self {
+        let cleaned: Vec<&str> = urls
+            .iter()
+            .map(|u| u.trim())
+            .filter(|u| !u.is_empty())
+            .collect();
+        let list: Vec<&str> = if cleaned.is_empty() {
+            vec!["fynexo://newtab"]
+        } else {
+            cleaned
         };
+        let tabs: Vec<TabItem> = list
+            .iter()
+            .enumerate()
+            .map(|(idx, u)| TabItem {
+                id: idx + 1,
+                title: initial_title_for(u),
+                url: (*u).to_string(),
+                is_active: idx == 0,
+                scroll_y: 0.0,
+                pinned: false,
+                background_play: false,
+                muted: false,
+                playing_audio: false,
+                suspended: idx != 0,
+                group_id: String::new(),
+                private_ephemeral: false,
+            })
+            .collect();
+        let counter = tabs.len();
         Self {
-            tabs: vec![first_tab],
+            tabs,
             groups: Vec::new(),
             active_id: 1,
-            counter: 1,
+            counter,
             closed_tabs: Vec::new(),
             incognito,
             persist_session: true,
@@ -852,6 +871,11 @@ impl TabManager {
                     t.url.push_str(trimmed);
                     t.scroll_y = 0.0;
                     t.playing_audio = false;
+                    if trimmed.starts_with("fynexo://")
+                        || trimmed.starts_with("http://fynexo.localhost")
+                    {
+                        t.muted = false;
+                    }
                     t.private_ephemeral = false;
                     changed = true;
                 }
@@ -1227,5 +1251,29 @@ mod tests {
         m.switch_tab(id_b);
         m.close_tab(id_b, HOME, false).unwrap();
         assert_eq!(m.active_id, id_c);
+    }
+
+    #[test]
+    fn new_with_urls_preserves_exact_startup_order_and_active_first() {
+        let urls = vec![
+            "https://a.example".to_string(),
+            "https://b.example".to_string(),
+            "https://c.example".to_string(),
+            "https://d.example".to_string(),
+        ];
+        let m = TabManager::new_with_urls(&urls, false);
+        let got: Vec<&str> = m.tabs.iter().map(|t| t.url.as_str()).collect();
+        assert_eq!(
+            got,
+            vec![
+                "https://a.example",
+                "https://b.example",
+                "https://c.example",
+                "https://d.example",
+            ]
+        );
+        assert_eq!(m.active_id, m.tabs[0].id);
+        assert!(m.tabs[0].is_active && !m.tabs[0].suspended);
+        assert!(m.tabs[1..].iter().all(|t| !t.is_active && t.suspended));
     }
 }

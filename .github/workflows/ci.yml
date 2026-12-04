@@ -1,5 +1,8 @@
 name: CI
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [ main, master ]
@@ -20,6 +23,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+          targets: aarch64-linux-android
 
       - uses: Swatinem/rust-cache@v2
 
@@ -33,6 +37,9 @@ jobs:
 
       - name: Run Rust unit tests
         run: cargo test --locked
+
+      - name: Check Android Rust library compilation
+        run: cargo check --lib --target aarch64-linux-android --locked
 
       - name: Run Clippy with warnings denied
         run: cargo clippy --all-targets --locked -- -D warnings

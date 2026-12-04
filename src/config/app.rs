@@ -166,7 +166,7 @@ fn default_download_threads() -> u8 {
 }
 
 fn default_theme_schedule_mode() -> String {
-    "manual".to_string()
+    "system".to_string()
 }
 
 fn default_theme_light_id() -> String {

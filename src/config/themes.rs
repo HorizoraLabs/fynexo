@@ -30,9 +30,9 @@ pub struct ThemeColors {
 }
 
 impl ThemeColors {
-    /// Returns true if this theme's background color is dark (luminance < 145).
-    pub fn is_dark(&self) -> bool {
-        let s = self.bg.trim().trim_start_matches('#');
+    /// Returns true if the given hex color string is dark (luminance <= 145).
+    pub fn is_dark_hex(hex: &str) -> bool {
+        let s = hex.trim().trim_start_matches('#');
         if !s.is_ascii() {
             return true;
         }
@@ -51,24 +51,29 @@ impl ThemeColors {
         };
         (0.299 * r + 0.587 * g + 0.114 * b) <= 145.0
     }
+
+    /// Returns true if this theme's background color is dark (luminance <= 145).
+    pub fn is_dark(&self) -> bool {
+        Self::is_dark_hex(&self.bg)
+    }
 }
 
 impl Default for ThemeColors {
     fn default() -> Self {
         Self {
-            bg: "#0c0e13".to_string(),
-            panel: "#1c212d".to_string(),
-            surface: "#151923".to_string(),
-            elevated: "#272d3d".to_string(),
-            border: "#2c3345".to_string(),
-            border_hover: "#404a63".to_string(),
-            fg: "#f3f5f9".to_string(),
-            secondary: "#b2bacd".to_string(),
-            muted: "#838ca3".to_string(),
+            bg: "#111318".to_string(),
+            panel: "#1f232d".to_string(),
+            surface: "#181b22".to_string(),
+            elevated: "#292e3b".to_string(),
+            border: "#2e3444".to_string(),
+            border_hover: "#434b61".to_string(),
+            fg: "#dfe3ec".to_string(),
+            secondary: "#b4bccb".to_string(),
+            muted: "#8d96ab".to_string(),
             accent: "#818cf8".to_string(),
-            accent_bg: "#20254b".to_string(),
-            hover: "#222838".to_string(),
-            tab_active: "#242a3a".to_string(),
+            accent_bg: "#22274a".to_string(),
+            hover: "#252a36".to_string(),
+            tab_active: "#272c39".to_string(),
             tab_inactive: "transparent".to_string(),
         }
     }
@@ -484,7 +489,9 @@ pub fn load_all_themes() -> Vec<ThemePreset> {
                             || (preset.colors.bg.eq_ignore_ascii_case("#0b0c10")
                                 && preset.colors.panel.eq_ignore_ascii_case("#12141c"))
                             || (preset.colors.bg.eq_ignore_ascii_case("#0d0f14")
-                                && preset.colors.panel.eq_ignore_ascii_case("#141720")))
+                                && preset.colors.panel.eq_ignore_ascii_case("#141720"))
+                            || (preset.colors.bg.eq_ignore_ascii_case("#0c0e13")
+                                && preset.colors.panel.eq_ignore_ascii_case("#1c212d")))
                     {
                         preset = ThemePreset::default();
                         let _ = save_theme_preset(&preset);
@@ -744,9 +751,9 @@ mod tests {
         fs::write(&path, serde_json::to_string_pretty(&legacy).unwrap()).unwrap();
         let loaded = load_all_themes();
         let dark = loaded.into_iter().find(|t| t.id == "dark").expect("dark preset");
-        assert_eq!(dark.colors.bg, "#0c0e13");
-        assert_eq!(dark.colors.panel, "#1c212d");
-        assert_eq!(dark.colors.surface, "#151923");
+        assert_eq!(dark.colors.bg, "#111318");
+        assert_eq!(dark.colors.panel, "#1f232d");
+        assert_eq!(dark.colors.surface, "#181b22");
     }
 
     #[test]

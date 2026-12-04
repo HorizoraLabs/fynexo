@@ -645,6 +645,7 @@
 
                 const selectThisTheme = () => {
                     config.theme = item.id;
+                    config.theme_schedule_mode = 'manual';
                     activeTheme = c;
                     if (styles.colors && styles.colors.use_custom_colors) {
                         styles.colors.use_custom_colors = false;
@@ -3148,7 +3149,7 @@
                 ['perfCacheModeGroup', '后台缓存标签上限', 'Background cached tab limit', '保留多少个近期打开的普通标签在后台秒切；超出后自动回收最久未用的标签'],
                 ['selTabSleepMinutes', '闲置标签自动休眠', 'Put idle background tabs to sleep', '后台标签超过设定时间未操作后自动休眠彻底释放内存（点击标签页时自动唤醒加载）'],
                 ['btnAutoTrimToggle', '闲置工作集自动整理', 'Auto working-set RAM trim', '最小化窗口或休眠标签后自动整理主机工作集内存'],
-                ['btnReduceAnimToggle', '减弱界面与网页动画', 'Reduce UI & page animations', '禁用过渡动画与非必要动效，降低合成器开销与掉帧'],
+                ['btnReduceAnimToggle', '界面与网页动画效果', 'UI & page animations', '在右侧可选择动画质量档位，或开启开关减弱所有界面与网页过渡动画以降低合成开销'],
                 ['btnHwAccelToggle', 'GPU 硬件加速', 'GPU hardware acceleration', '启用显卡光栅化与零拷贝合成以保证视频与滚动流畅（关闭可省独显/集显显存，需重启生效）'],
                 ['btnPerfAdblockToggle', '网络广告与追踪拦截盾', 'Network Adblock Shield', '拦截臃肿广告脚本与追踪器；开启后反而能大幅加快加载并降低每标签 RAM'],
                 ['btnPerfManageExt', '内建功能模块与扩展开销', 'Built-in opt-in modules & extensions', '当前启用的高耗扩展都会增加每页内存，未启用模块为 0 内存占用'],
@@ -3628,10 +3629,11 @@
             const sbSel = document.getElementById('qsScrollbarStyle');
             if (sbSel) sbSel.value = ['thin', 'hidden'].includes(String(tk.scrollbar_style || '').toLowerCase()) ? String(tk.scrollbar_style).toLowerCase() : 'default';
             const animSel = document.getElementById('qsAnimSpeed');
-            if (animSel) {
-                const aspd = Number.isFinite(Number(tk.animation_speed)) ? Number(tk.animation_speed) : 1;
-                animSel.value = aspd === 0 ? '0' : aspd <= 0.6 ? '0.5' : aspd >= 1.3 ? '1.5' : '1';
-            }
+            const perfAnimSel = document.getElementById('selPerfAnimQuality');
+            const aspd = config.reduce_animations ? 0 : (Number.isFinite(Number(tk.animation_speed)) ? Number(tk.animation_speed) : 1);
+            const animVal = aspd === 0 ? '0' : aspd <= 0.6 ? '0.5' : aspd >= 1.3 ? '1.5' : '1';
+            if (animSel) animSel.value = animVal;
+            if (perfAnimSel) perfAnimSel.value = animVal;
             const rd = (styles && styles.reader) || {};
             const rdTh = document.getElementById('qsReaderTheme');
             if (rdTh) rdTh.value = ['paper', 'sepia', 'dark'].includes(String(rd.theme || '').toLowerCase()) ? String(rd.theme).toLowerCase() : 'auto';
@@ -3777,6 +3779,9 @@
             applySelectOptionsI18n('selSidePanelSide', { right: '右侧弹出', left: '左侧弹出' }, { right: 'Dock Right', left: 'Dock Left' }, zhTokens);
             applySelectOptionsI18n('qsScrollbarStyle', { default: '滚动条：默认', thin: '滚动条：极细', hidden: '滚动条：隐藏' }, { default: 'Scrollbar: Default', thin: 'Scrollbar: Thin', hidden: 'Scrollbar: Hidden' }, zhTokens);
             applySelectOptionsI18n('qsAnimSpeed', { '0': '动效：0x 瞬切', '0.5': '动效：0.5x 疾速', '1': '动效：1.0x 标准', '1.5': '动效：1.5x 舒缓' }, { '0': 'Motion: 0x Instant', '0.5': 'Motion: 0.5x Fast', '1': 'Motion: 1.0x Normal', '1.5': 'Motion: 1.5x Relaxed' }, zhTokens);
+            applySelectOptionsI18n('selPerfAnimQuality', { '0': '关闭（瞬切）', '0.5': '简洁快速 (0.5x)', '1': '标准流畅 (1.0x)', '1.5': '优雅舒缓 (1.5x)' }, { '0': 'Off (Instant)', '0.5': 'Fast (0.5x)', '1': 'Smooth (1.0x)', '1.5': 'Fluid (1.5x)' }, zhTokens);
+            setPlainRowI18n(document.getElementById('btnOpenFullHistory'), '查看完整历史 →', 'Full history →');
+            setPlainRowI18n(document.getElementById('btnImportAllBrowsers'), '一键导入全部', 'Import all');
             applySelectOptionsI18n('qsReaderTheme', { auto: '纸张：跟随主题', paper: '纸张：纯白', sepia: '纸张：暖黄护眼', dark: '纸张：暗夜' }, { auto: 'Theme: Auto', paper: 'Theme: Paper', sepia: 'Theme: Sepia', dark: 'Theme: Dark' }, zhTokens);
             applySelectOptionsI18n('qsReaderFont', { sans: '字体：无衬线', serif: '字体：衬线体', mono: '字体：等宽' }, { sans: 'Font: Sans', serif: 'Font: Serif', mono: 'Font: Mono' }, zhTokens);
             setPlainRowI18n(document.getElementById('lblWheelTabs'), '滚轮切标签', 'Wheel switch');
@@ -4511,9 +4516,14 @@
             const tabsTxt = (stats.live_tabs !== undefined && stats.total_tabs !== undefined)
                 ? (zh ? ` · 活跃标签 ${stats.live_tabs}/${stats.total_tabs}` : ` · Tabs ${stats.live_tabs}/${stats.total_tabs}`)
                 : '';
-            subEl.textContent = zh
-                ? `主程序 ${host} MB + 网页多进程 ${wv} MB（共 ${procs} 个进程${winTxt}${tabsTxt}）`
-                : `Host ${host} MB + WebView2 renderers ${wv} MB (${procs} processes${winTxt}${tabsTxt})`;
+            const isMob = document.documentElement.dataset.fnxPlatform === 'mobile';
+            subEl.textContent = isMob
+                ? (zh
+                    ? `应用进程内存 ${host} MB${tabsTxt}`
+                    : `App process memory ${host} MB${tabsTxt}`)
+                : (zh
+                    ? `主程序 ${host} MB + 网页多进程 ${wv} MB（共 ${procs} 个进程${winTxt}${tabsTxt}）`
+                    : `Host ${host} MB + WebView2 renderers ${wv} MB (${procs} processes${winTxt}${tabsTxt})`);
         }
 
         window.__fynexo_on_settings_perf__ = renderLivePerfTelemetry;
@@ -4737,6 +4747,10 @@
         document.getElementById('btnReduceAnimToggle').onclick = () => {
             config.reduce_animations = !config.reduce_animations;
             config.perf_preset = 'custom';
+            if (!config.reduce_animations && Number(ensureTokens().animation_speed) === 0) {
+                ensureTokens().animation_speed = 1.0;
+                sendIpc({ type: 'SAVE_STYLES', styles: styles });
+            }
             syncFormControls();
             saveConfig(config.reduce_animations
                 ? (isZh() ? '已减弱界面与网页动画' : 'Reduced animations enabled')
@@ -5903,6 +5917,10 @@
                         pinBtn.className = 'action-btn compact';
                         pinBtn.textContent = ch.pinned_to_topbar ? (zh ? '已钉顶栏' : 'Pinned') : (zh ? '钉到顶栏' : 'Pin topbar');
                         pinBtn.onclick = () => {
+                            if (!ch.pinned_to_topbar && chains.filter((x) => x && x.pinned_to_topbar).length >= 4) {
+                                showToast(zh ? '顶栏最多固定 4 个命令按钮' : 'Up to 4 command chains can be pinned to the topbar');
+                                return;
+                            }
                             chains[idx] = Object.assign({}, ch, { pinned_to_topbar: !ch.pinned_to_topbar });
                             config.command_chains = chains.slice();
                             renderPowerWorkflowsStudio();
@@ -6084,9 +6102,24 @@
         }
         const inpStartupUrlsEl = document.getElementById('inpStartupUrls');
         if (inpStartupUrlsEl) {
+            let startupUrlTimer = null;
+            const saveStartupUrls = (silent) => {
+                config.startup_urls = inpStartupUrlsEl.value
+                    .split(/\r?\n/)
+                    .map((s) => s.trim())
+                    .filter(Boolean)
+                    .map((u) => (/^[a-z][a-z0-9+.-]*:\/\//i.test(u) ? u : 'https://' + u))
+                    .slice(0, 10);
+                if (silent) sendIpc({ type: 'SAVE_CONFIG', config: config });
+                else saveConfig(isZh() ? '已保存固定启动页组' : 'Startup URLs saved');
+            };
+            inpStartupUrlsEl.oninput = () => {
+                clearTimeout(startupUrlTimer);
+                startupUrlTimer = setTimeout(() => saveStartupUrls(true), 600);
+            };
             inpStartupUrlsEl.onchange = () => {
-                config.startup_urls = inpStartupUrlsEl.value.split(/[\r\n,]+/).map((s) => s.trim()).filter(Boolean).slice(0, 10);
-                saveConfig(isZh() ? '已保存固定启动页组' : 'Startup URLs saved');
+                clearTimeout(startupUrlTimer);
+                saveStartupUrls(false);
             };
         }
         bindSelCfg('selNewTabPos', 'new_tab_position', '已更新新标签打开位置', 'New tab position updated');
@@ -6131,27 +6164,43 @@
             };
         }
         const qsAnimEl = document.getElementById('qsAnimSpeed');
+        const applyAnimSpeedChoice = (valStr) => {
+            const spd = Number(valStr);
+            const cleanSpd = Number.isFinite(spd) ? Math.max(0, Math.min(2, spd)) : 1.0;
+            ensureTokens().animation_speed = cleanSpd;
+            config.reduce_animations = cleanSpd === 0;
+            saveConfig(isZh() ? '已更新动画效果与质量' : 'Animation quality updated');
+            pushStyles(isZh() ? '已更新动画效果与质量' : 'Animation quality updated');
+        };
         if (qsAnimEl) {
-            qsAnimEl.onchange = (e) => {
-                ensureTokens().animation_speed = Number(e.target.value);
-                pushStyles(isZh() ? '已更新界面动效速度' : 'Animation speed updated');
-            };
+            qsAnimEl.onchange = (e) => applyAnimSpeedChoice(e.target.value);
+        }
+        const perfAnimSelEl = document.getElementById('selPerfAnimQuality');
+        if (perfAnimSelEl) {
+            perfAnimSelEl.onchange = (e) => applyAnimSpeedChoice(e.target.value);
         }
         const ensureReader = () => {
             styles.reader = Object.assign({ theme: 'auto', font_family: 'sans', font_size: 18, line_height: 1.75, max_width: 720 }, styles.reader || {});
             return styles.reader;
         };
         [
-            ['qsReaderTheme', 'theme', false],
-            ['qsReaderFont', 'font_family', false],
-            ['qsReaderSize', 'font_size', true],
-            ['qsReaderLineHeight', 'line_height', true],
-            ['qsReaderWidth', 'max_width', true],
-        ].forEach(([id, key, isNum]) => {
+            ['qsReaderTheme', 'theme', false, 0, 0, 'auto'],
+            ['qsReaderFont', 'font_family', false, 0, 0, 'sans'],
+            ['qsReaderSize', 'font_size', true, 14, 28, 18],
+            ['qsReaderLineHeight', 'line_height', true, 1.35, 2.3, 1.75],
+            ['qsReaderWidth', 'max_width', true, 520, 1040, 720],
+        ].forEach(([id, key, isNum, minV, maxV, fallback]) => {
             const el = document.getElementById(id);
             if (!el) return;
             el.onchange = (e) => {
-                ensureReader()[key] = isNum ? Number(e.target.value) : e.target.value;
+                if (isNum) {
+                    const raw = Number(e.target.value);
+                    const clamped = Number.isFinite(raw) ? Math.max(minV, Math.min(maxV, raw)) : fallback;
+                    ensureReader()[key] = clamped;
+                    el.value = String(clamped);
+                } else {
+                    ensureReader()[key] = e.target.value || fallback;
+                }
                 pushStyles(isZh() ? '已更新阅读模式排版' : 'Reader Mode typography updated');
             };
         });
@@ -6423,40 +6472,42 @@
             compact: {
                 msgZh: '已切换为「极简紧凑」布局',
                 msgEn: 'Applied Compact UI preset',
-                topbar: { layout: 'compact', height: '38px', titlebar_height: '40px' },
-                tabs: { height: '28px', width: '184px', border_radius: '7px', gap: '4px' },
-                address_bar: { border_radius: '8px', height: '28px' }
+                topbar: { layout: 'compact', height: '42px', titlebar_height: '44px', button_radius: '7px' },
+                tabs: { height: '32px', width: '184px', border_radius: '7px', gap: '4px' },
+                address_bar: { border_radius: '8px', height: '30px' }
             },
             deck: {
                 msgZh: '已切换为「经典双栏」布局',
                 msgEn: 'Applied Deck UI preset',
-                topbar: { layout: 'deck', height: '40px', titlebar_height: '42px' },
-                tabs: { height: '30px', width: '204px', border_radius: '8px', gap: '4px' },
-                address_bar: { border_radius: '8px', height: '29px' }
+                topbar: { layout: 'deck', height: '42px', titlebar_height: '44px', button_radius: '7px' },
+                tabs: { height: '32px', width: '204px', border_radius: '8px', gap: '4px' },
+                address_bar: { border_radius: '8px', height: '30px' }
             },
             pill: {
                 msgZh: '已切换为「大圆角胶囊」风格',
                 msgEn: 'Applied Pill UI preset',
-                topbar: { layout: 'deck', height: '42px', titlebar_height: '44px' },
+                topbar: { layout: 'deck', height: '42px', titlebar_height: '44px', button_radius: '999px' },
                 tabs: { height: '32px', width: '210px', border_radius: '999px', gap: '6px' },
                 address_bar: { border_radius: '999px', height: '30px' }
             },
             vertical: {
                 msgZh: '已切换为「左侧竖排标签栏」风格',
                 msgEn: 'Applied Vertical Sidebar preset',
-                topbar: { layout: 'vertical', vertical_width: '216px', height: '40px', titlebar_height: '42px' },
+                topbar: { layout: 'vertical', vertical_width: '216px', height: '42px', titlebar_height: '44px' },
                 tabs: { height: '32px', width: '204px', border_radius: '8px', gap: '4px' },
-                address_bar: { border_radius: '8px', height: '29px' }
+                address_bar: { border_radius: '8px', height: '30px' }
             },
             glass: {
                 msgZh: '已切换为「亚克力毛玻璃」风格',
                 msgEn: 'Applied Frosted Glass preset',
                 topbar: {
+                    height: '42px',
+                    titlebar_height: '44px',
                     background: 'color-mix(in srgb, var(--fnx-panel) 76%, transparent)',
                     custom_css: 'backdrop-filter: blur(16px) saturate(140%); -webkit-backdrop-filter: blur(16px) saturate(140%);'
                 },
-                tabs: { border_radius: '10px' },
-                address_bar: { border_radius: '10px' }
+                tabs: { height: '32px', border_radius: '10px' },
+                address_bar: { border_radius: '10px', height: '30px' }
             }
         };
 
@@ -6692,11 +6743,14 @@
             });
         }
 
+        const TRANSIENT_HIDDEN_IDS = new Set(['vaultGenBox', 'vaultEditForm', 'vaultNeverBlock']);
+
         function clearSearchHighlightsAndVisibility() {
             isSettingsSearchActive = false;
             delete document.documentElement.dataset.settingsSearch;
             viewBlocks.forEach((sec) => {
                 sec.querySelectorAll('.set-row, .set-block, .set-group-title, .perf-ram-hero, .perf-presets-grid, .mode-cards-stack, .mode-card, #builtinExtensionsList, #keybindsGrid, #builtinKeybindsGrid, #builtinExtensionsList > *, #keybindsGrid > *, #builtinKeybindsGrid > *').forEach((el) => {
+                    if (TRANSIENT_HIDDEN_IDS.has(el.id)) return;
                     el.style.display = '';
                     el.classList.remove('search-hit', 'search-hit-flash');
                 });
@@ -6717,8 +6771,13 @@
             updateSearchChromeUI(q);
             if (!q) {
                 clearSearchHighlightsAndVisibility();
+                const isStdTier = document.documentElement.dataset.settingsTier !== 'power';
                 const activeNav = navLinks.find((l) => l.classList.contains('active'));
-                switchSettingsView((activeNav && activeNav.dataset.sec) || 'sec-appearance', false, true);
+                const targetId =
+                    activeNav && !(isStdTier && activeNav.classList.contains('geek-only'))
+                        ? activeNav.dataset.sec
+                        : 'sec-appearance';
+                switchSettingsView(targetId || 'sec-appearance', false, true);
                 return;
             }
 
@@ -6744,6 +6803,7 @@
 
                 const filterUnitsIn = (rootEl, revealAllIfHeaderHit) => {
                     const units = Array.from(rootEl.children).filter((ch) =>
+                        !TRANSIENT_HIDDEN_IDS.has(ch.id) &&
                         !(isMobilePlat && ch.classList.contains('desktop-only-sec')) &&
                         !(!isMobilePlat && ch.classList.contains('mobile-only-sec')) &&
                         (ch.classList.contains('set-row') ||
@@ -6785,7 +6845,14 @@
                         for (let j = i + 1; j < children.length; j++) {
                             const nxt = children[j];
                             if (nxt.classList.contains('set-group-title')) break;
-                            if (nxt.style.display !== 'none' && !nxt.classList.contains('perf-custom-note')) {
+                            if (
+                                nxt.style.display !== 'none' &&
+                                !TRANSIENT_HIDDEN_IDS.has(nxt.id) &&
+                                !nxt.classList.contains('perf-custom-note') &&
+                                !nxt.classList.contains('standard-only-banner') &&
+                                !(isMobilePlat && nxt.classList.contains('desktop-only-sec')) &&
+                                !(!isMobilePlat && nxt.classList.contains('mobile-only-sec'))
+                            ) {
                                 hasVisibleAfter = true;
                                 break;
                             }
@@ -6875,8 +6942,17 @@
         }
 
         if (settingsSearchInp) {
+            let settingsSearchTimer = null;
             settingsSearchInp.addEventListener('input', () => {
-                applySettingsSearchFilter(settingsSearchInp.value);
+                clearTimeout(settingsSearchTimer);
+                const val = settingsSearchInp.value;
+                if (!val.trim()) {
+                    applySettingsSearchFilter('');
+                    return;
+                }
+                settingsSearchTimer = setTimeout(() => {
+                    applySettingsSearchFilter(settingsSearchInp.value);
+                }, 110);
             });
             settingsSearchInp.addEventListener('keydown', (e) => {
                 if (e.key === 'Escape') {
@@ -6931,6 +7007,10 @@
                 btnPow.setAttribute('aria-selected', next === 'power' ? 'true' : 'false');
             }
             if (next === 'standard') {
+                if (isSettingsSearchActive && settingsSearchInp) {
+                    settingsSearchInp.value = '';
+                    clearSearchHighlightsAndVisibility();
+                }
                 const activeNav = navLinks.find((l) => l.classList.contains('active'));
                 if (activeNav && activeNav.classList.contains('geek-only')) {
                     switchSettingsView('sec-appearance', true);
@@ -6948,6 +7028,19 @@
         const btnTierPowEl = document.getElementById('btnTierPower');
         if (btnTierStdEl) btnTierStdEl.onclick = () => setSettingsTier('standard', false);
         if (btnTierPowEl) btnTierPowEl.onclick = () => setSettingsTier('power', false);
+        const tierSwitchEl = document.getElementById('settingsTierSwitcher');
+        if (tierSwitchEl) {
+            tierSwitchEl.addEventListener('keydown', (e) => {
+                if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                    e.preventDefault();
+                    const cur = document.documentElement.dataset.settingsTier === 'power' ? 'power' : 'standard';
+                    const next = cur === 'power' ? 'standard' : 'power';
+                    setSettingsTier(next, false);
+                    const focusBtn = next === 'power' ? btnTierPowEl : btnTierStdEl;
+                    if (focusBtn && typeof focusBtn.focus === 'function') focusBtn.focus();
+                }
+            });
+        }
         const btnUnlockAppEl = document.getElementById('btnUnlockPowerAppearance');
         const btnUnlockGenEl = document.getElementById('btnUnlockPowerGeneral');
         if (btnUnlockAppEl) btnUnlockAppEl.onclick = () => setSettingsTier('power', false);
@@ -7528,7 +7621,7 @@
                 });
                 if (!filtered.length) {
                     const empty = document.createElement('div');
-                    empty.className = 'rc-empty';
+                    empty.className = 'rc-row-empty';
                     empty.textContent = q
                         ? (zh ? '未找到匹配的密码记录。' : 'No matching password entries.')
                         : (zh ? '密码库为空。登录网页时可一键加密保存，或点击右上角「导入 CSV」从 Chrome / Edge 迁入。' : 'Vault is empty. Save logins while browsing, or click "Import CSV" to migrate from Chrome / Edge.');
@@ -7764,11 +7857,13 @@
             setTxt('lblImpEng', '搜索引擎', 'Search engines');
 
             const box = document.getElementById('detectedBrowsersList');
+            const allBtn = document.getElementById('btnImportAllBrowsers');
+            if (allBtn) allBtn.style.display = detectedBrowsers.length >= 2 ? 'inline-flex' : 'none';
             if (!box) return;
             box.textContent = '';
             if (!detectedBrowsers.length) {
                 const empty = document.createElement('div');
-                empty.className = 'rc-empty';
+                empty.className = 'rc-row-empty';
                 empty.textContent = browsersAutoScanned
                     ? (zh ? '未在本机检测到 Chrome / Edge / Brave / Firefox 配置文件。' : 'No Chrome / Edge / Brave / Firefox profiles detected on this PC.')
                     : (zh ? '点击右上角「重新扫描」检测本机浏览器配置文件。' : 'Click "Scan browsers" to detect local browser profiles.');
@@ -7832,6 +7927,25 @@
             btnRescanEl.onclick = () => {
                 browsersAutoScanned = true;
                 sendIpc({ type: 'DETECT_BROWSER_PROFILES' });
+            };
+        }
+        const btnImportAllEl = document.getElementById('btnImportAllBrowsers');
+        if (btnImportAllEl) {
+            btnImportAllEl.onclick = () => {
+                const chk = (id) => { const el = document.getElementById(id); return el ? !!el.checked : true; };
+                sendIpc({
+                    type: 'IMPORT_BROWSER_PROFILE',
+                    profile_id: '__all__',
+                    bookmarks: chk('chkImpBm'),
+                    history: chk('chkImpHist'),
+                    search_engines: chk('chkImpEng'),
+                });
+            };
+        }
+        const btnOpenFullHistEl = document.getElementById('btnOpenFullHistory');
+        if (btnOpenFullHistEl) {
+            btnOpenFullHistEl.onclick = () => {
+                sendIpc({ type: 'NEW_TAB', url: 'fynexo://history' });
             };
         }
 

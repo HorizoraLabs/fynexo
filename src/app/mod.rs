@@ -315,11 +315,7 @@ fn spawn_browser_window(
             .map(url::normalize_logical_url)
             .collect();
         if mode_lc == "urls" && !valid_startup.is_empty() {
-            let mut m = TabManager::new(&valid_startup[0], effective_incog);
-            for extra in valid_startup.iter().skip(1) {
-                let _ = m.new_tab_with_focus(extra, false);
-            }
-            m
+            TabManager::new_with_urls(&valid_startup, effective_incog)
         } else if mode_lc == "newtab" {
             TabManager::new(&init_target, effective_incog)
         } else {
@@ -910,14 +906,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         (tm.get_state(), u, sy, bg, muted)
                     };
                     let is_full = bw.window.fullscreen().is_some();
-                    let runtime_url = if tab_id == 0 {
-                        "fynexo://settings"
-                    } else {
-                        tab_url.as_str()
-                    };
                     let rt_json_res = {
                         let st = state_for_event.lock_safe();
-                        serialize_runtime_for_win(&st, runtime_url, bw.incognito_window)
+                        if tab_id == 0 {
+                            serialize_hud_for_win(&st, bw.incognito_window)
+                        } else {
+                            serialize_runtime_for_win(&st, tab_url.as_str(), bw.incognito_window)
+                        }
                     };
                     let tabs_json_res = serde_json::to_string(&tab_state);
                     if let (Ok(rt_json), Ok(tabs_json)) = (rt_json_res, tabs_json_res) {
@@ -1046,24 +1041,28 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         let mut external_payload: Option<(String, u64)> = None;
                         #[allow(unused_mut)]
                         let mut hud_script: Option<String> = None;
-                        if let Ok(hud_json) =
-                            serialize_runtime_for_win(&st, "fynexo://settings", bw.incognito_window)
-                        {
-                            let h = crate::util::fnv1a_hash64(hud_json.as_bytes());
-                            internal_payload = Some((hud_json.clone(), h));
-                            #[cfg(target_os = "windows")]
-                            {
-                                hud_script = Some(format!(
-                                    "window.__fynexo_set_runtime__ && window.__fynexo_set_runtime__({}, {});",
-                                    hud_json, bridge_tok_js
-                                ));
-                            }
+                        #[cfg(target_os = "windows")]
+                        if let Ok(hud_json) = serialize_hud_for_win(&st, bw.incognito_window) {
+                            hud_script = Some(format!(
+                                "window.__fynexo_set_runtime__ && window.__fynexo_set_runtime__({}, {});",
+                                hud_json, bridge_tok_js
+                            ));
                         }
                         let mut updates = Vec::with_capacity(tab_urls.len());
                         for (tid, tab_url) in tab_urls {
                             let z = effective_zoom_for_url(&st, &tab_url);
                             let is_int = security::is_internal_origin(&tab_url);
                             let cached = if is_int {
+                                if internal_payload.is_none() {
+                                    if let Ok(json) = serialize_runtime_for_win(
+                                        &st,
+                                        "fynexo://settings",
+                                        bw.incognito_window,
+                                    ) {
+                                        let h = crate::util::fnv1a_hash64(json.as_bytes());
+                                        internal_payload = Some((json, h));
+                                    }
+                                }
                                 internal_payload.clone()
                             } else {
                                 if external_payload.is_none() {
@@ -3626,17 +3625,53 @@ fn perform_switch_tab(
 
     if bw.pool.contains(id) {
         bw.pool.unpark_active(id, bridge_tok_js);
+        let (need_adblock, need_ua, rt_json_opt) = {
+            let st = app_state.lock_safe();
+            let need_ab = bw.pool.should_sync_adblock(id, adblock::filter_generation());
+            let ua_opt = st.config.resolved_user_agent();
+            let ua_hash = match ua_opt.as_deref() {
+                Some(u) if !u.trim().is_empty() => crate::util::fnv1a_hash64(u.as_bytes()),
+                _ => 0,
+            };
+            let need_u = bw.pool.should_sync_ua(id, ua_hash);
+            let rt_opt = serialize_runtime_for_win(&st, url, bw.incognito_window)
+                .ok()
+                .filter(|json| {
+                    let h = crate::util::fnv1a_hash64(json.as_bytes());
+                    bw.pool.should_push_runtime(id, h)
+                });
+            (need_ab, need_u, rt_opt)
+        };
         if let Some(wv) = bw.pool.get_webview(id) {
             {
                 let st = app_state.lock_safe();
-                sync_foreground_env(
-                    wv,
-                    &st,
-                    bw.window.fullscreen().is_some(),
-                    bridge_tok_js,
-                    Some(url),
-                    bw.incognito_window,
-                );
+                let zoom_factor = effective_zoom_for_url(&st, url);
+                let _ = wv.zoom(zoom_factor);
+                #[cfg(target_os = "windows")]
+                {
+                    if need_adblock {
+                        adblock::sync_windows_custom_filters(wv, &st.adblock);
+                    }
+                    if need_ua {
+                        let ua = st.config.resolved_user_agent();
+                        adblock::apply_windows_user_agent(wv, ua.as_deref());
+                    }
+                }
+                #[cfg(not(target_os = "windows"))]
+                let _ = (need_adblock, need_ua);
+                let mut scripts = String::new();
+                if let Some(rt_json) = rt_json_opt {
+                    scripts.push_str(&format!(
+                        "window.__fynexo_set_runtime__ && window.__fynexo_set_runtime__({}, {}); ",
+                        rt_json, bridge_tok_js
+                    ));
+                }
+                scripts.push_str(&format!(
+                    "window.__fynexo_set_fullscreen__ && window.__fynexo_set_fullscreen__({}, {});",
+                    if bw.window.fullscreen().is_some() { "true" } else { "false" },
+                    bridge_tok_js
+                ));
+                let _ = wv.evaluate_script(&scripts);
             }
             sync_tabs_and_mute(wv, &tab_state, is_tab_muted, bridge_tok_js);
             if self::url::normalize_logical_url(url) == "fynexo://settings" {
@@ -3945,6 +3980,56 @@ fn eval_on_active_and_visible(
     }
 }
 
+/// Serialize the lightweight, secret-redacted `HudBootPayload` for `hud_webview`
+/// (avoiding full `RuntimePayload` clones, workspace disk reads, and unredacted secrets).
+fn serialize_hud_for_win(
+    state: &AppState,
+    win_incognito: bool,
+) -> Result<String, serde_json::Error> {
+    if win_incognito && !state.config.incognito {
+        let mut cfg = state.config.redacted_for_external();
+        cfg.incognito = true;
+        let active_theme = state
+            .resolve_active_theme_ref()
+            .cloned()
+            .unwrap_or_default();
+        let enabled_rules: Vec<&crate::config::SiteRule> =
+            state.site_rules.iter().filter(|r| r.enabled).collect();
+        let history_slice = &state.userdata.history[..state.userdata.history.len().min(25)];
+        let searches_slice =
+            &state.userdata.recent_searches[..state.userdata.recent_searches.len().min(20)];
+        let chrome_extensions: Vec<crate::chrome_ext::HudChromeExtension> = state
+            .chrome_extensions
+            .iter()
+            .map(crate::chrome_ext::HudChromeExtension::from)
+            .collect();
+        let ui_downloads = state.downloads_for_ui();
+        let slim = crate::config::HudBootPayload {
+            config: &cfg,
+            styles: &state.styles,
+            active_theme: &active_theme,
+            keybinds: &state.keybinds,
+            enabled_rules,
+            bookmarks: &state.userdata.bookmarks,
+            history: history_slice,
+            recent_searches: searches_slice,
+            tabs: None,
+            mode_themes: crate::config::collect_mode_themes(&cfg, &state.themes),
+            downloads: &ui_downloads[..ui_downloads.len().min(30)],
+            chrome_extensions,
+            chrome_ext_engine_active: state.boot_chrome_ext_enabled,
+            site_permissions: &state.site_permissions.origins,
+            profiles: &state.profiles,
+            active_profile_id: &state.active_profile_id,
+            shared_tabs: &state.userdata.shared_tabs,
+            reading_list: &state.userdata.reading_list,
+        };
+        serde_json::to_string(&slim)
+    } else {
+        state.hud_json_with_tabs(None)
+    }
+}
+
 /// Only send full `RuntimePayload` to internal Fynexo pages; external websites receive stripped `HudBootPayload`.
 /// When a secondary window is opened in InPrivate mode, `incognito` is reflected in that window's payload only.
 fn serialize_runtime_for_win(
@@ -3976,6 +4061,9 @@ fn serialize_runtime_for_win(
                 active_theme: &active_theme,
                 keybinds: &state.keybinds,
                 enabled_rules,
+                reader: &state.styles.reader,
+                scrollbar_style: &state.styles.tokens.scrollbar_style,
+                animation_speed: state.styles.tokens.animation_speed,
                 adblock_whitelist: &state.adblock.whitelisted_domains,
                 tabs: None,
             };

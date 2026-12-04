@@ -620,9 +620,11 @@
             }
         }
 
+        let histSearchTimer = null;
         searchInput.addEventListener('input', () => {
             searchQuery = searchInput.value;
-            renderAll();
+            clearTimeout(histSearchTimer);
+            histSearchTimer = setTimeout(() => renderAll(), 100);
         });
         btnClearSearch.onclick = () => {
             searchInput.value = '';

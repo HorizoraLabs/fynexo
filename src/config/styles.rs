@@ -156,13 +156,19 @@ pub fn sanitize_ui_font_family(raw: &str) -> String {
 /// Sanitize user CSS injected inside a `<style>` tag so it cannot break out of `<style>` or exceed 64 KB.
 pub fn sanitize_user_css_block(raw: &str) -> String {
     let mut s = raw.replace('\0', "");
-    // Prevent `</style` breakout in HTML templates (case-insensitive)
-    loop {
-        let lower = s.to_ascii_lowercase();
-        let Some(idx) = lower.find("</style") else {
-            break;
-        };
-        s.replace_range(idx..idx + 7, "/* blocked */");
+    // Prevent `</style` breakout in HTML templates (case-insensitive) in O(N)
+    let lower = s.to_ascii_lowercase();
+    if lower.contains("</style") {
+        let mut out = String::with_capacity(s.len() + 32);
+        let mut cursor = 0usize;
+        while let Some(rel) = lower[cursor..].find("</style") {
+            let idx = cursor + rel;
+            out.push_str(&s[cursor..idx]);
+            out.push_str("/* blocked */");
+            cursor = idx + 7;
+        }
+        out.push_str(&s[cursor..]);
+        s = out;
     }
     if s.len() > 65_536 {
         let mut end = 65_536;
@@ -359,8 +365,8 @@ impl Default for TopbarStyles {
             visible_on_mobile: false,
             layout: "deck".to_string(),
             bookmarks_bar: "always".to_string(),
-            height: "36px".to_string(),
-            titlebar_height: "38px".to_string(),
+            height: "42px".to_string(),
+            titlebar_height: "44px".to_string(),
             vertical_width: "216px".to_string(),
             vertical_side: default_vertical_side(),
             vertical_auto_expand: false,
@@ -398,7 +404,7 @@ pub struct TabStyles {
 impl Default for TabStyles {
     fn default() -> Self {
         Self {
-            height: "28px".to_string(),
+            height: "32px".to_string(),
             width: "204px".to_string(),
             min_width: "88px".to_string(),
             gap: "4px".to_string(),
@@ -763,7 +769,9 @@ impl ComponentStyles {
                             || (styles.colors.bg.eq_ignore_ascii_case("#0b0c10")
                                 && styles.colors.panel.eq_ignore_ascii_case("#12141c"))
                             || (styles.colors.bg.eq_ignore_ascii_case("#0d0f14")
-                                && styles.colors.panel.eq_ignore_ascii_case("#141720")))
+                                && styles.colors.panel.eq_ignore_ascii_case("#141720"))
+                            || (styles.colors.bg.eq_ignore_ascii_case("#0c0e13")
+                                && styles.colors.panel.eq_ignore_ascii_case("#1c212d")))
                     {
                         styles.colors = ColorStyles::default();
                         migrated = true;
@@ -885,23 +893,28 @@ pub fn read_user_font_bytes(filename: &str) -> Option<(Vec<u8>, &'static str)> {
     } else {
         return None;
     };
-    let primary = user_fonts_dir().join(filename);
-    if primary.is_file() {
-        if let Ok(bytes) = fs::read(&primary) {
-            if !bytes.is_empty() && bytes.len() <= 16 * 1024 * 1024 {
-                return Some((bytes, mime));
-            }
+    const MAX_FONT_BYTES: u64 = 16 * 1024 * 1024;
+    let try_read_bounded = |p: &PathBuf| -> Option<Vec<u8>> {
+        let meta = fs::metadata(p).ok()?;
+        if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_FONT_BYTES {
+            return None;
         }
+        let bytes = fs::read(p).ok()?;
+        if !bytes.is_empty() && (bytes.len() as u64) <= MAX_FONT_BYTES {
+            Some(bytes)
+        } else {
+            None
+        }
+    };
+    let primary = user_fonts_dir().join(filename);
+    if let Some(bytes) = try_read_bounded(&primary) {
+        return Some((bytes, mime));
     }
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let local = PathBuf::from("fonts").join(filename);
-        if local.is_file() {
-            if let Ok(bytes) = fs::read(&local) {
-                if !bytes.is_empty() && bytes.len() <= 16 * 1024 * 1024 {
-                    return Some((bytes, mime));
-                }
-            }
+        if let Some(bytes) = try_read_bounded(&local) {
+            return Some((bytes, mime));
         }
     }
     None
@@ -950,9 +963,9 @@ mod tests {
         fs::write(ComponentStyles::styles_path(), serde_json::to_string_pretty(&legacy).unwrap())
             .unwrap();
         let loaded = ComponentStyles::load();
-        assert_eq!(loaded.colors.bg, "#0c0e13");
-        assert_eq!(loaded.colors.panel, "#1c212d");
-        assert_eq!(loaded.colors.surface, "#151923");
+        assert_eq!(loaded.colors.bg, "#111318");
+        assert_eq!(loaded.colors.panel, "#1f232d");
+        assert_eq!(loaded.colors.surface, "#181b22");
 
         let custom = serde_json::json!({
             "colors": {

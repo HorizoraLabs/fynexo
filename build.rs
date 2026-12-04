@@ -372,6 +372,11 @@ fn generate_minified_hud_assets() {
         ("src/hud/scriptforge.js", "hud_scriptforge.min.js"),
         ("src/hud/extensions.js", "hud_extensions.min.js"),
         ("src/hud/force_dark.js", "hud_force_dark.min.js"),
+        ("src/pages/newtab.js", "page_newtab.min.js"),
+        ("src/pages/settings.js", "page_settings.min.js"),
+        ("src/pages/bookmarks.js", "page_bookmarks.min.js"),
+        ("src/pages/history.js", "page_history.min.js"),
+        ("src/pages/downloads.js", "page_downloads.min.js"),
     ];
     for (src_rel, out_name) in js_files {
         println!("cargo:rerun-if-changed={}", src_rel);
@@ -386,6 +391,11 @@ fn generate_minified_hud_assets() {
         ("src/hud/tokens.css", "hud_tokens.min.css"),
         ("src/hud/styles.css", "hud_styles.min.css"),
         ("src/hud/content_styles.css", "hud_content_styles.min.css"),
+        ("src/pages/newtab.css", "page_newtab.min.css"),
+        ("src/pages/settings.css", "page_settings.min.css"),
+        ("src/pages/bookmarks.css", "page_bookmarks.min.css"),
+        ("src/pages/history.css", "page_history.min.css"),
+        ("src/pages/downloads.css", "page_downloads.min.css"),
     ];
     for (src_rel, out_name) in css_files {
         println!("cargo:rerun-if-changed={}", src_rel);

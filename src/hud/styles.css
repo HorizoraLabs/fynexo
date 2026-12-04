@@ -463,11 +463,91 @@
                 .fnx-tab-item.suspended:not(.active):hover .fnx-tab-title {
                     opacity: 1;
                 }
-                .fnx-tab-item.dragging {
-                    opacity: 0.42;
+                .fnx-tab-item {
+                    transition: transform var(--dur-fast, 120ms) cubic-bezier(0.22, 1, 0.36, 1), background var(--dur-fast, 120ms) ease, color var(--dur-fast, 120ms) ease, border-color var(--dur-fast, 120ms) ease;
                 }
-                .fnx-tab-item.drag-over {
-                    border-left: 2px solid var(--fnx-accent) !important;
+                .fnx-tab-item.dragging {
+                    opacity: 0.38;
+                    transform: scale(0.96);
+                }
+                .fnx-tab-item.drag-over-before {
+                    transform: translateX(7px);
+                    box-shadow: -3px 0 0 0 var(--fnx-accent), -4px 0 12px color-mix(in srgb, var(--fnx-accent) 45%, transparent) !important;
+                }
+                .fnx-tab-item.drag-over-after {
+                    transform: translateX(-7px);
+                    box-shadow: 3px 0 0 0 var(--fnx-accent), 4px 0 12px color-mix(in srgb, var(--fnx-accent) 45%, transparent) !important;
+                }
+                .fnx-tab-item.drag-shift-prev {
+                    transform: translateX(-6px);
+                }
+                .fnx-tab-item.drag-shift-next {
+                    transform: translateX(6px);
+                }
+                #__fynexo_topbar__.fnx-layout-vertical .fnx-tab-item.drag-over-before {
+                    transform: translateY(5px);
+                    box-shadow: 0 -3px 0 0 var(--fnx-accent) !important;
+                }
+                #__fynexo_topbar__.fnx-layout-vertical .fnx-tab-item.drag-over-after {
+                    transform: translateY(-5px);
+                    box-shadow: 0 3px 0 0 var(--fnx-accent) !important;
+                }
+                #__fynexo_topbar__.fnx-layout-vertical .fnx-tab-item.drag-shift-prev {
+                    transform: translateY(-4px);
+                }
+                #__fynexo_topbar__.fnx-layout-vertical .fnx-tab-item.drag-shift-next {
+                    transform: translateY(4px);
+                }
+                /* Bookmarks Bar Chrome-style drag shift */
+                .fnx-bm-pill {
+                    transition: transform var(--dur-fast, 120ms) cubic-bezier(0.22, 1, 0.36, 1), background var(--dur-fast, 120ms) ease, color var(--dur-fast, 120ms) ease;
+                }
+                .fnx-bm-pill.dragging {
+                    opacity: 0.4;
+                    transform: scale(0.95);
+                }
+                .fnx-bm-pill.fnx-bm-drag-before {
+                    transform: translateX(7px);
+                    box-shadow: -3px 0 0 0 var(--fnx-accent), -3px 0 10px color-mix(in srgb, var(--fnx-accent) 45%, transparent) !important;
+                }
+                .fnx-bm-pill.fnx-bm-drag-after {
+                    transform: translateX(-7px);
+                    box-shadow: 3px 0 0 0 var(--fnx-accent), 3px 0 10px color-mix(in srgb, var(--fnx-accent) 45%, transparent) !important;
+                }
+                .fnx-bm-pill.fnx-bm-shift-prev {
+                    transform: translateX(-6px);
+                }
+                .fnx-bm-pill.fnx-bm-shift-next {
+                    transform: translateX(6px);
+                }
+                /* First-run Welcome HUD chrome guard (keeps window min/max/close clickable) */
+                #__fynexo_shell__.fnx-onboarding-lock #__fynexo_tabs_deck_cluster__,
+                #__fynexo_shell__.fnx-onboarding-lock #__fynexo_nav_row__,
+                #__fynexo_shell__.fnx-onboarding-lock #__fynexo_bookmarks_bar__ {
+                    opacity: 0.42;
+                    pointer-events: none !important;
+                    transition: opacity var(--dur, 180ms) ease;
+                }
+                /* Smooth GPU micro-animations for HUD popovers & modal cards */
+                @keyframes fnxPopReveal {
+                    from { opacity: 0; transform: translateY(-5px) scale(0.985); }
+                    to { opacity: 1; transform: translateY(0) scale(1); }
+                }
+                @keyframes fnxModalReveal {
+                    from { opacity: 0; transform: translateY(8px) scale(0.98); }
+                    to { opacity: 1; transform: translateY(0) scale(1); }
+                }
+                .fnx-nav-popover.open,
+                #__fynexo_main_menu__.open,
+                #__fynexo_inline_dropdown__.open {
+                    animation: fnxPopReveal var(--dur-fast, 120ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+                }
+                #__fynexo_hud_card__,
+                #__fynexo_history_card__,
+                #__fynexo_prompt_card__,
+                #__fynexo_clear_data_card__,
+                #__fynexo_qr_card__ {
+                    animation: fnxModalReveal var(--dur, 180ms) cubic-bezier(0.22, 1, 0.36, 1) both;
                 }
                 #__fynexo_tabs_container__.fnx-tabs-crowded .fnx-tab-item:not(.active) .fnx-tab-close {
                     display: none;
@@ -1493,7 +1573,7 @@
 
                 /* Side Panel Left Docking */
                 #__fynexo_side_panel__[data-sp-side="left"] {
-                    left: 0 !important;
+                    left: var(--fnx-sp-left-offset, 0px) !important;
                     right: auto !important;
                     border-left: none !important;
                     border-right: 1px solid var(--fnx-border) !important;

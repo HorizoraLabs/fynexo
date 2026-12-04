@@ -798,7 +798,9 @@
                 const rmLabel = isZh() ? '移除常用网站' : 'Remove shortcut';
                 del.title = rmLabel;
                 del.setAttribute('aria-label', rmLabel);
-                del.appendChild(createIcon('closeSmall'));
+                const delSvg = createSvgEl('svg', { width: 10, height: 10, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' });
+                delSvg.appendChild(createSvgEl('path', { d: 'M4.5 4.5l7 7M11.5 4.5l-7 7', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linecap': 'round' }));
+                del.appendChild(delSvg);
                 del.onclick = (e) => {
                     e.stopPropagation();
                     sendIpc({ type: 'REMOVE_BOOKMARK', url: bm.url });
@@ -2138,32 +2140,42 @@
             if (themeLbl) themeLbl.textContent = zh ? '外观主题' : 'Theme Palette';
             const themeNames = {
                 dark: zh ? '深空曜石' : 'Obsidian',
-                light: zh ? '清朗日光' : 'Daylight',
-                nord: zh ? '北欧冰川' : 'Nord',
-                oled: zh ? 'OLED 纯黑' : 'OLED Pure',
+                light: zh ? '清朗日光' : 'Alabaster',
+                nord: zh ? '北欧冰川' : 'Fjord',
+                oled: zh ? '极夜炭黑' : 'Carbon',
+                matrix: zh ? '翠影深林' : 'Veridian',
             };
             document.querySelectorAll('[data-ob-tname]').forEach((el) => {
                 const k = el.getAttribute('data-ob-tname');
                 if (themeNames[k]) el.textContent = themeNames[k];
             });
             const nsfwLbl = document.getElementById('ntObNsfwLabel');
-            if (nsfwLbl) nsfwLbl.textContent = zh ? '18+ 智能历史无痕过滤' : '18+ Automatic Privacy Filter';
+            if (nsfwLbl) nsfwLbl.textContent = zh ? '智能隐私历史过滤' : 'Smart Privacy History Filter';
             const nsfwHint = document.getElementById('ntObNsfwHint');
             if (nsfwHint) {
                 nsfwHint.textContent = zh
-                    ? '自动过滤成人站点，不写入历史记录、最近访问与重启恢复列表。'
-                    : 'Automatically omit adult sites from browsing history, recent lists, and session restore.';
+                    ? '自动过滤敏感隐私站点，不写入浏览历史、最近访问与重启恢复列表。'
+                    : 'Automatically omit sensitive sites from browsing history, recent lists, and session restore.';
             }
             const importLbl = document.getElementById('ntObImportLabel');
-            if (importLbl) importLbl.textContent = zh ? '导入现有书签与密码' : 'Bring your bookmarks & passwords';
+            if (importLbl) importLbl.textContent = zh ? '一键迁移现有浏览器数据' : 'One-Click Browser Migration';
             const importHint = document.getElementById('ntObImportHint');
             if (importHint) {
                 importHint.textContent = zh
-                    ? '支持从 Chrome、Edge、Brave、Firefox 本地一键安全迁移。'
-                    : 'One-click local import from Chrome, Edge, Brave, or Firefox in Settings.';
+                    ? '自动检测本机 Chrome、Edge、Brave、Firefox，勾选资料在此直接导入。'
+                    : 'Automatically detect Chrome, Edge, Brave, or Firefox and import directly here.';
             }
-            const importBtn = document.getElementById('ntObImportBtn');
-            if (importBtn) importBtn.textContent = zh ? '前往导入' : 'Open Import';
+            const rescanBtn = document.getElementById('ntObRescanBtn');
+            if (rescanBtn) rescanBtn.textContent = zh ? '重新检测' : 'Scan';
+            const impAllBtn = document.getElementById('ntObImportAllBtn');
+            if (impAllBtn) impAllBtn.textContent = zh ? '一键导入全部' : 'Import All';
+            const chkBmLbl = document.getElementById('ntObChkBmLbl');
+            if (chkBmLbl) chkBmLbl.textContent = zh ? '书签' : 'Bookmarks';
+            const chkHistLbl = document.getElementById('ntObChkHistLbl');
+            if (chkHistLbl) chkHistLbl.textContent = zh ? '浏览历史' : 'History';
+            const chkEngLbl = document.getElementById('ntObChkEngLbl');
+            if (chkEngLbl) chkEngLbl.textContent = zh ? '搜索引擎' : 'Search Engines';
+            renderObBrowserList();
             const engLbl = document.getElementById('ntObEngineLabel');
             if (engLbl) engLbl.textContent = zh ? '默认搜索引擎' : 'Default Search Engine';
             const tipCmd = document.getElementById('ntObTipCmd');
@@ -2210,6 +2222,87 @@
             }
         }
 
+        let obDetectedBrowsers = [];
+        let obBrowsersScanned = false;
+
+        function getObImportOpts() {
+            const bm = document.getElementById('ntObChkBm');
+            const hi = document.getElementById('ntObChkHist');
+            const eg = document.getElementById('ntObChkEng');
+            return {
+                bookmarks: bm ? !!bm.checked : true,
+                history: hi ? !!hi.checked : true,
+                search_engines: eg ? !!eg.checked : true,
+            };
+        }
+
+        function renderObBrowserList() {
+            const box = document.getElementById('ntObBrowserList');
+            const allBtn = document.getElementById('ntObImportAllBtn');
+            if (!box) return;
+            const zh = isZh();
+            box.textContent = '';
+            if (allBtn) allBtn.style.display = obDetectedBrowsers.length >= 2 ? 'inline-flex' : 'none';
+            if (!obDetectedBrowsers.length) {
+                const empty = document.createElement('div');
+                empty.className = 'nt-ob-browser-empty';
+                empty.textContent = obBrowsersScanned
+                    ? (zh ? '未在本机检测到 Chrome / Edge / Brave / Firefox 配置文件（稍后也可在设置页手动导入文件）。' : 'No Chrome / Edge / Brave / Firefox profiles detected (manual file import is also available in Settings).')
+                    : (zh ? '正在检测本机浏览器...' : 'Scanning installed browsers...');
+                box.appendChild(empty);
+                return;
+            }
+            obDetectedBrowsers.forEach((prof) => {
+                const row = document.createElement('div');
+                row.className = 'nt-ob-browser-row';
+                const meta = document.createElement('div');
+                meta.className = 'nt-ob-browser-meta';
+                const nm = document.createElement('div');
+                nm.className = 'nt-ob-browser-name';
+                nm.textContent = prof.display_name || prof.browser;
+                const sub = document.createElement('div');
+                sub.className = 'nt-ob-browser-sub';
+                const tags = [];
+                if (prof.has_bookmarks) tags.push(prof.bookmark_count_hint > 0 ? (zh ? `${prof.bookmark_count_hint} 书签` : `${prof.bookmark_count_hint} bookmarks`) : (zh ? '书签' : 'Bookmarks'));
+                if (prof.has_history) tags.push(zh ? '历史' : 'History');
+                if (prof.has_search_engines) tags.push(zh ? '搜索引擎' : 'Engines');
+                sub.textContent = tags.join(' · ');
+                meta.append(nm, sub);
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'nt-onboard-secondary-btn compact';
+                btn.textContent = zh ? '导入' : 'Import';
+                btn.onclick = () => {
+                    const opts = getObImportOpts();
+                    sendIpc({
+                        type: 'IMPORT_BROWSER_PROFILE',
+                        profile_id: prof.id,
+                        bookmarks: opts.bookmarks,
+                        history: opts.history,
+                        search_engines: opts.search_engines,
+                    });
+                };
+                row.append(meta, btn);
+                box.appendChild(row);
+            });
+        }
+
+        window.__fynexo_on_detected_browsers__ = function (list) {
+            obBrowsersScanned = true;
+            obDetectedBrowsers = Array.isArray(list) ? list : [];
+            renderObBrowserList();
+        };
+
+        window.__fynexo_on_browser_import_done__ = function (summary) {
+            const stEl = document.getElementById('ntObImportStatus');
+            if (!stEl || !summary) return;
+            const zh = isZh();
+            stEl.textContent = zh
+                ? `已完成从 ${summary.browser || ''} 导入：${summary.bookmarks_imported || 0} 条书签、${summary.history_imported || 0} 条历史、${summary.search_engines_imported || 0} 个搜索引擎`
+                : `Imported from ${summary.browser || ''}: ${summary.bookmarks_imported || 0} bookmarks, ${summary.history_imported || 0} history, ${summary.search_engines_imported || 0} search engines`;
+            stEl.style.display = 'block';
+        };
+
         function finishOnboarding(nextUrl) {
             obDismissed = true;
             config.onboarding_completed = true;
@@ -2226,7 +2319,12 @@
             if (!obOverlay) return;
             const shouldShow = config.onboarding_completed === false && !config.incognito && !obDismissed;
             obOverlay.style.display = shouldShow ? 'flex' : 'none';
-            if (shouldShow) renderOnboardingUI();
+            if (shouldShow) {
+                if (!obBrowsersScanned) {
+                    sendIpc({ type: 'DETECT_BROWSER_PROFILES' });
+                }
+                renderOnboardingUI();
+            }
         }
 
         if (obOverlay) {
@@ -2234,7 +2332,8 @@
             const backBtn = document.getElementById('ntObBackBtn');
             const nextBtn = document.getElementById('ntObNextBtn');
             const nsfwBtn = document.getElementById('ntObNsfwBtn');
-            const importBtn = document.getElementById('ntObImportBtn');
+            const rescanBtn = document.getElementById('ntObRescanBtn');
+            const importAllBtn = document.getElementById('ntObImportAllBtn');
             if (skipBtn) skipBtn.onclick = () => finishOnboarding(null);
             if (backBtn) backBtn.onclick = () => {
                 if (obStep > 0) {
@@ -2280,8 +2379,24 @@
                     });
                 };
             }
-            if (importBtn) {
-                importBtn.onclick = () => finishOnboarding('fynexo://settings#sec-privacy');
+            if (rescanBtn) {
+                rescanBtn.onclick = () => {
+                    obBrowsersScanned = false;
+                    renderObBrowserList();
+                    sendIpc({ type: 'DETECT_BROWSER_PROFILES' });
+                };
+            }
+            if (importAllBtn) {
+                importAllBtn.onclick = () => {
+                    const opts = getObImportOpts();
+                    sendIpc({
+                        type: 'IMPORT_BROWSER_PROFILE',
+                        profile_id: '__all__',
+                        bookmarks: opts.bookmarks,
+                        history: opts.history,
+                        search_engines: opts.search_engines,
+                    });
+                };
             }
             document.querySelectorAll('[data-ob-engine]').forEach((btn) => {
                 btn.onclick = () => {

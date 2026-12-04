@@ -510,8 +510,8 @@ __FNX_SETTINGS_CSS__
                                 <div class="set-hint" id="hintCustomGestures">Remap any directional gesture or pick a custom gesture indicator accent color &amp; stroke width.</div>
                             </div>
                             <div class="sec-actions">
-                                <input type="color" id="inpGestureColor" value="#818cf8" title="Gesture accent color" style="width: 30px; height: 26px; padding: 2px; border-radius: var(--r-sm); border: 1px solid var(--fnx-border); background: var(--fnx-surface); cursor: pointer;">
-                                <input type="number" id="inpGestureWidth" class="text-input mono" min="1" max="8" value="3" style="width: 56px;" title="Border emphasis">
+                                <input type="color" id="inpGestureColor" value="#818cf8" title="Gesture accent color" aria-label="Gesture accent color" style="width: 30px; height: 26px; padding: 2px; border-radius: var(--r-sm); border: 1px solid var(--fnx-border); background: var(--fnx-surface); cursor: pointer;">
+                                <input type="number" id="inpGestureWidth" class="text-input mono" min="1" max="8" value="3" style="width: 56px;" title="Border emphasis" aria-label="Gesture trail width">
                                 <button type="button" class="action-btn compact" id="btnResetGestures">Reset</button>
                             </div>
                         </div>
@@ -544,7 +544,7 @@ __FNX_SETTINGS_CSS__
                         </div>
                     </div>
 
-                    <div class="set-block geek-only">
+                    <div class="set-block desktop-only-sec geek-only">
                         <div class="set-block-head">
                             <div>
                                 <div class="set-label" id="lblWebPanels">Side Panel custom Web Panels &amp; dock side</div>
@@ -565,7 +565,7 @@ __FNX_SETTINGS_CSS__
                         </div>
                     </div>
 
-                    <div class="set-block geek-only" style="border-bottom: none;">
+                    <div class="set-block desktop-only-sec geek-only" style="border-bottom: none;">
                         <div class="set-block-head">
                             <div>
                                 <div class="set-label" id="lblCommandChains">Command Chains (one-click macros in Ctrl+K)</div>
@@ -577,9 +577,9 @@ __FNX_SETTINGS_CSS__
                             <div class="rc-rows" id="commandChainsTable"></div>
                             <div class="rc-add-row" style="flex-wrap: wrap;">
                                 <input type="text" id="inpChainName" class="text-input" placeholder="Macro name (e.g. Focus Mode)" style="max-width: 170px;">
-                                <select id="selChainStep1" class="select-input" style="width: 150px;"></select>
-                                <select id="selChainStep2" class="select-input" style="width: 150px;"></select>
-                                <select id="selChainStep3" class="select-input" style="width: 150px;"></select>
+                                <select id="selChainStep1" class="select-input" style="width: 150px;" aria-label="Command chain step 1"></select>
+                                <select id="selChainStep2" class="select-input" style="width: 150px;" aria-label="Command chain step 2"></select>
+                                <select id="selChainStep3" class="select-input" style="width: 150px;" aria-label="Command chain step 3"></select>
                                 <button type="button" class="action-btn compact" id="btnAddChain">+ Save Chain</button>
                             </div>
                         </div>
@@ -732,10 +732,16 @@ __FNX_SETTINGS_CSS__
 
                     <div class="set-row">
                         <div class="set-meta">
-                            <div class="set-label"><span>Reduce UI &amp; page animations</span><span class="ext-mem-tag" id="tagAnimRam">Lower compositor load</span></div>
-                            <div class="set-hint">Disables CSS transitions and motion animations across HUD and external web pages.</div>
+                            <div class="set-label"><span>UI &amp; page animations</span><span class="ext-mem-tag" id="tagAnimRam">Lower compositor load</span></div>
+                            <div class="set-hint">Toggle interface motion and choose animation quality (Off, Fast, Smooth, or Fluid).</div>
                         </div>
-                        <div class="set-ctrl">
+                        <div class="set-ctrl" style="gap: 8px; flex-wrap: wrap;">
+                            <select id="selPerfAnimQuality" class="select-input" style="width: 142px;" aria-label="Animation quality">
+                                <option value="0">Off (Instant)</option>
+                                <option value="0.5">Fast (0.5x)</option>
+                                <option value="1">Smooth (1.0x)</option>
+                                <option value="1.5">Fluid (1.5x)</option>
+                            </select>
                             <button type="button" id="btnReduceAnimToggle" class="fnx-switch" role="switch" aria-checked="false" aria-label="Reduce animations"></button>
                         </div>
                     </div>
@@ -949,7 +955,7 @@ __FNX_SETTINGS_CSS__
                         </div>
                     </div>
 
-                    <div class="set-block" id="adblockSubsBlock" style="border-top: 1px solid var(--fnx-hairline); margin-top: 10px; padding-top: 14px;">
+                    <div class="set-block desktop-only-sec" id="adblockSubsBlock" style="border-top: 1px solid var(--fnx-hairline); margin-top: 10px; padding-top: 14px;">
                         <div class="set-block-head">
                             <div>
                                 <div class="set-label" id="lblAdblockSubs">Filter list subscriptions (EasyList / Hosts)</div>
@@ -1270,7 +1276,10 @@ __FNX_SETTINGS_CSS__
                                 <div class="set-label" id="lblBrowserImport">Import from Chrome / Edge / Brave / Firefox</div>
                                 <div class="set-hint" id="hintBrowserImport">One-click migration of bookmarks (with folders), browsing history, and custom search engines from browsers installed on this PC.</div>
                             </div>
-                            <button type="button" class="action-btn compact" id="btnRescanBrowsers">Scan browsers</button>
+                            <div class="sec-actions">
+                                <button type="button" class="action-btn compact" id="btnRescanBrowsers">Scan browsers</button>
+                                <button type="button" class="action-btn primary compact" id="btnImportAllBrowsers" style="display: none;">Import all</button>
+                            </div>
                         </div>
                         <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 8px 0 10px; font-size: 12px; color: var(--fnx-muted);">
                             <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;"><input type="checkbox" id="chkImpBm" checked> <span id="lblImpBm">Bookmarks</span></label>
@@ -1319,7 +1328,10 @@ __FNX_SETTINGS_CSS__
                                 <div class="set-label" id="lblHistoryManager">Browsing History</div>
                                 <div class="set-hint" id="hintHistoryManager">Search visited pages, reopen in a new tab, or remove individual items.</div>
                             </div>
-                            <input type="text" id="inputHistorySearch" class="text-input" placeholder="Search history..." style="width: 210px; height: 29px; font-size: 12px;">
+                            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                <input type="text" id="inputHistorySearch" class="text-input" placeholder="Search history..." style="width: 196px; height: 29px; font-size: 12px;">
+                                <button type="button" class="action-btn compact" id="btnOpenFullHistory">Full history →</button>
+                            </div>
                         </div>
                         <div class="rc-table">
                             <div class="rc-rows" id="historyTable" style="max-height: 300px; overflow-y: auto;"></div>
@@ -1621,8 +1633,8 @@ __FNX_SETTINGS_CSS__
                                 </div>
                             </div>
                         </div>
-                        <div class="set-group-title">Desktop Topbar &amp; Omnibox</div>
-                        <div class="set-row">
+                        <div class="set-group-title desktop-only-sec">Desktop Topbar &amp; Omnibox</div>
+                        <div class="set-row desktop-only-sec">
                             <div class="set-meta">
                                 <div class="set-label">One-click UI layout preset</div>
                                 <div class="set-hint">Apply complete chrome proportions and corner radii in one click.</div>
@@ -1635,7 +1647,7 @@ __FNX_SETTINGS_CSS__
                                 <button type="button" class="action-btn compact" data-ui-preset="glass">Frosted Glass</button>
                             </div>
                         </div>
-                        <div class="set-row">
+                        <div class="set-row desktop-only-sec">
                             <div class="set-meta">
                                 <div class="set-label">Show desktop topbar</div>
                                 <div class="set-hint"><code>topbar.visible_on_desktop</code></div>
@@ -1990,11 +2002,11 @@ __FNX_SETTINGS_CSS__
                                 </div>
                                 <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11.5px; color: var(--fnx-muted);">
                                     <span>px</span>
-                                    <input type="number" id="qsReaderSize" class="text-input mono" min="14" max="28" value="18" style="width: 60px;">
+                                    <input type="number" id="qsReaderSize" class="text-input mono" min="14" max="28" value="18" aria-label="Reader font size px" style="width: 60px;">
                                     <span>LH</span>
-                                    <input type="number" id="qsReaderLineHeight" class="text-input mono" min="1.35" max="2.3" step="0.05" value="1.75" style="width: 66px;">
+                                    <input type="number" id="qsReaderLineHeight" class="text-input mono" min="1.35" max="2.3" step="0.05" value="1.75" aria-label="Reader line height" style="width: 66px;">
                                     <span>W</span>
-                                    <input type="number" id="qsReaderWidth" class="text-input mono" min="520" max="1040" step="20" value="720" style="width: 72px;">
+                                    <input type="number" id="qsReaderWidth" class="text-input mono" min="520" max="1040" step="20" value="720" aria-label="Reader column width px" style="width: 72px;">
                                 </div>
                             </div>
                         </div>

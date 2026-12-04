@@ -1,5 +1,5 @@
 :root, :host {
-    --font-sans: "Inter Variable", "Inter", "Segoe UI Variable Display", "Segoe UI Variable Text", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-sans: "Inter Variable", "Inter", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
     --font-mono: "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Consolas, ui-monospace, monospace;
 
     /* Corner Radius Scale */
@@ -10,11 +10,11 @@
     --r-xl: 16px;
     --r-pill: 999px;
 
-    /* Typography Scale */
-    --t-2xs: 10.5px;
-    --t-xs: 11.5px;
-    --t-sm: 12.5px;
-    --t-md: 13.5px;
+    /* Typography Scale (Eye-Comfort Baseline) */
+    --t-2xs: 11px;
+    --t-xs: 12px;
+    --t-sm: 13px;
+    --t-md: 14px;
     --t-lg: 16px;
     --t-xl: 20px;
 
@@ -31,24 +31,24 @@
     --dur-fast: 120ms;
     --dur: 180ms;
 
-    /* Obsidian Recessed Studio Palette */
-    --fnx-bg: #0c0e13;
-    --fnx-panel: #1c212d;
-    --fnx-surface: #151923;
-    --fnx-elevated: #272d3d;
-    --fnx-border: #2c3345;
-    --fnx-border-hover: #404a63;
-    --fnx-fg: #f3f5f9;
-    --fnx-secondary: #b2bacd;
-    --fnx-muted: #838ca3;
-    --fnx-faint: #646d84;
+    /* Obsidian Eye-Comfort Studio Palette */
+    --fnx-bg: #111318;
+    --fnx-panel: #1f232d;
+    --fnx-surface: #181b22;
+    --fnx-elevated: #292e3b;
+    --fnx-border: #2e3444;
+    --fnx-border-hover: #434b61;
+    --fnx-fg: #dfe3ec;
+    --fnx-secondary: #b4bccb;
+    --fnx-muted: #8d96ab;
+    --fnx-faint: #6c758b;
     --fnx-accent: #818cf8;
-    --fnx-accent-bg: #20254b;
+    --fnx-accent-bg: #22274a;
     --fnx-accent-soft: color-mix(in srgb, var(--fnx-accent) 16%, transparent);
     --fnx-danger: #f87171;
     --fnx-on-accent: #0b0e17;
-    --fnx-hover: #222838;
-    --fnx-tab-active: #242a3a;
+    --fnx-hover: #252a36;
+    --fnx-tab-active: #272c39;
     --fnx-divider: rgba(243, 245, 249, 0.06);
     --fnx-hairline: rgba(243, 245, 249, 0.09);
     --fnx-hairline-hover: rgba(243, 245, 249, 0.16);

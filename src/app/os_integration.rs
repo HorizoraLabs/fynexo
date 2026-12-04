@@ -352,9 +352,10 @@ pub fn render_app_icon_rgba(size: u32) -> Vec<u8> {
 }
 
 pub fn create_app_window_icon() -> Option<tao::window::Icon> {
+    static CACHED_ICON_RGBA: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
     let size = 64u32;
-    let rgba = render_app_icon_rgba(size);
-    tao::window::Icon::from_rgba(rgba, size, size).ok()
+    let rgba = CACHED_ICON_RGBA.get_or_init(|| render_app_icon_rgba(size));
+    tao::window::Icon::from_rgba(rgba.clone(), size, size).ok()
 }
 
 #[cfg(target_os = "windows")]

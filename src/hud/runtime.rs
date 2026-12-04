@@ -104,7 +104,7 @@ pub fn baked_hud_shell_parts() -> &'static (String, String) {
             .replacen("__FNX_BASE_CSS__", &base_css_json, 1)
             .replacen("__FNX_SCRIPTFORGE__;", "", 1)
             .replacen("__FNX_EXTENSIONS__;", "", 1)
-            .replacen("__FNX_FORCE_DARK__;", FORCE_DARK_SCRIPT, 1);
+            .replacen("__FNX_FORCE_DARK__;", "", 1);
         split_initial_json(filled)
     })
 }
@@ -116,7 +116,7 @@ pub fn baked_content_agent_parts() -> &'static (String, String) {
     BAKED_CONTENT.get_or_init(|| {
         let content_css_json =
             serde_json::to_string(CONTENT_STYLES_CSS).unwrap_or_else(|_| "\"\"".to_string());
-        let defaults_js = super::defaults::defaults_script();
+        let defaults_js = super::defaults::content_defaults_script();
         let filled = CONTENT_AGENT_TEMPLATE
             .replacen("__FNX_MOBILE_HOST__", mobile_flag_str(), 1)
             .replacen("__FNX_I18N__;", I18N_SCRIPT, 1)

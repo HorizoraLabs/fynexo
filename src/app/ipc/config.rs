@@ -410,6 +410,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                                 let theme_name = preset.name.clone();
                                 let mut locked = app_state.lock_safe();
                                 locked.config.theme = saved_id;
+                                locked.config.theme_schedule_mode = "manual".to_string();
                                 locked.config.save();
                                 locked.config_mtime = AppConfig::mtime();
                                 let mut styles_changed = false;
@@ -640,10 +641,13 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
         "EXPORT_FULL_SETUP" => {
             let (bundle, zh) = {
                 let locked = app_state.lock_safe();
+                let mut export_cfg = locked.config.clone();
+                export_cfg.sync_token.clear();
+                export_cfg.sync_vault_passphrase.clear();
                 (
                     SetupBundle {
                         fynexo_bundle_version: 1,
-                        config: locked.config.clone(),
+                        config: export_cfg,
                         styles: locked.styles.clone(),
                         custom_themes: locked
                             .themes
@@ -685,9 +689,13 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         bundle.config.allow_page_eval = false;
                         sanitize_saved_config(&mut bundle.config);
                         bundle.config.save();
+                        bundle.styles.sanitize();
                         bundle.styles.save();
                         bundle.keybinds.save();
                         SiteRulesStore::save(&bundle.site_rules);
+                        bundle
+                            .shortcuts
+                            .retain(|b| security::is_safe_bookmark_url(&b.url));
 
                         let zoom = bundle.config.default_zoom.clamp(0.5, 2.5);
                         let ua = bundle.config.resolved_user_agent();
@@ -1544,20 +1552,26 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             let imp_eng = val["search_engines"].as_bool().unwrap_or(true);
             let detected = super::super::importer::detect_installed_profiles();
             let zh = is_zh_cfg(app_state);
-            if let Some(prof) = detected.iter().find(|p| p.id == profile_id) {
-                let data = super::super::importer::load_browser_profile_data(
-                    prof, imp_bm, imp_hist, imp_eng,
-                );
-                let summary = {
+            let targets: Vec<&super::super::importer::DetectedBrowserProfile> =
+                if profile_id == "__all__" {
+                    detected.iter().collect()
+                } else {
+                    detected.iter().filter(|p| p.id == profile_id).collect()
+                };
+            if !targets.is_empty() {
+                let mut total_bm = 0usize;
+                let mut total_hist = 0usize;
+                let mut total_eng = 0usize;
+                for prof in &targets {
+                    let data = super::super::importer::load_browser_profile_data(
+                        prof, imp_bm, imp_hist, imp_eng,
+                    );
                     let mut st = app_state.lock_safe();
-                    let bm_added = if imp_bm && !data.bookmarks.is_empty() {
-                        let n = st.userdata.merge_bookmarks(&data.bookmarks);
+                    if imp_bm && !data.bookmarks.is_empty() {
+                        total_bm += st.userdata.merge_bookmarks(&data.bookmarks);
                         st.shortcuts_mtime = UserData::shortcuts_mtime();
-                        n
-                    } else {
-                        0
-                    };
-                    let hist_added = if imp_hist && !data.history.is_empty() {
+                    }
+                    if imp_hist && !data.history.is_empty() {
                         let cfg_snap = st.config.clone();
                         let safe_hist: Vec<_> = data
                             .history
@@ -1569,16 +1583,12 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                             })
                             .cloned()
                             .collect();
-                        if safe_hist.is_empty() {
-                            0
-                        } else {
-                            st.userdata.merge_history(&safe_hist)
+                        if !safe_hist.is_empty() {
+                            total_hist += st.userdata.merge_history(&safe_hist);
                         }
-                    } else {
-                        0
-                    };
-                    let mut eng_added = 0usize;
+                    }
                     if imp_eng && !data.search_engines.is_empty() {
+                        let mut added_here = 0usize;
                         for eng in data.search_engines {
                             if !st
                                 .config
@@ -1587,23 +1597,33 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                                 .any(|e| e.id == eng.id || e.url == eng.url)
                             {
                                 st.config.search_engines.push(eng);
-                                eng_added += 1;
+                                added_here += 1;
                             }
                         }
-                        if eng_added > 0 {
+                        if added_here > 0 {
+                            total_eng += added_here;
                             st.config.save();
                             st.config_mtime = AppConfig::mtime();
                         }
                     }
-                    if bm_added > 0 || hist_added > 0 || eng_added > 0 {
-                        st.sync_dirty_since = Some(std::time::Instant::now());
+                }
+                if total_bm > 0 || total_hist > 0 || total_eng > 0 {
+                    app_state.lock_safe().sync_dirty_since = Some(std::time::Instant::now());
+                }
+                let browser_label = if profile_id == "__all__" {
+                    if zh {
+                        format!("全部 {} 个浏览器", targets.len())
+                    } else {
+                        format!("all {} browsers", targets.len())
                     }
-                    super::super::importer::BrowserImportSummary {
-                        browser: prof.display_name.clone(),
-                        bookmarks_imported: bm_added,
-                        history_imported: hist_added,
-                        search_engines_imported: eng_added,
-                    }
+                } else {
+                    targets[0].display_name.clone()
+                };
+                let summary = super::super::importer::BrowserImportSummary {
+                    browser: browser_label,
+                    bookmarks_imported: total_bm,
+                    history_imported: total_hist,
+                    search_engines_imported: total_eng,
                 };
                 let sum_json =
                     serde_json::to_string(&summary).unwrap_or_else(|_| "{}".to_string());
@@ -2256,8 +2276,9 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     let tid = theme_raw.trim();
                     if !tid.is_empty() {
                         if let Some(found_theme) = locked.themes.iter().find(|t| t.id == tid).cloned() {
-                            if locked.config.theme != tid {
+                            if locked.config.theme != tid || locked.config.theme_schedule_mode != "manual" {
                                 locked.config.theme = tid.to_string();
+                                locked.config.theme_schedule_mode = "manual".to_string();
                                 config_dirty = true;
                             }
                             if locked.styles.colors.use_custom_colors {
@@ -2302,27 +2323,30 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     match preset_raw.trim().to_ascii_lowercase().as_str() {
                         "compact" => {
                             locked.styles.topbar.layout = "compact".to_string();
-                            locked.styles.topbar.height = "36px".to_string();
+                            locked.styles.topbar.height = "42px".to_string();
+                            locked.styles.topbar.titlebar_height = "44px".to_string();
+                            locked.styles.topbar.button_radius = "7px".to_string();
                             locked.styles.topbar.background = "var(--fnx-panel)".to_string();
                             locked.styles.topbar.custom_css.clear();
-                            locked.styles.tabs.height = "26px".to_string();
-                            locked.styles.tabs.border_radius = "6px".to_string();
-                            locked.styles.tabs.gap = "3px".to_string();
-                            locked.styles.address_bar.border_radius = "6px".to_string();
-                            locked.styles.address_bar.height = "26px".to_string();
+                            locked.styles.tabs.height = "32px".to_string();
+                            locked.styles.tabs.border_radius = "7px".to_string();
+                            locked.styles.tabs.gap = "4px".to_string();
+                            locked.styles.address_bar.border_radius = "7px".to_string();
+                            locked.styles.address_bar.height = "30px".to_string();
                             styles_dirty = true;
                         }
                         "deck" => {
                             locked.styles.topbar.layout = "deck".to_string();
-                            locked.styles.topbar.height = "40px".to_string();
-                            locked.styles.topbar.titlebar_height = "42px".to_string();
+                            locked.styles.topbar.height = "42px".to_string();
+                            locked.styles.topbar.titlebar_height = "44px".to_string();
+                            locked.styles.topbar.button_radius = "7px".to_string();
                             locked.styles.topbar.background = "var(--fnx-panel)".to_string();
                             locked.styles.topbar.custom_css.clear();
-                            locked.styles.tabs.height = "30px".to_string();
+                            locked.styles.tabs.height = "32px".to_string();
                             locked.styles.tabs.border_radius = "8px".to_string();
                             locked.styles.tabs.gap = "4px".to_string();
                             locked.styles.address_bar.border_radius = "8px".to_string();
-                            locked.styles.address_bar.height = "29px".to_string();
+                            locked.styles.address_bar.height = "30px".to_string();
                             styles_dirty = true;
                         }
                         "pill" => {
@@ -2340,21 +2364,26 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         "vertical" => {
                             locked.styles.topbar.layout = "vertical".to_string();
                             locked.styles.topbar.vertical_width = "216px".to_string();
-                            locked.styles.topbar.height = "40px".to_string();
+                            locked.styles.topbar.height = "42px".to_string();
+                            locked.styles.topbar.titlebar_height = "44px".to_string();
                             locked.styles.tabs.height = "32px".to_string();
                             locked.styles.tabs.border_radius = "8px".to_string();
                             locked.styles.tabs.gap = "4px".to_string();
                             locked.styles.address_bar.border_radius = "8px".to_string();
-                            locked.styles.address_bar.height = "29px".to_string();
+                            locked.styles.address_bar.height = "30px".to_string();
                             styles_dirty = true;
                         }
                         "glass" => {
+                            locked.styles.topbar.height = "42px".to_string();
+                            locked.styles.topbar.titlebar_height = "44px".to_string();
                             locked.styles.topbar.background =
                                 "color-mix(in srgb, var(--fnx-panel) 76%, transparent)".to_string();
                             locked.styles.topbar.custom_css =
                                 "backdrop-filter: blur(16px) saturate(140%); -webkit-backdrop-filter: blur(16px) saturate(140%);".to_string();
+                            locked.styles.tabs.height = "32px".to_string();
                             locked.styles.tabs.border_radius = "10px".to_string();
                             locked.styles.address_bar.border_radius = "10px".to_string();
+                            locked.styles.address_bar.height = "30px".to_string();
                             styles_dirty = true;
                         }
                         _ => {}
@@ -2883,7 +2912,7 @@ fn wininet_fetch_latest_release_json() -> Result<(u32, Vec<u8>), String> {
         let mut body = Vec::new();
         if status_code == 200 {
             let mut chunk = [0u8; 4096];
-            while body.len() < 65_536 {
+            while body.len() < 512 * 1024 {
                 let mut read: u32 = 0;
                 let ok = InternetReadFile(
                     h_url,
@@ -2909,16 +2938,37 @@ fn spawn_app_update_check(
     win_id: usize,
     proxy: tao::event_loop::EventLoopProxy<UserEvent>,
 ) {
+    static UPDATE_CHECK_IN_FLIGHT: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
+    if UPDATE_CHECK_IN_FLIGHT
+        .compare_exchange(
+            false,
+            true,
+            std::sync::atomic::Ordering::AcqRel,
+            std::sync::atomic::Ordering::Acquire,
+        )
+        .is_err()
+    {
+        return;
+    }
     let current_version = env!("CARGO_PKG_VERSION").to_string();
     let releases_fallback = "https://github.com/HorizoraLabs/fynexo/releases".to_string();
     std::thread::spawn(move || {
+        struct ResetFlag<'a>(&'a std::sync::atomic::AtomicBool);
+        impl Drop for ResetFlag<'_> {
+            fn drop(&mut self) {
+                self.0.store(false, std::sync::atomic::Ordering::Release);
+            }
+        }
+        let _guard = ResetFlag(&UPDATE_CHECK_IN_FLIGHT);
         #[cfg(target_os = "windows")]
         let payload = match wininet_fetch_latest_release_json() {
             Ok((200, bytes)) => {
                 if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes) {
                     let tag = json["tag_name"].as_str().unwrap_or("").trim().to_string();
                     let raw_url = json["html_url"].as_str().unwrap_or("").trim();
-                    let safe_url = if raw_url.starts_with("https://github.com/") {
+                    let safe_url = if raw_url.starts_with("https://github.com/HorizoraLabs/fynexo/")
+                    {
                         raw_url.to_string()
                     } else {
                         releases_fallback.clone()
@@ -3067,6 +3117,72 @@ fn sanitize_saved_config(cfg: &mut AppConfig) {
         cfg.min_font_size.clamp(10, 24)
     };
     cfg.download_threads = cfg.download_threads.clamp(1, 16);
+    cfg.startup_mode = match cfg.startup_mode.trim().to_ascii_lowercase().as_str() {
+        "newtab" => "newtab",
+        "urls" => "urls",
+        _ => "restore",
+    }
+    .to_string();
+    cfg.startup_urls = cfg
+        .startup_urls
+        .iter()
+        .map(|u| normalize_logical_url(u.trim()))
+        .filter(|u| !u.is_empty() && security::is_safe_navigation_target(u))
+        .take(10)
+        .collect();
+    cfg.new_tab_position = if cfg.new_tab_position.trim().eq_ignore_ascii_case("after_active") {
+        "after_active".to_string()
+    } else {
+        "end".to_string()
+    };
+    cfg.close_tab_focus = match cfg.close_tab_focus.trim().to_ascii_lowercase().as_str() {
+        "left" => "left",
+        "mru" => "mru",
+        _ => "right",
+    }
+    .to_string();
+    cfg.tab_dblclick_action = match cfg.tab_dblclick_action.trim().to_ascii_lowercase().as_str() {
+        "close" => "close",
+        "reload" => "reload",
+        "duplicate" => "duplicate",
+        "pin" => "pin",
+        "mute" => "mute",
+        _ => "none",
+    }
+    .to_string();
+    cfg.side_panel_side = if cfg.side_panel_side.trim().eq_ignore_ascii_case("left") {
+        "left".to_string()
+    } else {
+        "right".to_string()
+    };
+    cfg.theme_schedule_mode = match cfg.theme_schedule_mode.trim().to_ascii_lowercase().as_str() {
+        "system" => "system",
+        "schedule" => "schedule",
+        _ => "manual",
+    }
+    .to_string();
+    cfg.theme_day_start = cfg.theme_day_start.min(23);
+    cfg.theme_night_start = cfg.theme_night_start.min(23);
+    cfg.gesture_trail_width = cfg.gesture_trail_width.clamp(1, 8);
+    cfg.web_panels.retain(|p| {
+        !p.label.trim().is_empty() && security::is_safe_external_http_url(p.url.trim())
+    });
+    cfg.web_panels.truncate(12);
+    for p in &mut cfg.web_panels {
+        p.label = p.label.trim().chars().take(24).collect();
+        p.url = p.url.trim().to_string();
+    }
+    cfg.selection_actions.retain(|a| {
+        !a.label.trim().is_empty() && security::is_safe_external_http_url(a.url_template.trim())
+    });
+    cfg.selection_actions.truncate(12);
+    cfg.command_chains
+        .retain(|c| !c.name.trim().is_empty() && !c.steps.is_empty());
+    cfg.command_chains.truncate(24);
+    for c in &mut cfg.command_chains {
+        c.name = c.name.trim().chars().take(40).collect();
+        c.steps.truncate(8);
+    }
 }
 
 #[cfg(test)]
@@ -3091,5 +3207,37 @@ mod tests {
         assert_eq!(cfg.window_mode, "single");
         assert_eq!(cfg.language, "en");
         assert_eq!(cfg.active_mode, "auto");
+
+        let mut power = AppConfig {
+            startup_mode: "URLS".to_string(),
+            startup_urls: vec![
+                "https://example.com".to_string(),
+                "javascript:alert(1)".to_string(),
+            ],
+            side_panel_side: "LEFT".to_string(),
+            gesture_trail_width: 99,
+            theme_day_start: 40,
+            web_panels: vec![
+                crate::config::WebPanelItem {
+                    id: "ok".to_string(),
+                    label: "Docs".to_string(),
+                    url: "https://docs.rs".to_string(),
+                },
+                crate::config::WebPanelItem {
+                    id: "bad".to_string(),
+                    label: "Bad".to_string(),
+                    url: "javascript:void(0)".to_string(),
+                },
+            ],
+            ..AppConfig::default()
+        };
+        sanitize_saved_config(&mut power);
+        assert_eq!(power.startup_mode, "urls");
+        assert_eq!(power.startup_urls, vec!["https://example.com".to_string()]);
+        assert_eq!(power.side_panel_side, "left");
+        assert_eq!(power.gesture_trail_width, 8);
+        assert_eq!(power.theme_day_start, 23);
+        assert_eq!(power.web_panels.len(), 1);
+        assert_eq!(power.web_panels[0].url, "https://docs.rs");
     }
 }

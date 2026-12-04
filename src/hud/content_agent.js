@@ -226,6 +226,18 @@
       }
    })();
    let styles = bootPayload.styles || {};
+   let readerPrefs = Object.assign(
+      { theme: 'auto', font_family: 'sans', font_size: 18, line_height: 1.75, max_width: 720 },
+      bootPayload.reader || (styles && styles.reader) || {},
+   );
+   let scrollbarStyle = String(
+      bootPayload.scrollbar_style || (styles && styles.tokens && styles.tokens.scrollbar_style) || 'default',
+   ).toLowerCase();
+   let animationSpeed = Number.isFinite(Number(bootPayload.animation_speed))
+      ? Number(bootPayload.animation_speed)
+      : styles && styles.tokens && Number.isFinite(Number(styles.tokens.animation_speed))
+        ? Number(styles.tokens.animation_speed)
+        : 1.0;
    let activeTheme = Object.assign({}, DEFAULT_STYLES.colors, bootPayload.active_theme || {});
    let keybinds = Object.assign({}, DEFAULT_KEYBINDS, bootPayload.keybinds || {});
    let enabledRules = Array.isArray(bootPayload.enabled_rules)
@@ -694,9 +706,18 @@
       const chunks = [];
       chunks.push('::highlight(fynexo-find){background:rgba(124,134,255,0.36);color:inherit;}');
       chunks.push('::highlight(fynexo-find-active){background:#7c86ff;color:#ffffff;}');
-      if (config.reduce_animations) {
+      if (config.reduce_animations || animationSpeed === 0) {
          chunks.push(
             '*,*::before,*::after{animation-duration:0.01ms!important;animation-iteration-count:1!important;transition-duration:0.01ms!important;scroll-behavior:auto!important;}',
+         );
+      }
+      if (scrollbarStyle === 'hidden') {
+         chunks.push(
+            'html,body,*{scrollbar-width:none!important;}*::-webkit-scrollbar{display:none!important;width:0!important;height:0!important;}',
+         );
+      } else if (scrollbarStyle === 'thin') {
+         chunks.push(
+            'html,body,*{scrollbar-width:thin!important;}*::-webkit-scrollbar{width:7px!important;height:7px!important;}*::-webkit-scrollbar-thumb{background:rgba(130,140,165,0.45);border-radius:999px;}',
          );
       }
       const applyDarkFilter = wantForceDark && (siteDm === 'on' || !isPageAlreadyDark());
@@ -1092,9 +1113,45 @@
    // Pure-DOM Reader Mode (Lazy-Mounted)
    let isReaderOpen = false;
    let readerEl = null;
-   let readerFontPx = 17;
-   let readerTheme = 'dark';
+   let readerArtEl = null;
+   let readerFontPx = Math.max(14, Math.min(28, Number(readerPrefs.font_size) || 18));
+   let readerTheme = String(readerPrefs.theme || 'auto').toLowerCase();
    let cachedReaderable = false;
+
+   function resolveReaderFontStack(raw) {
+      const f = String(raw || 'sans').trim();
+      const fl = f.toLowerCase();
+      if (fl === 'serif') return "Georgia, 'Noto Serif SC', 'Songti SC', serif";
+      if (fl === 'mono') return "'JetBrains Mono', Consolas, monospace";
+      if (fl === 'sans' || !f) return "system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif";
+      return f.replace(/[<>{};]/g, '');
+   }
+
+   function isLightThemeBg(hex) {
+      const m = String(hex || '').trim().match(/^#([0-9a-f]{6})$/i);
+      if (!m) return false;
+      const n = parseInt(m[1], 16);
+      return 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 145;
+   }
+
+   function syncContentReaderTypography() {
+      if (!readerEl) return;
+      const th = ['paper', 'sepia', 'dark'].includes(readerTheme)
+         ? readerTheme
+         : isLightThemeBg(activeTheme && activeTheme.bg)
+           ? 'paper'
+           : 'dark';
+      readerEl.className = th === 'paper' ? 'theme-paper' : th === 'sepia' ? 'theme-sepia' : '';
+      if (readerArtEl) {
+         const fs = Math.max(14, Math.min(28, Number(readerFontPx) || 18));
+         const lh = Math.max(1.35, Math.min(2.3, Number(readerPrefs.line_height) || 1.75));
+         const mw = Math.max(520, Math.min(1040, Number(readerPrefs.max_width) || 720));
+         readerArtEl.style.fontSize = fs + 'px';
+         readerArtEl.style.lineHeight = String(lh);
+         readerArtEl.style.maxWidth = mw + 'px';
+         readerArtEl.style.fontFamily = resolveReaderFontStack(readerPrefs.font_family);
+      }
+   }
 
    function detectReaderable() {
       if (isInternalAny() || !document.body) return false;
@@ -1152,28 +1209,36 @@
       };
       const artBox = document.createElement('article');
       artBox.id = '__fynexo_reader_article__';
-      artBox.style.fontSize = readerFontPx + 'px';
+      readerArtEl = artBox;
+      readerFontPx = Math.max(14, Math.min(28, Number(readerPrefs.font_size) || readerFontPx || 18));
+      readerTheme = String(readerPrefs.theme || readerTheme || 'auto').toLowerCase();
+      syncContentReaderTypography();
 
       ctrls.append(
          makeBtn('A-', () => {
-            readerFontPx = Math.max(13, readerFontPx - 1);
-            artBox.style.fontSize = readerFontPx + 'px';
+            readerFontPx = Math.max(14, readerFontPx - 1);
+            readerPrefs.font_size = readerFontPx;
+            syncContentReaderTypography();
          }),
          makeBtn('A+', () => {
-            readerFontPx = Math.min(26, readerFontPx + 1);
-            artBox.style.fontSize = readerFontPx + 'px';
+            readerFontPx = Math.min(28, readerFontPx + 1);
+            readerPrefs.font_size = readerFontPx;
+            syncContentReaderTypography();
          }),
          makeBtn(isZh() ? '深色' : 'Dark', () => {
             readerTheme = 'dark';
-            readerEl.className = '';
+            readerPrefs.theme = 'dark';
+            syncContentReaderTypography();
          }),
          makeBtn(isZh() ? '纸白' : 'Paper', () => {
             readerTheme = 'paper';
-            readerEl.className = 'theme-paper';
+            readerPrefs.theme = 'paper';
+            syncContentReaderTypography();
          }),
          makeBtn(isZh() ? '护眼' : 'Sepia', () => {
             readerTheme = 'sepia';
-            readerEl.className = 'theme-sepia';
+            readerPrefs.theme = 'sepia';
+            syncContentReaderTypography();
          }),
          makeBtn(isZh() ? '退出' : 'Close', closeReaderMode),
       );
@@ -2249,6 +2314,26 @@
          recomputeEffectiveConfig();
       }
       if (rtPayload.styles) styles = rtPayload.styles;
+      if (rtPayload.reader || (rtPayload.styles && rtPayload.styles.reader)) {
+         readerPrefs = Object.assign({}, readerPrefs, rtPayload.reader || rtPayload.styles.reader);
+         readerFontPx = Math.max(14, Math.min(28, Number(readerPrefs.font_size) || 18));
+         readerTheme = String(readerPrefs.theme || 'auto').toLowerCase();
+         if (isReaderOpen) syncContentReaderTypography();
+      }
+      if (rtPayload.scrollbar_style !== undefined || (rtPayload.styles && rtPayload.styles.tokens)) {
+         scrollbarStyle = String(
+            rtPayload.scrollbar_style !== undefined
+               ? rtPayload.scrollbar_style
+               : (rtPayload.styles.tokens && rtPayload.styles.tokens.scrollbar_style) || 'default',
+         ).toLowerCase();
+      }
+      if (rtPayload.animation_speed !== undefined || (rtPayload.styles && rtPayload.styles.tokens)) {
+         const rawSpd =
+            rtPayload.animation_speed !== undefined
+               ? rtPayload.animation_speed
+               : rtPayload.styles.tokens && rtPayload.styles.tokens.animation_speed;
+         if (Number.isFinite(Number(rawSpd))) animationSpeed = Number(rawSpd);
+      }
       if (rtPayload.active_theme) activeTheme = Object.assign(activeTheme, rtPayload.active_theme);
       if (rtPayload.keybinds) keybinds = Object.assign({}, DEFAULT_KEYBINDS, rtPayload.keybinds);
       if (Array.isArray(rtPayload.enabled_rules)) enabledRules = rtPayload.enabled_rules;

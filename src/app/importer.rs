@@ -449,12 +449,7 @@ mod winsqlite {
         };
         let mut out = Vec::new();
         if let Ok(path_c) = CString::new(tmp.to_string_lossy().as_bytes()) {
-            let sql_c = CString::new(
-                "SELECT url, COALESCE(title, ''), COALESCE(visit_count, 1), COALESCE(last_visit_time, 0) \
-                 FROM urls WHERE hidden = 0 AND (url LIKE 'https://%' OR url LIKE 'http://%') \
-                 ORDER BY last_visit_time DESC LIMIT 400",
-            )
-            .unwrap();
+            let sql_c = c"SELECT url, COALESCE(title, ''), COALESCE(visit_count, 1), COALESCE(last_visit_time, 0) FROM urls WHERE hidden = 0 AND (url LIKE 'https://%' OR url LIKE 'http://%') ORDER BY last_visit_time DESC LIMIT 400";
             unsafe {
                 let mut db: *mut c_void = core::ptr::null_mut();
                 if (api.open_v2)(path_c.as_ptr(), &mut db, SQLITE_OPEN_READONLY, core::ptr::null())
@@ -515,15 +510,7 @@ mod winsqlite {
                     && !db.is_null()
                 {
                     if want_bookmarks {
-                        let sql_bm = CString::new(
-                            "SELECT COALESCE(b.title, p.title, p.url), p.url, COALESCE(parent.title, '') \
-                             FROM moz_bookmarks b \
-                             JOIN moz_places p ON b.fk = p.id \
-                             LEFT JOIN moz_bookmarks parent ON b.parent = parent.id \
-                             WHERE b.type = 1 AND (p.url LIKE 'https://%' OR p.url LIKE 'http://%') \
-                             LIMIT 2000",
-                        )
-                        .unwrap();
+                        let sql_bm = c"SELECT COALESCE(b.title, p.title, p.url), p.url, COALESCE(parent.title, '') FROM moz_bookmarks b JOIN moz_places p ON b.fk = p.id LEFT JOIN moz_bookmarks parent ON b.parent = parent.id WHERE b.type = 1 AND (p.url LIKE 'https://%' OR p.url LIKE 'http://%') LIMIT 2000";
                         let mut stmt: *mut c_void = core::ptr::null_mut();
                         if (api.prepare_v2)(db, sql_bm.as_ptr(), -1, &mut stmt, core::ptr::null_mut())
                             == SQLITE_OK
@@ -558,14 +545,7 @@ mod winsqlite {
                         }
                     }
                     if want_history {
-                        let sql_h = CString::new(
-                            "SELECT p.url, COALESCE(p.title, ''), COALESCE(p.visit_count, 1), COALESCE(p.last_visit_date, 0) \
-                             FROM moz_places p \
-                             WHERE p.hidden = 0 AND p.last_visit_date IS NOT NULL \
-                               AND (p.url LIKE 'https://%' OR p.url LIKE 'http://%') \
-                             ORDER BY p.last_visit_date DESC LIMIT 400",
-                        )
-                        .unwrap();
+                        let sql_h = c"SELECT p.url, COALESCE(p.title, ''), COALESCE(p.visit_count, 1), COALESCE(p.last_visit_date, 0) FROM moz_places p WHERE p.hidden = 0 AND p.last_visit_date IS NOT NULL AND (p.url LIKE 'https://%' OR p.url LIKE 'http://%') ORDER BY p.last_visit_date DESC LIMIT 400";
                         let mut stmt: *mut c_void = core::ptr::null_mut();
                         if (api.prepare_v2)(db, sql_h.as_ptr(), -1, &mut stmt, core::ptr::null_mut())
                             == SQLITE_OK

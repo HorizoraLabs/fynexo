@@ -306,10 +306,12 @@
             clearEl.classList.toggle('visible', hasVal);
             if (kbdEl) kbdEl.style.display = hasVal ? 'none' : '';
         };
+        let dlSearchTimer = null;
         searchEl.oninput = () => {
             searchQuery = searchEl.value;
             syncSearchChrome();
-            renderList();
+            clearTimeout(dlSearchTimer);
+            dlSearchTimer = setTimeout(() => renderList(), 100);
         };
         clearEl.onclick = () => {
             searchEl.value = '';

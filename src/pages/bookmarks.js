@@ -749,9 +749,11 @@
         };
         btnExport.onclick = () => sendIpc({ type: 'EXPORT_SHORTCUTS' });
 
+        let bmSearchTimer = null;
         searchInput.addEventListener('input', () => {
             searchQuery = searchInput.value;
-            renderAll();
+            clearTimeout(bmSearchTimer);
+            bmSearchTimer = setTimeout(() => renderAll(), 100);
         });
         btnClearSearch.onclick = () => {
             searchInput.value = '';

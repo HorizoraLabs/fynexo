@@ -397,7 +397,13 @@ struct DynamicAdblockState {
     sub_cosmetic_exceptions: HashMap<String, HashSet<String>>,
     user_domain_cosmetic: HashMap<String, Vec<String>>,
     user_global_cosmetic: Vec<String>,
-    active_page_host: String,
+}
+
+static ACTIVE_PAGE_HOST: LazyLock<RwLock<String>> = LazyLock::new(|| RwLock::new(String::new()));
+static ADBLOCK_FILTER_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+pub fn filter_generation() -> u64 {
+    ADBLOCK_FILTER_GEN.load(Ordering::Acquire)
 }
 
 #[derive(Default, Debug)]
@@ -593,7 +599,6 @@ pub fn sync_dynamic_lists(cfg: &AdblockConfig) {
     let (user_domain_cosmetic, user_global_cosmetic) = compile_user_cosmetic(&cfg.cosmetic_rules);
 
     if let Ok(mut guard) = DYNAMIC_ADBLOCK.write() {
-        let active_host = guard.active_page_host.clone();
         let custom_blocked: HashSet<String> = cfg
             .custom_blocked_domains
             .iter()
@@ -620,8 +625,8 @@ pub fn sync_dynamic_lists(cfg: &AdblockConfig) {
             sub_cosmetic_exceptions,
             user_domain_cosmetic,
             user_global_cosmetic,
-            active_page_host: active_host,
         });
+        ADBLOCK_FILTER_GEN.fetch_add(1, Ordering::AcqRel);
     }
 }
 
@@ -827,12 +832,13 @@ pub fn set_active_page_url(url: &str) {
     let host = extract_host(url)
         .map(|h| h.to_ascii_lowercase())
         .unwrap_or_default();
-    if let Ok(mut guard) = DYNAMIC_ADBLOCK.write() {
-        if guard.active_page_host != host {
-            let mut next = (**guard).clone();
-            next.active_page_host = host;
-            *guard = Arc::new(next);
+    if let Ok(guard) = ACTIVE_PAGE_HOST.read() {
+        if *guard == host {
+            return;
         }
+    }
+    if let Ok(mut guard) = ACTIVE_PAGE_HOST.write() {
+        *guard = host;
     }
 }
 
@@ -897,7 +903,12 @@ pub fn is_blocked_host_for_page(host: &str, page_host: Option<&str>) -> bool {
     let custom_matched = if HAS_DYNAMIC_RULES.load(Ordering::Relaxed) {
         let snapshot = DYNAMIC_ADBLOCK.read().ok().map(|guard| Arc::clone(&*guard));
         if let Some(snap) = snapshot {
-            let effective_page_host = page_host.unwrap_or(&snap.active_page_host);
+            let fallback_host = if page_host.is_none() {
+                ACTIVE_PAGE_HOST.read().ok().map(|g| g.clone()).unwrap_or_default()
+            } else {
+                String::new()
+            };
+            let effective_page_host = page_host.unwrap_or(&fallback_host);
             if !snap.whitelisted.is_empty()
                 && (matches_domain_set(effective_page_host, &snap.whitelisted)
                     || matches_domain_set(lower, &snap.whitelisted))
@@ -986,7 +997,12 @@ pub fn should_block_url_for_page(url: &str, page_host: Option<&str>) -> bool {
             if is_youtube_first_party_ad_url(&lower, url) {
                 if HAS_DYNAMIC_RULES.load(Ordering::Relaxed) {
                     if let Some(snap) = DYNAMIC_ADBLOCK.read().ok().map(|g| Arc::clone(&*g)) {
-                        let eff_page = page_host.unwrap_or(&snap.active_page_host);
+                        let fallback_host = if page_host.is_none() {
+                            ACTIVE_PAGE_HOST.read().ok().map(|g| g.clone()).unwrap_or_default()
+                        } else {
+                            String::new()
+                        };
+                        let eff_page = page_host.unwrap_or(&fallback_host);
                         if !snap.whitelisted.is_empty()
                             && (matches_domain_set(eff_page, &snap.whitelisted)
                                 || matches_domain_set(&lower, &snap.whitelisted))
@@ -1527,10 +1543,6 @@ pub fn attach_windows_accelerators(
             {
                 return Ok(());
             }
-            // Never interfere while the user is on fynexo://settings (e.g. recording custom keybinds).
-            if tab_manager.lock_safe().active_url() == "fynexo://settings" {
-                return Ok(());
-            }
             let mut vk: u32 = 0;
             if args.VirtualKey(&mut vk).is_err() || vk == 0 {
                 return Ok(());
@@ -1538,8 +1550,19 @@ pub fn attach_windows_accelerators(
             let ctrl = GetKeyState(VK_CONTROL.0 as i32) < 0;
             let shift = GetKeyState(VK_SHIFT.0 as i32) < 0;
             let alt = GetKeyState(VK_MENU.0 as i32) < 0;
-            let kb = app_state.lock_safe().keybinds.clone();
-            if let Some(action) = resolve_windows_accelerator_action(&kb, vk, ctrl, shift, alt) {
+            // Fast-path: plain typing keys (no Ctrl/Alt and not a Function key F1..F24) skip mutex locks.
+            if !ctrl && !alt && !(0x70..=0x87).contains(&vk) {
+                return Ok(());
+            }
+            // Never interfere while the user is on fynexo://settings (e.g. recording custom keybinds).
+            if tab_manager.lock_safe().active_url() == "fynexo://settings" {
+                return Ok(());
+            }
+            let action = {
+                let st = app_state.lock_safe();
+                resolve_windows_accelerator_action(&st.keybinds, vk, ctrl, shift, alt)
+            };
+            if let Some(action) = action {
                 let _ = args.SetHandled(true);
                 let _ = proxy.send_event(crate::app::UserEvent::NativeAccelerator {
                     win_id,

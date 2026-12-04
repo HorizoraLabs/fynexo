@@ -6,17 +6,17 @@ use crate::config::RuntimePayload;
 
 const PAGE_TEMPLATE: &str = include_str!("settings.html");
 const FONTS_CSS: &str = include_str!("../hud/fonts.css");
-const TOKENS_CSS: &str = include_str!("../hud/tokens.css");
-const PAGE_CSS: &str = include_str!("settings.css");
-const PAGE_JS: &str = include_str!("settings.js");
+const TOKENS_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/hud_tokens.min.css"));
+const PAGE_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/page_settings.min.css"));
+const PAGE_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/page_settings.min.js"));
 
 fn assemble_template() -> String {
     let shared_prelude = format!(
         "{}\n{}\n{}\n{}",
         crate::hud::defaults::defaults_script(),
         crate::hud::defaults::internal_pages_tokens_script(),
-        include_str!("../hud/i18n.js"),
-        include_str!("../hud/icons.js")
+        include_str!(concat!(env!("OUT_DIR"), "/hud_i18n.min.js")),
+        include_str!(concat!(env!("OUT_DIR"), "/hud_icons.min.js"))
     );
     let combined_css = format!("{}\n{}\n{}", FONTS_CSS, TOKENS_CSS, PAGE_CSS);
     let platform = if cfg!(any(target_os = "android", target_os = "ios")) {

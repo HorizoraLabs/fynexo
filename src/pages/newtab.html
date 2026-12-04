@@ -249,7 +249,11 @@ __FNX_NEWTAB_CSS__
                             </button>
                             <button type="button" class="nt-onboard-theme-card" data-ob-theme="oled">
                                 <span class="nt-theme-swatch nt-swatch-oled"></span>
-                                <span class="nt-theme-name" data-ob-tname="oled">OLED Pure</span>
+                                <span class="nt-theme-name" data-ob-tname="oled">Carbon</span>
+                            </button>
+                            <button type="button" class="nt-onboard-theme-card" data-ob-theme="matrix">
+                                <span class="nt-theme-swatch nt-swatch-matrix"></span>
+                                <span class="nt-theme-name" data-ob-tname="matrix">Veridian</span>
                             </button>
                         </div>
                     </div>
@@ -258,17 +262,29 @@ __FNX_NEWTAB_CSS__
                 <div class="nt-onboard-pane" data-ob-pane="1">
                     <div class="nt-onboard-toggle-row">
                         <div class="nt-onboard-toggle-meta">
-                            <div class="nt-onboard-label" id="ntObNsfwLabel">18+ Automatic Privacy Filter</div>
-                            <div class="nt-onboard-hint" id="ntObNsfwHint">Automatically omit adult sites from browsing history, recent lists, and session restore.</div>
+                            <div class="nt-onboard-label" id="ntObNsfwLabel">Smart Privacy History Filter</div>
+                            <div class="nt-onboard-hint" id="ntObNsfwHint">Automatically omit sensitive sites from browsing history, recent lists, and session restore.</div>
                         </div>
-                        <button type="button" class="nt-onboard-switch on" id="ntObNsfwBtn" role="switch" aria-checked="true"></button>
+                        <button type="button" class="nt-onboard-switch on" id="ntObNsfwBtn" role="switch" aria-checked="true" aria-label="Smart Privacy History Filter"></button>
                     </div>
-                    <div class="nt-onboard-import-card">
-                        <div class="nt-onboard-toggle-meta">
-                            <div class="nt-onboard-label" id="ntObImportLabel">Bring your bookmarks &amp; passwords</div>
-                            <div class="nt-onboard-hint" id="ntObImportHint">One-click local import from Chrome, Edge, Brave, or Firefox in Settings.</div>
+                    <div class="nt-onboard-import-panel">
+                        <div class="nt-onboard-import-head">
+                            <div class="nt-onboard-toggle-meta">
+                                <div class="nt-onboard-label" id="ntObImportLabel">One-Click Browser Migration</div>
+                                <div class="nt-onboard-hint" id="ntObImportHint">Automatically detect Chrome, Edge, Brave, or Firefox and import directly here.</div>
+                            </div>
+                            <div class="nt-ob-imp-actions">
+                                <button type="button" class="nt-onboard-secondary-btn compact" id="ntObRescanBtn">Scan</button>
+                                <button type="button" class="nt-onboard-primary-btn compact" id="ntObImportAllBtn" style="display: none;">Import All</button>
+                            </div>
                         </div>
-                        <button type="button" class="nt-onboard-secondary-btn" id="ntObImportBtn">Open Import</button>
+                        <div class="nt-ob-imp-checks">
+                            <label class="nt-ob-chk"><input type="checkbox" id="ntObChkBm" checked><span id="ntObChkBmLbl">Bookmarks</span></label>
+                            <label class="nt-ob-chk"><input type="checkbox" id="ntObChkHist" checked><span id="ntObChkHistLbl">History</span></label>
+                            <label class="nt-ob-chk"><input type="checkbox" id="ntObChkEng" checked><span id="ntObChkEngLbl">Search Engines</span></label>
+                        </div>
+                        <div class="nt-ob-browser-list" id="ntObBrowserList"></div>
+                        <div class="nt-ob-import-status" id="ntObImportStatus" style="display: none;"></div>
                     </div>
                 </div>
 

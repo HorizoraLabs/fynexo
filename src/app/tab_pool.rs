@@ -74,6 +74,8 @@ pub struct TabPool {
     lru_order: VecDeque<usize>,
     last_active_at: HashMap<usize, Instant>,
     runtime_hashes: HashMap<usize, u64>,
+    adblock_gens: HashMap<usize, u64>,
+    ua_hashes: HashMap<usize, u64>,
     idle_webview: Option<TabWebView>,
     visible_tab_id: Option<usize>,
     secondary_visible_tab_id: Option<usize>,
@@ -94,6 +96,8 @@ impl TabPool {
             lru_order,
             last_active_at,
             runtime_hashes: HashMap::new(),
+            adblock_gens: HashMap::new(),
+            ua_hashes: HashMap::new(),
             idle_webview: None,
             visible_tab_id: Some(initial_id),
             secondary_visible_tab_id: None,
@@ -112,6 +116,24 @@ impl TabPool {
 
     pub fn clear_runtime_hash(&mut self, id: usize) {
         self.runtime_hashes.remove(&id);
+        self.adblock_gens.remove(&id);
+        self.ua_hashes.remove(&id);
+    }
+
+    pub fn should_sync_adblock(&mut self, id: usize, gen: u64) -> bool {
+        if self.adblock_gens.get(&id).copied() == Some(gen) {
+            return false;
+        }
+        self.adblock_gens.insert(id, gen);
+        true
+    }
+
+    pub fn should_sync_ua(&mut self, id: usize, ua_hash: u64) -> bool {
+        if self.ua_hashes.get(&id).copied() == Some(ua_hash) {
+            return false;
+        }
+        self.ua_hashes.insert(id, ua_hash);
+        true
     }
 
     pub fn contains(&self, id: usize) -> bool {
@@ -320,6 +342,8 @@ impl TabPool {
         self.lru_order.clear();
         self.last_active_at.clear();
         self.runtime_hashes.clear();
+        self.adblock_gens.clear();
+        self.ua_hashes.clear();
         self.pending_reveal = None;
         self.live_webviews.insert(new_tab_id, tv);
         self.lru_order.push_back(new_tab_id);
@@ -540,6 +564,8 @@ impl TabPool {
             self.lru_order.retain(|&x| x != tid);
             self.last_active_at.remove(&tid);
             self.runtime_hashes.remove(&tid);
+            self.adblock_gens.remove(&tid);
+            self.ua_hashes.remove(&tid);
             if let Some(tv) = self.live_webviews.remove(&tid) {
                 self.recycle_or_drop(tv);
                 slept += 1;
@@ -620,6 +646,8 @@ impl TabPool {
             self.lru_order.retain(|&x| x != tid);
             self.last_active_at.remove(&tid);
             self.runtime_hashes.remove(&tid);
+            self.adblock_gens.remove(&tid);
+            self.ua_hashes.remove(&tid);
             if self.visible_tab_id == Some(tid) {
                 self.visible_tab_id = None;
             }

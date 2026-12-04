@@ -2,16 +2,16 @@ use std::sync::OnceLock;
 
 const PAGE_TEMPLATE: &str = include_str!("downloads.html");
 const FONTS_CSS: &str = include_str!("../hud/fonts.css");
-const TOKENS_CSS: &str = include_str!("../hud/tokens.css");
-const PAGE_CSS: &str = include_str!("downloads.css");
-const PAGE_JS: &str = include_str!("downloads.js");
+const TOKENS_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/hud_tokens.min.css"));
+const PAGE_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/page_downloads.min.css"));
+const PAGE_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/page_downloads.min.js"));
 
 fn assemble_template() -> String {
     let shared_prelude = format!(
         "{}\n{}\n{}",
-        crate::hud::defaults::defaults_script(),
+        crate::hud::defaults::content_defaults_script(),
         crate::hud::defaults::internal_pages_tokens_script(),
-        include_str!("../hud/i18n.js"),
+        include_str!(concat!(env!("OUT_DIR"), "/hud_i18n.min.js")),
     );
     let combined_css = format!("{}\n{}\n{}", FONTS_CSS, TOKENS_CSS, PAGE_CSS);
     let platform = if cfg!(any(target_os = "android", target_os = "ios")) {

@@ -72,7 +72,7 @@ for (const file of allSrcFiles) {
     }
   });
 
-  if (norm === 'src/pages/settings.html' || norm === 'src/pages/newtab.html' || norm === 'src/pages/history.html' || norm === 'src/pages/bookmarks.html') {
+  if (norm === 'src/pages/settings.html' || norm === 'src/pages/newtab.html' || norm === 'src/pages/history.html' || norm === 'src/pages/bookmarks.html' || norm === 'src/pages/downloads.html') {
     const seen = new Map();
     for (const m of txt.matchAll(/\bid\s*=\s*"([^"]+)"/g)) {
       const id = m[1];
@@ -429,6 +429,67 @@ function runVmSmokeTests() {
   } catch (e) {
     vmSmokeErrors.push('runtime.js assembled syntax: ' + (e && e.stack ? e.stack.split('\n')[0] : String(e)));
   }
+  // 5. Internal management pages (bookmarks, history, downloads) VM boot smoke checks
+  ['bookmarks', 'history', 'downloads'].forEach((pageName) => {
+    try {
+      const html = fs.readFileSync(path.join('src', 'pages', pageName + '.html'), 'utf8');
+      const pageJs = fs.readFileSync(path.join('src', 'pages', pageName + '.js'), 'utf8');
+      const byId = new Map();
+      for (const m of html.matchAll(/\bid="([^"]+)"/g)) {
+        const el = makeEl('DIV', m[1]);
+        el.options = [{ textContent: '' }, { textContent: '' }, { textContent: '' }];
+        byId.set(m[1], el);
+      }
+      const doc = {
+        readyState: 'complete',
+        documentElement: makeEl('HTML', ''),
+        body: makeEl('BODY', ''),
+        title: '',
+        activeElement: null,
+        getElementById: (id) => byId.get(id) || null,
+        createElement: (t) => makeEl(t, ''),
+        createElementNS: (_ns, t) => makeEl(t, ''),
+        createTextNode: (t) => ({ nodeType: 3, textContent: String(t) }),
+        createDocumentFragment: () => makeEl('FRAGMENT', ''),
+        querySelector: (s) => (s.startsWith('#') ? byId.get(s.slice(1).split(/[\s.:[]/)[0]) || null : null),
+        querySelectorAll: () => [],
+        addEventListener() {},
+      };
+      const bootJson = JSON.stringify({
+        config: { language: 'zh', search_engine: 'google' },
+        styles: { colors: {}, tokens: {} },
+        active_theme: { bg: '#0c0e13', fg: '#eceff6', accent: '#818cf8' },
+        bookmarks: [],
+        history: [],
+        recent_searches: [],
+        downloads: [],
+      });
+      const code = pageJs
+        .replace('__FNX_DEFAULTS__;', sharedDefaults + '\n' + i18nJs)
+        .replace('__FNX_BOOT_JSON__', bootJson);
+      const sb = {
+        window: null,
+        document: doc,
+        location: { hash: '', href: 'http://fynexo.localhost/' + pageName },
+        history: { replaceState() {} },
+        navigator: { userAgent: 'Chrome/134' },
+        localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+        console,
+        setTimeout,
+        clearTimeout,
+        URL,
+        encodeURIComponent,
+        decodeURIComponent,
+        requestAnimationFrame: (fn) => fn(),
+      };
+      sb.window = sb;
+      sb.window.addEventListener = () => {};
+      sb.window.ipc = { postMessage() {} };
+      vm.runInNewContext(code, sb, { filename: pageName + '.js' });
+    } catch (e) {
+      vmSmokeErrors.push(pageName + '.js boot: ' + (e && e.stack ? e.stack.split('\n')[0] : String(e)));
+    }
+  });
 }
 runVmSmokeTests();
 console.log('VM_SMOKE_ERRORS=' + vmSmokeErrors.length);

@@ -40,7 +40,6 @@ fn maybe_font_response(
                 .header("Content-Type", "text/css; charset=utf-8")
                 .header("X-Content-Type-Options", "nosniff")
                 .header("Cache-Control", "no-store")
-                .header("Access-Control-Allow-Origin", "*")
                 .body(std::borrow::Cow::Owned(css))
                 .unwrap_or_else(|_| wry::http::Response::new(std::borrow::Cow::Borrowed(&b""[..]))),
         );
@@ -53,7 +52,6 @@ fn maybe_font_response(
                     .header("Content-Type", mime)
                     .header("X-Content-Type-Options", "nosniff")
                     .header("Cache-Control", "public, max-age=86400")
-                    .header("Access-Control-Allow-Origin", "*")
                     .body(std::borrow::Cow::Owned(bytes))
                     .unwrap_or_else(|_| wry::http::Response::new(std::borrow::Cow::Borrowed(&b""[..]))),
             );

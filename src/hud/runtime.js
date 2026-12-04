@@ -41,6 +41,13 @@
       __fnxAndroidRaw && typeof __fnxAndroidRaw.getPageBlockedAds === 'function'
          ? () => __fnxAndroidRaw.getPageBlockedAds()
          : null;
+   const __fnxAndroidSwitchTabState =
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.switchTabState === 'function'
+         ? (fromId, toId, targetUrl, tok) => {
+              if (tok !== __FNX_BRIDGE_TOKEN) return;
+              __fnxAndroidRaw.switchTabState(fromId, toId, targetUrl, tok);
+           }
+         : null;
    const __fnxAndroidPrintPage =
       __fnxAndroidRaw && typeof __fnxAndroidRaw.printPage === 'function'
          ? (title) => __fnxAndroidRaw.printPage(String(title || ''), __FNX_BRIDGE_TOKEN)
@@ -191,6 +198,9 @@
                   function () {
                      return 0;
                   },
+               switchTabState:
+                  __fnxAndroidSwitchTabState ||
+                  undefined,
             });
             __fnxDefineProperty(window, '__fynexo_android__', {
                value: safeAndroidStub,
@@ -675,6 +685,7 @@
    let closeOmniboxRef = null;
    let closeAllNavPopoversRef = null;
    let closeSidePanelRef = null;
+   let toggleSidePanelRef = null;
    let isAnyNavPopoverOpenRef = null;
    let isSidePanelOpenRef = null;
    let syncExtensionsRef = null;
@@ -1628,10 +1639,8 @@
       if (brandName) {
          targetEl.textContent = '';
          const icon = createIcon(brandName);
-         if (brandName === 'siteNewtab') {
+         if (brandName === 'siteNewtab' || brandName === 'siteSettings') {
             targetEl.style.color = 'var(--fnx-accent)';
-         } else if (brandName === 'siteSettings') {
-            targetEl.style.color = 'var(--fnx-secondary)';
          } else {
             targetEl.style.color = '';
          }
@@ -2507,6 +2516,11 @@
          shellRoot.classList.toggle('fnx-vert-expanded', vertAutoExpand && isVertHoverExpanded);
          shellRoot.classList.toggle('fnx-topbar-autohide', autoHideDesk);
          shellRoot.classList.toggle('fnx-autohide-peek', autoHideDesk && isAutoHidePeek);
+         const onboardingLock =
+            config.onboarding_completed === false &&
+            !config.incognito &&
+            isInternalNewtab(canonicalCurrentUrl());
+         shellRoot.classList.toggle('fnx-onboarding-lock', onboardingLock);
       }
       const bmShown = isBookmarksBarShown();
       const mobIsTop = (mb.position || 'bottom').toLowerCase() === 'top';
@@ -2560,10 +2574,10 @@
                 --r-md: ${fmtPx(8 * rScale)};
                 --r-lg: ${fmtPx(12 * rScale)};
                 --r-xl: ${fmtPx(16 * rScale)};
-                --t-2xs: ${fmtPx(10.5 * fScale)};
-                --t-xs: ${fmtPx(11.5 * fScale)};
-                --t-sm: ${fmtPx(12.5 * fScale)};
-                --t-md: ${fmtPx(13.5 * fScale)};
+                --t-2xs: ${fmtPx(11 * fScale)};
+                --t-xs: ${fmtPx(12 * fScale)};
+                --t-sm: ${fmtPx(13 * fScale)};
+                --t-md: ${fmtPx(14 * fScale)};
                 --t-lg: ${fmtPx(16 * fScale)};
                 --t-xl: ${fmtPx(20 * fScale)};
                 ${customFontSans ? `--font-sans: ${customFontSans};` : ''}
@@ -3089,9 +3103,14 @@
          pill.appendChild(iconBadge);
          pill.appendChild(textSpan);
 
+         const clearBmDragClasses = () => {
+            bmBar.querySelectorAll('.fnx-bm-drag-before,.fnx-bm-drag-after,.fnx-bm-shift-prev,.fnx-bm-shift-next').forEach((n) => {
+               n.classList.remove('fnx-bm-drag-before', 'fnx-bm-drag-after', 'fnx-bm-shift-prev', 'fnx-bm-shift-next');
+            });
+         };
          pill.ondragstart = (e) => {
             draggingBmUrl = b.url;
-            pill.style.opacity = '0.5';
+            pill.classList.add('dragging');
             if (e.dataTransfer) {
                e.dataTransfer.effectAllowed = 'move';
                try { e.dataTransfer.setData('text/plain', b.url); } catch (_) {}
@@ -3100,15 +3119,20 @@
          pill.ondragover = (e) => {
             if (draggingBmUrl && draggingBmUrl !== b.url) {
                e.preventDefault();
-               pill.style.boxShadow = 'inset 2px 0 0 var(--fnx-accent)';
+               const rect = pill.getBoundingClientRect();
+               const isAfter = e.clientX > rect.left + rect.width / 2;
+               clearBmDragClasses();
+               pill.classList.add(isAfter ? 'fnx-bm-drag-after' : 'fnx-bm-drag-before');
+               const sib = isAfter ? pill.nextElementSibling : pill.previousElementSibling;
+               if (sib) sib.classList.add(isAfter ? 'fnx-bm-shift-next' : 'fnx-bm-shift-prev');
             }
          };
          pill.ondragleave = () => {
-            pill.style.boxShadow = '';
+            pill.classList.remove('fnx-bm-drag-before', 'fnx-bm-drag-after');
          };
          pill.ondrop = (e) => {
             e.preventDefault();
-            pill.style.boxShadow = '';
+            clearBmDragClasses();
             if (draggingBmUrl && draggingBmUrl !== b.url) {
                sendIpc({
                   type: 'REORDER_BOOKMARK',
@@ -3120,8 +3144,8 @@
          };
          pill.ondragend = () => {
             draggingBmUrl = '';
-            pill.style.opacity = '';
-            pill.style.boxShadow = '';
+            pill.classList.remove('dragging');
+            clearBmDragClasses();
          };
 
          pill.onclick = (e) => {
@@ -4100,7 +4124,11 @@
          return;
       }
       if (!config.ext_reader_mode) {
-         showHudToast('Reader Mode extension is off (enable in 内建 Extension)');
+         showHudToast(
+            isZh()
+               ? '阅读模式扩展未开启（请在“扩展程序”中启用）'
+               : 'Reader Mode extension is off (enable in Built-in Extensions)',
+         );
          return;
       }
       if (!shadowRoot) return;
@@ -5420,6 +5448,15 @@
       if (isInternalSettings(rawUrl)) {
          return 'fynexo://settings';
       }
+      if (isInternalHistory(rawUrl)) {
+         return 'fynexo://history';
+      }
+      if (isInternalBookmarks(rawUrl)) {
+         return 'fynexo://bookmarks';
+      }
+      if (isInternalDownloads(rawUrl)) {
+         return 'fynexo://downloads';
+      }
       return formatHostLabel(rawUrl) || rawUrl;
    }
 
@@ -5488,14 +5525,20 @@
          const isVert =
             (styles.topbar.layout || 'deck').toLowerCase() === 'vertical' &&
             !isMobilePlatform();
+         const vertRight = isVert && String(styles.topbar.vertical_side || 'left').toLowerCase() === 'right';
+         const dockBottom = !isVert && String(styles.topbar.dock_position || 'top').toLowerCase() === 'bottom';
          const maxLeft = Math.max(8, window.innerWidth - cw - 8);
          const maxTop = Math.max(8, window.innerHeight - ch - 8);
          const left = isVert
-            ? Math.min(maxLeft, Math.round(rect.right + 8))
+            ? vertRight
+               ? Math.max(8, Math.round(rect.left - cw - 8))
+               : Math.min(maxLeft, Math.round(rect.right + 8))
             : Math.max(8, Math.min(maxLeft, Math.round(rect.left)));
          const top = isVert
             ? Math.max(8, Math.min(maxTop, Math.round(rect.top)))
-            : Math.max(8, Math.min(maxTop, Math.round(rect.bottom + 6)));
+            : dockBottom
+              ? Math.max(8, Math.round(rect.top - ch - 6))
+              : Math.max(8, Math.min(maxTop, Math.round(rect.bottom + 6)));
          card.style.left = left + 'px';
          card.style.top = top + 'px';
          card.style.visibility = '';
@@ -5647,6 +5690,7 @@
                      hideTabHoverCard();
                   };
                   el.ondblclick = (e) => {
+                     if (e.target && e.target.closest && e.target.closest('.fnx-tab-close, .fnx-tab-audio')) return;
                      const act = String(config.tab_dblclick_action || 'none').toLowerCase();
                      if (!act || act === 'none') return;
                      e.stopPropagation();
@@ -5659,7 +5703,26 @@
                      else if (act === 'pin') sendIpc({ type: 'TOGGLE_PIN_TAB', id: tab.id });
                      else if (act === 'mute') sendIpc({ type: 'TOGGLE_MUTE_TAB', id: tab.id });
                   };
+                  el.onkeydown = (e) => {
+                     if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        if (tab.id !== tabState.active_id) sendIpc({ type: 'SWITCH_TAB', id: tab.id });
+                     } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                        const allTabs = Array.from(el.parentElement ? el.parentElement.querySelectorAll('.fnx-tab-item') : []);
+                        const idx = allTabs.indexOf(el);
+                        if (idx >= 0 && allTabs.length > 1) {
+                           e.preventDefault();
+                           const next = allTabs[(idx + (e.key === 'ArrowRight' ? 1 : -1) + allTabs.length) % allTabs.length];
+                           if (next && typeof next.focus === 'function') next.focus();
+                        }
+                     }
+                  };
 
+                  const clearTabDragClasses = () => {
+                     container
+                        .querySelectorAll('.drag-over,.drag-over-before,.drag-over-after,.drag-shift-prev,.drag-shift-next')
+                        .forEach((n) => n.classList.remove('drag-over', 'drag-over-before', 'drag-over-after', 'drag-shift-prev', 'drag-shift-next'));
+                  };
                   el.ondragstart = (e) => {
                      hideTabHoverCard();
                      draggingTabId = tab.id;
@@ -5674,15 +5737,25 @@
                   el.ondragover = (e) => {
                      if (draggingTabId && draggingTabId !== tab.id) {
                         e.preventDefault();
-                        el.classList.add('drag-over');
+                        const isVert = (styles.topbar.layout || 'deck').toLowerCase() === 'vertical';
+                        const rect = el.getBoundingClientRect();
+                        const isAfter = isVert
+                           ? e.clientY > rect.top + rect.height / 2
+                           : e.clientX > rect.left + rect.width / 2;
+                        clearTabDragClasses();
+                        el.classList.add(isAfter ? 'drag-over-after' : 'drag-over-before');
+                        const sib = isAfter ? el.nextElementSibling : el.previousElementSibling;
+                        if (sib && sib.classList && sib.classList.contains('fnx-tab-item')) {
+                           sib.classList.add(isAfter ? 'drag-shift-next' : 'drag-shift-prev');
+                        }
                      }
                   };
                   el.ondragleave = () => {
-                     el.classList.remove('drag-over');
+                     el.classList.remove('drag-over', 'drag-over-before', 'drag-over-after');
                   };
                   el.ondrop = (e) => {
                      e.preventDefault();
-                     el.classList.remove('drag-over');
+                     clearTabDragClasses();
                      if (draggingTabId && draggingTabId !== tab.id) {
                         sendIpc({
                            type: 'REORDER_TAB',
@@ -5696,9 +5769,7 @@
                      const wasDraggingId = draggingTabId;
                      draggingTabId = null;
                      el.classList.remove('dragging');
-                     container
-                        .querySelectorAll('.drag-over')
-                        .forEach((n) => n.classList.remove('drag-over'));
+                     clearTabDragClasses();
                      if (
                         wasDraggingId === tab.id &&
                         e &&
@@ -5752,7 +5823,7 @@
                   renderSiteEmblem(mono, tab.url, tab.title);
                   el.appendChild(mono);
 
-                  if (tab.playing_audio || tab.muted) {
+                  if (!isInternalAny(tab.url) && (tab.playing_audio || tab.muted)) {
                      const audioBtn = document.createElement('button');
                      audioBtn.className = 'fnx-tab-audio-btn';
                      const isMuted = !!tab.muted;
@@ -5893,6 +5964,7 @@
             case 'toggle_incognito':
                config.incognito = !config.incognito;
                sendIpc({ type: 'PATCH_HUD_PREFS', incognito: config.incognito });
+               applyShadowStyles();
                syncBookmarkButtons();
                break;
             case 'toggle_adblock':
@@ -5912,8 +5984,7 @@
                if (typeof toggleSidePanelRef === 'function') toggleSidePanelRef();
                break;
             case 'toggle_reader':
-               if (typeof toggleReaderModeRef === 'function') toggleReaderModeRef();
-               else sendIpc({ type: 'CONTENT_ACTION', action: 'toggle_reader', payload: {} });
+               toggleReaderMode();
                break;
             case 'mute_tab':
                if (tabState.active_id) sendIpc({ type: 'TOGGLE_MUTE_TAB', id: tabState.active_id });
@@ -8419,6 +8490,7 @@
 
          const tabsContainer = document.createElement('div');
          tabsContainer.id = '__fynexo_tabs_container__';
+         tabsContainer.setAttribute('role', 'tablist');
          tabsContainer.style.cssText =
             'display: flex; overflow-x: auto; flex: 0 1 auto; max-width: calc(100% - 64px); height: 100%; scrollbar-width: none;';
          let tabWheelCooldown = 0;
@@ -8426,11 +8498,12 @@
             'wheel',
             (e) => {
                if (!config.wheel_switch_tabs || !tabState.tabs || tabState.tabs.length < 2) return;
-               const now = Date.now();
-               if (now - tabWheelCooldown < 90) return;
                const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
                if (!delta) return;
                e.preventDefault();
+               e.stopPropagation();
+               const now = Date.now();
+               if (now - tabWheelCooldown < 90) return;
                tabWheelCooldown = now;
                const curIdx = tabState.tabs.findIndex((t) => t.id === tabState.active_id);
                const step = delta > 0 ? 1 : -1;
@@ -8451,9 +8524,6 @@
                tabsContainer.scrollLeft += delta;
             }
          };
-         tabsContainer.addEventListener('wheel', handleTabsWheel, {
-            passive: false,
-         });
          tabRow.addEventListener(
             'wheel',
             (e) => {
@@ -12882,19 +12952,22 @@
                ev.stopPropagation();
                if (key === 'compact') {
                   styles.topbar.layout = 'compact';
-                  styles.topbar.height = '36px';
+                  styles.topbar.height = '42px';
+                  styles.topbar.titlebar_height = '44px';
+                  styles.topbar.button_radius = '7px';
                   styles.topbar.background = 'var(--fnx-panel)';
                   styles.topbar.custom_css = '';
-                  styles.tabs.height = '26px';
-                  styles.tabs.border_radius = '6px';
-                  styles.address_bar.border_radius = '6px';
+                  styles.tabs.height = '32px';
+                  styles.tabs.border_radius = '7px';
+                  styles.address_bar.border_radius = '7px';
                } else if (key === 'deck') {
                   styles.topbar.layout = 'deck';
-                  styles.topbar.height = '40px';
-                  styles.topbar.titlebar_height = '42px';
+                  styles.topbar.height = '42px';
+                  styles.topbar.titlebar_height = '44px';
+                  styles.topbar.button_radius = '7px';
                   styles.topbar.background = 'var(--fnx-panel)';
                   styles.topbar.custom_css = '';
-                  styles.tabs.height = '30px';
+                  styles.tabs.height = '32px';
                   styles.tabs.border_radius = '8px';
                   styles.address_bar.border_radius = '8px';
                } else if (key === 'pill') {
@@ -12908,10 +12981,16 @@
                } else if (key === 'vertical') {
                   styles.topbar.layout = 'vertical';
                   styles.topbar.vertical_width = '216px';
+                  styles.topbar.height = '42px';
+                  styles.topbar.titlebar_height = '44px';
+                  styles.tabs.height = '32px';
                   styles.tabs.border_radius = '8px';
                } else if (key === 'glass') {
+                  styles.topbar.height = '42px';
+                  styles.topbar.titlebar_height = '44px';
                   styles.topbar.background = 'color-mix(in srgb, var(--fnx-panel) 76%, transparent)';
                   styles.topbar.custom_css = 'backdrop-filter: blur(16px) saturate(140%); -webkit-backdrop-filter: blur(16px) saturate(140%);';
+                  styles.tabs.height = '32px';
                   styles.tabs.border_radius = '10px';
                   styles.address_bar.border_radius = '10px';
                }
@@ -14743,15 +14822,24 @@
          function resolveSpHttpUrl(raw) {
             const trimmed = String(raw || '').trim();
             if (!trimmed) return '';
-            const lower = trimmed.toLowerCase();
-            if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) {
-               if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
-                  showHudToast('Side panel only supports http:// or https:// URLs');
+            const candidate = /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : 'https://' + trimmed;
+            try {
+               const parsed = new URL(candidate);
+               const proto = parsed.protocol.toLowerCase();
+               const host = parsed.hostname.toLowerCase();
+               if (proto !== 'http:' && proto !== 'https:') {
+                  showHudToast(isZh() ? '侧边栏仅支持 http:// 或 https:// 网址' : 'Side panel only supports http:// or https:// URLs');
                   return '';
                }
-               return trimmed;
+               if (host === 'fynexo.localhost' || host.endsWith('.fynexo.localhost')) {
+                  showHudToast(isZh() ? '侧边栏不支持嵌入内部页面' : 'Internal Fynexo pages cannot be embedded in Side Panel');
+                  return '';
+               }
+               return parsed.href;
+            } catch (_) {
+               showHudToast(isZh() ? '无效的侧边栏网址' : 'Invalid side panel URL');
+               return '';
             }
-            return 'https://' + trimmed;
          }
 
          function ensureSidePanelMounted() {
@@ -14839,16 +14927,14 @@
                let added = 0;
                list.slice(0, 10).forEach((wp) => {
                   if (!wp || !wp.label || !wp.url || !/^https?:\/\//i.test(String(wp.url).trim())) return;
+                  if (/^https?:\/\/([^/]+\.)?fynexo\.localhost\b/i.test(String(wp.url).trim())) return;
                   const chip = document.createElement('button');
                   chip.type = 'button';
                   chip.className = 'fnx-pop-seg-btn';
                   chip.style.cssText = 'height:24px;padding:0 8px;font-size:11px;';
                   chip.textContent = String(wp.label).slice(0, 16);
                   chip.title = wp.url;
-                  chip.onclick = () => {
-                     spInput.value = wp.url;
-                     spIframe.src = wp.url;
-                  };
+                  chip.onclick = () => loadSpUrl(wp.url);
                   spWebChips.appendChild(chip);
                   added += 1;
                });
@@ -15274,12 +15360,15 @@
                clearTimeout(sidePanelIdleTimer);
                sidePanelIdleTimer = null;
             }
+            const spIsLeft = sidePanelEl.dataset.spSide === 'left';
             if (IS_HUD_SHELL) {
                sidePanelEl.style.display = next ? 'flex' : 'none';
             }
             sidePanelEl.style.transform = next
                ? 'translateX(0)'
-               : 'translateX(100%)';
+               : spIsLeft
+                 ? 'translateX(-100%)'
+                 : 'translateX(100%)';
             if (typeof btnSidePanel !== 'undefined' && btnSidePanel) {
                btnSidePanel.style.color = next
                   ? 'var(--fnx-accent)'
@@ -15305,6 +15394,7 @@
             }
          }
          closeSidePanelRef = () => toggleSidePanel(false);
+         toggleSidePanelRef = () => toggleSidePanel();
          isSidePanelOpenRef = () => isSidePanelOpen;
 
          // 3.5b Built-in Fynexo DevDrawer (Console / Network / Storage / DOM + Debug Switches)
@@ -19991,6 +20081,12 @@
 
                const vertInsetW = validVert ? (vertAutoExpand ? Math.min(52, validVert.w) : validVert.w) : 0;
                const spSideLeft = String(config.side_panel_side || 'right').toLowerCase() === 'left';
+               if (sidePanelEl) {
+                  sidePanelEl.style.setProperty(
+                     '--fnx-sp-left-offset',
+                     spSideLeft && vertSide !== 'right' && !isFullscreen ? vertInsetW + 'px' : '0px',
+                  );
+               }
                const spLeftW = spRect && spSideLeft ? spRect.w : 0;
                const spRightW = spRect && !spSideLeft ? spRect.w : 0;
                const tbInsetH = autoHideCollapsed ? 0 : (tbRect ? tbRect.h : 0);
@@ -20119,6 +20215,22 @@
 
             let splitDragging = false;
             let splitDragLastSend = 0;
+            function getSplitInsets() {
+               const tbR = measureVisibleRect('__fynexo_topbar__', 0, 0, false);
+               const layoutMode = ((styles && styles.topbar && styles.topbar.layout) || 'deck').toLowerCase();
+               const vertSide = String((styles && styles.topbar && styles.topbar.vertical_side) || 'left').toLowerCase();
+               const dockBottom = String((styles && styles.topbar && styles.topbar.dock_position) || 'top').toLowerCase() === 'bottom';
+               const vertR = layoutMode === 'vertical' ? measureVisibleRect('__fynexo_tab_row__', 0, 0, false) : null;
+               const vertW = vertR && vertR.w > 10 ? vertR.w : 0;
+               const spR = isSidePanelOpen ? measureVisibleRect('__fynexo_side_panel__', 0, 0, false) : null;
+               const spSideLeft = String(config.side_panel_side || 'right').toLowerCase() === 'left';
+               const leftInset = isFullscreen ? 0 : (vertSide === 'right' ? 0 : vertW) + (spR && spSideLeft ? spR.w : 0);
+               const rightInset = isFullscreen ? 0 : (vertSide === 'right' ? vertW : 0) + (spR && !spSideLeft ? spR.w : 0);
+               const topInset = isFullscreen || dockBottom ? 0 : (tbR ? tbR.y + tbR.h : 0);
+               const bottomInset = isFullscreen || !dockBottom ? 0 : (tbR ? tbR.h : 0);
+               return { leftInset, rightInset, topInset, bottomInset };
+            }
+
             function updateSplitDividerPos() {
                const btnSp = shadowRoot ? shadowRoot.getElementById('__fynexo_btn_split__') : null;
                if (btnSp) {
@@ -20129,16 +20241,11 @@
                   splitDividerEl.style.display = 'none';
                   return;
                }
-               const tbR = measureVisibleRect('__fynexo_topbar__', 0, 0, false);
-               const layoutMode = ((styles && styles.topbar && styles.topbar.layout) || 'deck').toLowerCase();
-               const vertR = layoutMode === 'vertical' ? measureVisibleRect('__fynexo_tab_row__', 0, 0, false) : null;
-               const leftInset = isFullscreen ? 0 : (vertR && vertR.w > 10 ? vertR.x + vertR.w : 0);
-               const topInset = isFullscreen ? 0 : (tbR ? tbR.y + tbR.h : 0);
-               const spR = isSidePanelOpen ? measureVisibleRect('__fynexo_side_panel__', 0, 0, false) : null;
-               const rightInset = isFullscreen ? 0 : (spR ? spR.w : 0);
+               const { leftInset, rightInset, topInset, bottomInset } = getSplitInsets();
                const availW = Math.max(200, (window.innerWidth || 1024) - leftInset - rightInset);
                const divLeft = Math.round(leftInset + availW * splitRatio);
                splitDividerEl.style.top = topInset + 'px';
+               splitDividerEl.style.bottom = bottomInset + 'px';
                splitDividerEl.style.left = divLeft + 'px';
                splitDividerEl.style.display = 'flex';
             }
@@ -20153,11 +20260,7 @@
             });
             splitDividerEl.addEventListener('pointermove', (ev) => {
                if (!splitDragging || !splitTabId) return;
-               const layoutMode = ((styles && styles.topbar && styles.topbar.layout) || 'deck').toLowerCase();
-               const vertR = layoutMode === 'vertical' ? measureVisibleRect('__fynexo_tab_row__', 0, 0, false) : null;
-               const leftInset = isFullscreen ? 0 : (vertR && vertR.w > 10 ? vertR.x + vertR.w : 0);
-               const spR = isSidePanelOpen ? measureVisibleRect('__fynexo_side_panel__', 0, 0, false) : null;
-               const rightInset = isFullscreen ? 0 : (spR ? spR.w : 0);
+               const { leftInset, rightInset } = getSplitInsets();
                const availW = Math.max(200, (window.innerWidth || 1024) - leftInset - rightInset);
                splitRatio = Math.max(0.25, Math.min(0.75, (ev.clientX - leftInset) / availW));
                updateSplitDividerPos();

@@ -97,17 +97,18 @@ try {
     Pop-Location
 }
 
-Write-Host "[3/3] Assembling Android $buildType APK..." -ForegroundColor Cyan
+$flavor = if ($Arch -eq "all") { "Universal" } else { "Arm64" }
+Write-Host "[3/3] Assembling Android $flavor $buildType APK..." -ForegroundColor Cyan
 Push-Location $AndroidDir
 try {
-    $task = if ($Release) { "assembleRelease" } else { "assembleDebug" }
+    $task = "assemble$flavor$buildType"
     & $Gradlew $task
     if ($LASTEXITCODE -ne 0) { throw "Gradle $task failed." }
 } finally {
     Pop-Location
 }
 
-$apkDir = Join-Path $AndroidDir ("app\build\outputs\apk\" + $buildType.ToLowerInvariant())
+$apkDir = Join-Path $AndroidDir ("app\build\outputs\apk\" + $flavor.ToLowerInvariant() + "\" + $buildType.ToLowerInvariant())
 $apks = Get-ChildItem -Path $apkDir -Filter "*.apk" -ErrorAction SilentlyContinue
 if ($apks) {
     Write-Host "`nBuild succeeded! APK output:" -ForegroundColor Green
