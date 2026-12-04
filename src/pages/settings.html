@@ -330,9 +330,12 @@ __FNX_SETTINGS_CSS__
                         <div class="set-meta">
                             <div class="set-label">Default browser &amp; version</div>
                             <div class="set-hint" id="hintDefaultBrowser">Register Fynexo in Windows Default Apps (per-user, no admin required) to open links from other apps.</div>
+                            <div class="set-hint" id="updateStatusHint" style="display: none; margin-top: 4px;"></div>
                         </div>
-                        <div class="set-ctrl">
+                        <div class="set-ctrl" style="flex-wrap: wrap; justify-content: flex-end;">
                             <span class="ext-mem-tag" id="appVersionBadge">v0.1.0</span>
+                            <button type="button" class="action-btn compact" id="btnCheckAppUpdate">Check updates</button>
+                            <button type="button" class="action-btn compact" id="btnReopenOnboarding">Welcome guide</button>
                             <button type="button" class="action-btn compact" id="btnSetDefaultBrowser">Set as Default Browser</button>
                         </div>
                     </div>

@@ -458,6 +458,9 @@ pub struct AppConfig {
     pub search_engines: Vec<SearchEngineItem>,
     #[serde(default = "default_bangs")]
     pub bangs: Vec<BangItem>,
+    /// Existing installs without this field deserialize as `true`; fresh `Default` starts `false` to show the welcome wizard once.
+    #[serde(default = "default_true")]
+    pub onboarding_completed: bool,
 }
 
 impl Default for AppConfig {
@@ -528,6 +531,7 @@ impl Default for AppConfig {
             min_font_size: 0,
             search_engines: default_search_engines(),
             bangs: default_bangs(),
+            onboarding_completed: false,
         }
     }
 }
@@ -980,5 +984,18 @@ mod tests {
         assert_eq!(AppConfig::normalize_devtools_mode("WINDOW"), "window");
         assert_eq!(AppConfig::normalize_devtools_mode("docked"), "docked");
         assert_eq!(AppConfig::normalize_devtools_mode("unknown"), "docked");
+    }
+
+    #[test]
+    fn onboarding_defaults_false_on_fresh_install_and_true_for_legacy_json() {
+        let fresh = AppConfig::default();
+        assert!(!fresh.onboarding_completed);
+
+        let legacy: AppConfig = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        assert!(legacy.onboarding_completed);
+
+        let explicit_false: AppConfig =
+            serde_json::from_str(r#"{"onboarding_completed":false}"#).unwrap();
+        assert!(!explicit_false.onboarding_completed);
     }
 }

@@ -885,6 +885,13 @@ pub fn build_tab_webview(
         super::downloads::attach_windows_fullscreen(&webview, win_id, proxy_for_win);
         let prefer_dark = app_state.lock_safe().prefers_dark_color_scheme();
         adblock::apply_windows_color_scheme(&webview, prefer_dark);
+        adblock::attach_windows_accelerators(
+            &webview,
+            win_id,
+            Arc::clone(app_state),
+            Arc::clone(tab_manager),
+            event_proxy.clone(),
+        );
     }
 
     if (default_zoom - 1.0).abs() > 0.01 {
@@ -1101,6 +1108,13 @@ pub fn build_hud_webview(
         .with_bounds(physical_bounds(win_size.width, win_size.height))
         .build_as_child(window)?;
     adblock::capture_default_windows_ua(&wv);
+    adblock::attach_windows_accelerators(
+        &wv,
+        win_id,
+        Arc::clone(app_state),
+        Arc::clone(tab_manager),
+        event_proxy.clone(),
+    );
     enable_clip_siblings(&wv);
     sync_webview_bounds(&wv, win_size.width, win_size.height);
     bring_hud_to_top(&wv);

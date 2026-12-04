@@ -313,11 +313,16 @@ function runVmSmokeTests() {
     vmSmokeErrors.push('newtab.js boot: ' + (e && e.stack ? e.stack.split('\n')[0] : String(e)));
   }
 
-  // 3. ContentTab agent boot + Ctrl+L / Ctrl+Shift+N keybind dispatch test
+  // 3. Assembled ContentTab agent (with REAL scriptforge.js + extensions.js + force_dark.js)
+  //    Catches cross-module ReferenceErrors (missing vars/helpers) and verifies keybinds & gestures.
   try {
     const js = fs.readFileSync(path.join('src', 'hud', 'content_agent.js'), 'utf8');
+    const sfJs = fs.readFileSync(path.join('src', 'hud', 'scriptforge.js'), 'utf8');
+    const extJs = fs.readFileSync(path.join('src', 'hud', 'extensions.js'), 'utf8');
+    const fdJs = fs.readFileSync(path.join('src', 'hud', 'force_dark.js'), 'utf8');
     const sent = [];
     const winListeners = {};
+    const docListeners = {};
     const docEl = makeEl('HTML', '');
     const headEl = makeEl('HEAD', '');
     const bodyEl = makeEl('BODY', '');
@@ -336,7 +341,7 @@ function runVmSmokeTests() {
       createTextNode: (t) => ({ nodeType: 3, textContent: String(t) }),
       querySelector: () => null,
       querySelectorAll: () => [],
-      addEventListener() {},
+      addEventListener(ev, fn) { (docListeners[ev] = docListeners[ev] || []).push(fn); },
       removeEventListener() {},
     };
     const code = js
@@ -344,12 +349,19 @@ function runVmSmokeTests() {
       .replace('__FNX_BRIDGE_TOKEN__', 'bridge-test')
       .replace('__FNX_ROLE__', 'content')
       .replace('__FNX_MOBILE_HOST__', 'false')
-      .replace('__FNX_I18N__;', i18nJs)
-      .replace('__FNX_DEFAULTS__', sharedDefaults)
-      .replace('__FNX_CONTENT_CSS__', '""')
-      .replace('__FNX_SCRIPTFORGE__;', '')
-      .replace('__FNX_EXTENSIONS__;', '')
-      .replace('__FNX_INITIAL_JSON__', JSON.stringify({ config: { theme: 'dark', language: 'en' }, active_theme: {}, keybinds: {}, tabs: { tabs: [{ id: 1, url: 'https://example.com', is_active: true }], active_id: 1 } }));
+      .replace('__FNX_I18N__;', () => i18nJs)
+      .replace('__FNX_DEFAULTS__', () => sharedDefaults)
+      .replace('__FNX_CONTENT_CSS__', () => '""')
+      .replace('__FNX_SCRIPTFORGE__;', () => sfJs)
+      .replace('__FNX_EXTENSIONS__;', () => extJs)
+      .replace('__FNX_FORCE_DARK__;', () => fdJs)
+      .replace('__FNX_INITIAL_JSON__', () => JSON.stringify({
+        config: { theme: 'dark', language: 'en', force_dark: true, ext_mouse_gestures: true },
+        active_theme: {},
+        keybinds: {},
+        enabled_rules: [{ id: 'smoke-rule', domain: 'example.com', enabled: true, css: '', js: 'GM_setValue("k", 1); GM_getValue("k", 0);' }],
+        tabs: { tabs: [{ id: 1, url: 'https://example.com', is_active: true }], active_id: 1 },
+      }));
     const sb = {
       window: null, self: null, top: null, document: doc,
       location: { href: 'https://example.com/', hostname: 'example.com', protocol: 'https:', port: '', pathname: '/', origin: 'https://example.com' },
@@ -357,8 +369,9 @@ function runVmSmokeTests() {
       history: { pushState() {}, replaceState() {} },
       console, setTimeout, clearTimeout, setInterval: () => 1, clearInterval() {}, URL, encodeURIComponent, decodeURIComponent,
       requestAnimationFrame: (fn) => fn(),
-      getComputedStyle: () => ({ backgroundColor: 'rgb(255, 255, 255)', colorScheme: 'light' }),
+      getComputedStyle: () => ({ backgroundColor: 'rgb(255, 255, 255)', colorScheme: 'light', backgroundImage: 'none' }),
       MutationObserver: class { observe() {} disconnect() {} },
+      WeakSet, Set, Map,
       ipc: { postMessage(raw) { try { sent.push(JSON.parse(raw)); } catch (_) {} } },
     };
     sb.window = sb; sb.self = sb; sb.top = sb;
@@ -367,16 +380,54 @@ function runVmSmokeTests() {
     sb.window.getSelection = () => '';
     vm.runInNewContext(code, sb);
     const kdList = winListeners.keydown || [];
-    kdList.forEach((fn) => fn({ key: 'l', ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, target: bodyEl, preventDefault() {}, stopPropagation() {} }));
-    kdList.forEach((fn) => fn({ key: 'N', ctrlKey: true, metaKey: false, altKey: false, shiftKey: true, target: bodyEl, preventDefault() {}, stopPropagation() {} }));
+    const fireKd = (ev) => kdList.forEach((fn) => fn(Object.assign({ ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, target: bodyEl, preventDefault() {}, stopPropagation() {} }, ev)));
+    fireKd({ key: 'l', ctrlKey: true });
+    fireKd({ key: 'N', ctrlKey: true, shiftKey: true });
+    fireKd({ key: 'W', ctrlKey: true, shiftKey: true });
+    fireKd({ key: 'O', ctrlKey: true, shiftKey: true });
+    fireKd({ key: 'F6' });
+    // Trigger Mouse Gesture right-click mousedown (catches missing isEventInsideHud / triggerProgress)
+    (docListeners.mousedown || []).concat(winListeners.mousedown || []).forEach((fn) =>
+      fn({ button: 2, buttons: 2, clientX: 200, clientY: 200, shiftKey: false, target: bodyEl, composedPath: () => [bodyEl], preventDefault() {}, stopPropagation() {} }),
+    );
     if (!sent.some((m) => m.type === 'HUD_ACTION' && m.action === 'open_omnibox')) {
       throw new Error('Ctrl+L in content_agent.js did not emit open_omnibox');
     }
     if (!sent.some((m) => m.type === 'NEW_WINDOW' && m.incognito === true)) {
       throw new Error('Ctrl+Shift+N in content_agent.js did not emit incognito NEW_WINDOW');
     }
+    if (!sent.some((m) => m.type === 'HUD_ACTION' && m.action === 'request_window_close')) {
+      throw new Error('Ctrl+Shift+W in content_agent.js did not emit request_window_close');
+    }
+    if (!sent.some((m) => m.type === 'NEW_TAB' && m.url === 'fynexo://bookmarks')) {
+      throw new Error('Ctrl+Shift+O in content_agent.js did not open bookmarks');
+    }
   } catch (e) {
-    vmSmokeErrors.push('content_agent.js boot: ' + (e && e.stack ? e.stack.split('\n')[0] : String(e)));
+    vmSmokeErrors.push('content_agent.js assembled boot: ' + (e && e.stack ? e.stack.split('\n')[0] : String(e)));
+  }
+
+  // 4. Assembled runtime.js full syntax & placeholder check
+  try {
+    const rtJs = fs.readFileSync(path.join('src', 'hud', 'runtime.js'), 'utf8');
+    const sfJs = fs.readFileSync(path.join('src', 'hud', 'scriptforge.js'), 'utf8');
+    const extJs = fs.readFileSync(path.join('src', 'hud', 'extensions.js'), 'utf8');
+    const fdJs = fs.readFileSync(path.join('src', 'hud', 'force_dark.js'), 'utf8');
+    const assembledRt = rtJs
+      .replace('__FNX_IPC_TOKEN__', 'tok-test')
+      .replace('__FNX_BRIDGE_TOKEN__', 'bridge-test')
+      .replace('__FNX_ROLE__', 'embedded')
+      .replace('__FNX_MOBILE_HOST__', 'false')
+      .replace('__FNX_ICONS__', () => iconsJs)
+      .replace('__FNX_I18N__;', () => i18nJs)
+      .replace('__FNX_DEFAULTS__', () => sharedDefaults)
+      .replace('__FNX_BASE_CSS__', () => '""')
+      .replace('__FNX_SCRIPTFORGE__;', () => sfJs)
+      .replace('__FNX_EXTENSIONS__;', () => extJs)
+      .replace('__FNX_FORCE_DARK__;', () => fdJs)
+      .replace('__FNX_INITIAL_JSON__', () => '{}');
+    new vm.Script(assembledRt, { filename: 'assembled_runtime.js' });
+  } catch (e) {
+    vmSmokeErrors.push('runtime.js assembled syntax: ' + (e && e.stack ? e.stack.split('\n')[0] : String(e)));
   }
 }
 runVmSmokeTests();

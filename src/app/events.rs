@@ -197,6 +197,11 @@ pub enum UserEvent {
     WindowMinimize(usize),
     WindowMaximize(usize),
     WindowClose(usize),
+    #[cfg(target_os = "windows")]
+    NativeAccelerator {
+        win_id: usize,
+        action: String,
+    },
     WindowDrag(usize),
     GoBack(usize),
     GoForward(usize),

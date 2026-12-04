@@ -3412,6 +3412,14 @@
             }
             const verBadge = document.getElementById('appVersionBadge');
             if (verBadge) verBadge.textContent = 'v' + appVersion;
+            const btnCheckUpd = document.getElementById('btnCheckAppUpdate');
+            if (btnCheckUpd && !btnCheckUpd.disabled) {
+                btnCheckUpd.textContent = zh ? '检查更新' : 'Check updates';
+            }
+            const btnReopenOb = document.getElementById('btnReopenOnboarding');
+            if (btnReopenOb) {
+                btnReopenOb.textContent = zh ? '欢迎向导' : 'Welcome guide';
+            }
             const btnDefBrowser = document.getElementById('btnSetDefaultBrowser');
             if (btnDefBrowser) btnDefBrowser.textContent = zh ? '设为默认浏览器' : 'Set as Default Browser';
 
@@ -3806,6 +3814,84 @@
                 sendIpc({ type: 'REGISTER_DEFAULT_BROWSER' });
             };
         }
+        const btnReopenObEl = document.getElementById('btnReopenOnboarding');
+        if (btnReopenObEl) {
+            btnReopenObEl.onclick = () => {
+                config.onboarding_completed = false;
+                sendIpc({ type: 'PATCH_HUD_PREFS', onboarding_completed: false });
+                sendIpc({ type: 'NAVIGATE', url: 'fynexo://newtab' });
+            };
+        }
+        const btnCheckUpdEl = document.getElementById('btnCheckAppUpdate');
+        if (btnCheckUpdEl) {
+            btnCheckUpdEl.onclick = () => {
+                const zh = isZh();
+                btnCheckUpdEl.disabled = true;
+                btnCheckUpdEl.textContent = zh ? '检查中...' : 'Checking...';
+                const hintEl = document.getElementById('updateStatusHint');
+                if (hintEl) {
+                    hintEl.style.display = 'block';
+                    hintEl.textContent = zh ? '正在连接 GitHub Releases 检查最新版本...' : 'Checking GitHub Releases for the latest version...';
+                }
+                sendIpc({ type: 'CHECK_APP_UPDATE' });
+            };
+        }
+        window.__fynexo_on_update_check__ = function(res) {
+            const zh = isZh();
+            const btn = document.getElementById('btnCheckAppUpdate');
+            if (btn) {
+                btn.disabled = false;
+                btn.textContent = zh ? '检查更新' : 'Check updates';
+            }
+            const hintEl = document.getElementById('updateStatusHint');
+            if (!hintEl || !res) return;
+            hintEl.style.display = 'block';
+            hintEl.textContent = '';
+            const cur = String(res.current_version || appVersion || '0.1.0');
+            const lat = String(res.latest_version || '');
+            const relUrl = String(res.release_url || 'https://github.com/HorizoraLabs/fynexo/releases');
+            const msgSpan = document.createElement('span');
+            if (res.status === 'update_available' && lat) {
+                msgSpan.textContent = zh
+                    ? `发现新版本 v${lat}（当前 v${cur}） `
+                    : `New version v${lat} available (current v${cur}) `;
+                hintEl.appendChild(msgSpan);
+                const openBtn = document.createElement('button');
+                openBtn.type = 'button';
+                openBtn.className = 'action-btn compact';
+                openBtn.style.marginLeft = '6px';
+                openBtn.textContent = zh ? '前往下载' : 'Download release';
+                openBtn.onclick = () => sendIpc({ type: 'NEW_TAB', url: relUrl });
+                hintEl.appendChild(openBtn);
+            } else if (res.status === 'up_to_date') {
+                msgSpan.textContent = zh
+                    ? `当前已是最新版本 (v${cur})`
+                    : `You are up to date (v${cur})`;
+                hintEl.appendChild(msgSpan);
+            } else if (res.status === 'no_release') {
+                msgSpan.textContent = zh
+                    ? `当前运行开发版本 v${cur}（尚未发布公开 Release）`
+                    : `Running v${cur} (no public GitHub Release published yet)`;
+                hintEl.appendChild(msgSpan);
+            } else if (res.status === 'manual') {
+                msgSpan.textContent = zh
+                    ? `当前版本 v${cur} `
+                    : `Current version v${cur} `;
+                hintEl.appendChild(msgSpan);
+                const openBtn = document.createElement('button');
+                openBtn.type = 'button';
+                openBtn.className = 'action-btn compact';
+                openBtn.style.marginLeft = '6px';
+                openBtn.textContent = zh ? '查看 Releases' : 'View Releases';
+                openBtn.onclick = () => sendIpc({ type: 'NEW_TAB', url: relUrl });
+                hintEl.appendChild(openBtn);
+            } else {
+                msgSpan.textContent = zh
+                    ? `检查更新失败：${res.error || '网络异常'}`
+                    : `Update check failed: ${res.error || 'Network error'}`;
+                hintEl.appendChild(msgSpan);
+            }
+        };
         document.querySelectorAll('.preset-chip').forEach(chip => {
             chip.onclick = () => {
                 const hp = chip.dataset.hp;
@@ -5522,7 +5608,7 @@
             'inputDownloadsDir': 'download folder directory path 下载 文件夹 路径 目录',
             'btnAskDownloadToggle': 'download save as dialog ask prompt 下载 另存为 询问 弹窗',
             'selTranslateProvider': 'translate google bing youdao 翻译 网页翻译',
-            'btnSetDefaultBrowser': 'default browser windows version 默认浏览器 版本',
+            'btnSetDefaultBrowser': 'default browser windows version update upgrade onboarding guide 默认浏览器 版本 更新 升级 欢迎向导',
             'btnRestoreToggle': 'restore session tabs scroll 恢复 标签 滚动 会话',
             'btnConfirmCloseToggle': 'confirm close window exit prompt dialog accidental 关闭 防误触 确认 弹窗 退出',
             'devtoolsModeGroup': 'devtools f12 docked in-window separate drawer 开发者工具 内嵌 独立窗口 面板',

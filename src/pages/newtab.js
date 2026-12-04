@@ -521,7 +521,25 @@
             }
 
             const zh = isZh();
-            syncDocLangAndTitle(zh, '起始页 · Fynexo', 'New Tab · Fynexo');
+            const isIncog = !!config.incognito;
+            root.classList.toggle('is-incognito', isIncog);
+            const incogBanner = document.getElementById('ntIncogBanner');
+            if (incogBanner) {
+                incogBanner.style.display = isIncog ? 'flex' : 'none';
+                const incogTitle = document.getElementById('ntIncogTitle');
+                const incogTag = document.getElementById('ntIncogTag');
+                const incogDesc = document.getElementById('ntIncogDesc');
+                const incogExit = document.getElementById('btnExitIncogBanner');
+                if (incogTitle) incogTitle.textContent = zh ? '无痕浏览模式已开启' : 'InPrivate Session Active';
+                if (incogTag) incogTag.textContent = zh ? '会话隔离' : 'Isolated';
+                if (incogDesc) {
+                    incogDesc.textContent = zh
+                        ? '无痕窗口内的浏览历史、搜索建议缓存、自动填表与关闭标签均不会写入本地磁盘。'
+                        : 'Browsing history, search queries, form entries, and closed tabs are not saved to disk while InPrivate mode is active.';
+                }
+                if (incogExit) incogExit.textContent = zh ? '退出无痕' : 'Exit';
+            }
+            syncDocLangAndTitle(zh, isIncog ? '无痕起始页 · Fynexo' : '起始页 · Fynexo', isIncog ? 'InPrivate · Fynexo' : 'New Tab · Fynexo');
             const engObj = currentEngineObj();
             const engName = (engObj && engObj.name) || 'Google';
             const engBtn = document.getElementById('ntEngineBtn');
@@ -1881,6 +1899,202 @@
             syncNewtabCustomizerUI();
         }
 
+        const btnExitIncogBanner = document.getElementById('btnExitIncogBanner');
+        if (btnExitIncogBanner) {
+            btnExitIncogBanner.onclick = () => {
+                config.incognito = false;
+                applySurface();
+                sendIpc({ type: 'PATCH_HUD_PREFS', incognito: false });
+            };
+        }
+
+        const obOverlay = document.getElementById('ntOnboardingOverlay');
+        let obStep = 0;
+        let obDismissed = false;
+
+        function renderOnboardingUI() {
+            if (!obOverlay) return;
+            const zh = isZh();
+            const stepLbl = document.getElementById('ntObStepLabel');
+            const skipBtn = document.getElementById('ntObSkipBtn');
+            const titleEl = document.getElementById('ntObTitle');
+            const subEl = document.getElementById('ntObSub');
+            const backBtn = document.getElementById('ntObBackBtn');
+            const nextBtn = document.getElementById('ntObNextBtn');
+            if (stepLbl) stepLbl.textContent = zh ? `第 ${obStep + 1} / 3 步` : `Step ${obStep + 1} of 3`;
+            if (skipBtn) skipBtn.textContent = zh ? '跳过' : 'Skip';
+            if (titleEl) {
+                if (obStep === 0) titleEl.textContent = zh ? '欢迎使用 Fynexo' : 'Welcome to Fynexo';
+                else if (obStep === 1) titleEl.textContent = zh ? '隐私保护与数据迁移' : 'Privacy & Data Import';
+                else titleEl.textContent = zh ? '搜索与效率快捷键' : 'Search & Power Shortcuts';
+            }
+            if (subEl) {
+                if (obStep === 0) subEl.textContent = zh ? '30 秒完成语言与主题偏好，所有更改立即生效。' : 'Tailor your language and theme palette — changes apply live.';
+                else if (obStep === 1) subEl.textContent = zh ? '默认开启智能历史防社死，也支持一键导入现有浏览器数据。' : 'Smart history privacy is built in, plus one-click browser data import.';
+                else subEl.textContent = zh ? '选择默认搜索引擎，记住这三个高频快捷键即可上手。' : 'Pick your default search engine and three high-leverage shortcuts.';
+            }
+            const langLbl = document.getElementById('ntObLangLabel');
+            if (langLbl) langLbl.textContent = zh ? '界面语言' : 'Interface Language';
+            const themeLbl = document.getElementById('ntObThemeLabel');
+            if (themeLbl) themeLbl.textContent = zh ? '外观主题' : 'Theme Palette';
+            const themeNames = {
+                dark: zh ? '深空曜石' : 'Obsidian',
+                light: zh ? '清朗日光' : 'Daylight',
+                nord: zh ? '北欧冰川' : 'Nord',
+                oled: zh ? 'OLED 纯黑' : 'OLED Pure',
+            };
+            document.querySelectorAll('[data-ob-tname]').forEach((el) => {
+                const k = el.getAttribute('data-ob-tname');
+                if (themeNames[k]) el.textContent = themeNames[k];
+            });
+            const nsfwLbl = document.getElementById('ntObNsfwLabel');
+            if (nsfwLbl) nsfwLbl.textContent = zh ? '18+ 智能历史无痕过滤' : '18+ Automatic Privacy Filter';
+            const nsfwHint = document.getElementById('ntObNsfwHint');
+            if (nsfwHint) {
+                nsfwHint.textContent = zh
+                    ? '自动过滤成人站点，不写入历史记录、最近访问与重启恢复列表。'
+                    : 'Automatically omit adult sites from browsing history, recent lists, and session restore.';
+            }
+            const importLbl = document.getElementById('ntObImportLabel');
+            if (importLbl) importLbl.textContent = zh ? '导入现有书签与密码' : 'Bring your bookmarks & passwords';
+            const importHint = document.getElementById('ntObImportHint');
+            if (importHint) {
+                importHint.textContent = zh
+                    ? '支持从 Chrome、Edge、Brave、Firefox 本地一键安全迁移。'
+                    : 'One-click local import from Chrome, Edge, Brave, or Firefox in Settings.';
+            }
+            const importBtn = document.getElementById('ntObImportBtn');
+            if (importBtn) importBtn.textContent = zh ? '前往导入' : 'Open Import';
+            const engLbl = document.getElementById('ntObEngineLabel');
+            if (engLbl) engLbl.textContent = zh ? '默认搜索引擎' : 'Default Search Engine';
+            const tipCmd = document.getElementById('ntObTipCmd');
+            if (tipCmd) tipCmd.textContent = zh ? '命令面板' : 'Command Palette';
+            const tipIncog = document.getElementById('ntObTipIncog');
+            if (tipIncog) tipIncog.textContent = zh ? '新建无痕窗口' : 'InPrivate Window';
+            const tipBoss = document.getElementById('ntObTipBoss');
+            if (tipBoss) tipBoss.textContent = zh ? '一键老板键' : 'Boss Key (Hide)';
+
+            document.querySelectorAll('[data-ob-pip]').forEach((pip) => {
+                const idx = Number(pip.getAttribute('data-ob-pip')) || 0;
+                pip.classList.toggle('active', idx <= obStep);
+            });
+            document.querySelectorAll('[data-ob-pane]').forEach((pane) => {
+                const idx = Number(pane.getAttribute('data-ob-pane')) || 0;
+                pane.classList.toggle('active', idx === obStep);
+            });
+            const curLang = isZh() ? 'zh' : 'en';
+            document.querySelectorAll('[data-ob-lang]').forEach((btn) => {
+                btn.classList.toggle('active', btn.getAttribute('data-ob-lang') === curLang);
+            });
+            const curTheme = String(config.theme || 'dark').toLowerCase();
+            document.querySelectorAll('[data-ob-theme]').forEach((btn) => {
+                btn.classList.toggle('active', btn.getAttribute('data-ob-theme') === curTheme);
+            });
+            const nsfwBtn = document.getElementById('ntObNsfwBtn');
+            if (nsfwBtn) {
+                const on = config.filter_nsfw_history !== false;
+                nsfwBtn.classList.toggle('on', on);
+                nsfwBtn.setAttribute('aria-checked', on ? 'true' : 'false');
+            }
+            const curEng = String(config.search_engine || 'google').toLowerCase();
+            document.querySelectorAll('[data-ob-engine]').forEach((btn) => {
+                btn.classList.toggle('active', btn.getAttribute('data-ob-engine') === curEng);
+            });
+            if (backBtn) {
+                backBtn.style.visibility = obStep > 0 ? 'visible' : 'hidden';
+                backBtn.textContent = zh ? '上一步' : 'Back';
+            }
+            if (nextBtn) {
+                nextBtn.textContent = obStep >= 2
+                    ? (zh ? '开始浏览' : 'Start Browsing')
+                    : (zh ? '下一步' : 'Continue');
+            }
+        }
+
+        function finishOnboarding(nextUrl) {
+            obDismissed = true;
+            config.onboarding_completed = true;
+            if (obOverlay) obOverlay.style.display = 'none';
+            sendIpc({ type: 'PATCH_HUD_PREFS', onboarding_completed: true });
+            if (nextUrl) {
+                sendIpc({ type: 'NAVIGATE', url: nextUrl });
+            } else if (window.innerWidth > 768 && searchInput) {
+                requestAnimationFrame(() => searchInput.focus());
+            }
+        }
+
+        function syncOnboardingVisibility() {
+            if (!obOverlay) return;
+            const shouldShow = config.onboarding_completed === false && !config.incognito && !obDismissed;
+            obOverlay.style.display = shouldShow ? 'flex' : 'none';
+            if (shouldShow) renderOnboardingUI();
+        }
+
+        if (obOverlay) {
+            const skipBtn = document.getElementById('ntObSkipBtn');
+            const backBtn = document.getElementById('ntObBackBtn');
+            const nextBtn = document.getElementById('ntObNextBtn');
+            const nsfwBtn = document.getElementById('ntObNsfwBtn');
+            const importBtn = document.getElementById('ntObImportBtn');
+            if (skipBtn) skipBtn.onclick = () => finishOnboarding(null);
+            if (backBtn) backBtn.onclick = () => {
+                if (obStep > 0) {
+                    obStep -= 1;
+                    renderOnboardingUI();
+                }
+            };
+            if (nextBtn) nextBtn.onclick = () => {
+                if (obStep < 2) {
+                    obStep += 1;
+                    renderOnboardingUI();
+                } else {
+                    finishOnboarding(null);
+                }
+            };
+            document.querySelectorAll('[data-ob-lang]').forEach((btn) => {
+                btn.onclick = () => {
+                    const lang = btn.getAttribute('data-ob-lang') || 'zh';
+                    config.language = lang;
+                    applySurface();
+                    renderOnboardingUI();
+                    sendIpc({ type: 'PATCH_HUD_PREFS', language: lang });
+                };
+            });
+            document.querySelectorAll('[data-ob-theme]').forEach((btn) => {
+                btn.onclick = () => {
+                    const themeId = btn.getAttribute('data-ob-theme') || 'dark';
+                    config.theme = themeId;
+                    renderOnboardingUI();
+                    sendIpc({ type: 'PATCH_HUD_PREFS', theme: themeId });
+                };
+            });
+            if (nsfwBtn) {
+                nsfwBtn.onclick = () => {
+                    const nextVal = config.filter_nsfw_history === false;
+                    config.filter_nsfw_history = nextVal;
+                    config.filter_nsfw_session = nextVal;
+                    renderOnboardingUI();
+                    sendIpc({
+                        type: 'PATCH_HUD_PREFS',
+                        filter_nsfw_history: nextVal,
+                        filter_nsfw_session: nextVal,
+                    });
+                };
+            }
+            if (importBtn) {
+                importBtn.onclick = () => finishOnboarding('fynexo://settings#sec-privacy');
+            }
+            document.querySelectorAll('[data-ob-engine]').forEach((btn) => {
+                btn.onclick = () => {
+                    const eng = btn.getAttribute('data-ob-engine') || 'google';
+                    config.search_engine = eng;
+                    applySurface();
+                    renderOnboardingUI();
+                    sendIpc({ type: 'PATCH_HUD_PREFS', search_engine: eng });
+                };
+            });
+        }
+
         setInterval(updateClock, 15000);
 
         window.__fynexo_on_settings_runtime__ = function(payload) {
@@ -1897,11 +2111,13 @@
             renderBookmarks();
             renderHistory();
             if (typeof syncNewtabCustomizerUI === 'function') syncNewtabCustomizerUI();
+            syncOnboardingVisibility();
         };
 
         applySurface();
         renderBookmarks();
         renderHistory();
-        if (window.innerWidth > 768) {
+        syncOnboardingVisibility();
+        if (window.innerWidth > 768 && (!obOverlay || obOverlay.style.display === 'none')) {
             requestAnimationFrame(() => searchInput.focus());
         }

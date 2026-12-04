@@ -2327,6 +2327,169 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     control_flow,
                 );
             }
+            #[cfg(target_os = "windows")]
+            Event::UserEvent(UserEvent::NativeAccelerator { win_id, action }) => {
+                let mut dispatch_ipc_json: Option<String> = None;
+                match action.as_str() {
+                    "open_omnibox" | "open_command_palette" | "toggle_downloads"
+                    | "open_preferences" => {
+                        let hud_act = match action.as_str() {
+                            "open_preferences" => "toggle_preferences",
+                            other => other,
+                        };
+                        if let Some(bw) = windows.get(&win_id) {
+                            let _ = bw.hud_webview.focus();
+                            let script = format!(
+                                "window.__fynexo_hud_action__ && window.__fynexo_hud_action__({}, {});",
+                                serde_json::to_string(hud_act).unwrap_or_else(|_| "\"\"".to_string()),
+                                bridge_tok_js
+                            );
+                            let _ = bw.hud_webview.evaluate_script(&script);
+                        }
+                    }
+                    "new_tab" => {
+                        dispatch_ipc_json = Some(r#"{"type":"NEW_TAB"}"#.to_string());
+                    }
+                    "close_tab" => {
+                        if let Some(bw) = windows.get(&win_id) {
+                            let aid = bw.tab_manager.lock_safe().active_id;
+                            if aid != 0 {
+                                dispatch_ipc_json = Some(format!(r#"{{"type":"CLOSE_TAB","id":{}}}"#, aid));
+                            }
+                        }
+                    }
+                    "reopen_closed_tab" => {
+                        dispatch_ipc_json = Some(r#"{"type":"REOPEN_CLOSED_TAB"}"#.to_string());
+                    }
+                    "new_window" => {
+                        dispatch_ipc_json = Some(r#"{"type":"NEW_WINDOW","incognito":false}"#.to_string());
+                    }
+                    "new_incognito_window" => {
+                        dispatch_ipc_json = Some(r#"{"type":"NEW_WINDOW","incognito":true}"#.to_string());
+                    }
+                    "close_window" => {
+                        let need_confirm = state_for_event.lock_safe().config.confirm_window_close;
+                        if need_confirm {
+                            if let Some(bw) = windows.get(&win_id) {
+                                if bw.hud_layout_synced {
+                                    let _ = bw.hud_webview.focus();
+                                    let script = format!(
+                                        "window.__fynexo_request_window_close__ && window.__fynexo_request_window_close__({});",
+                                        bridge_tok_js
+                                    );
+                                    let _ = bw.hud_webview.evaluate_script(&script);
+                                } else {
+                                    let _ = event_proxy_for_run.send_event(UserEvent::WindowClose(win_id));
+                                }
+                            }
+                        } else {
+                            let _ = event_proxy_for_run.send_event(UserEvent::WindowClose(win_id));
+                        }
+                    }
+                    "next_tab" | "prev_tab" => {
+                        if let Some(bw) = windows.get(&win_id) {
+                            let tm = bw.tab_manager.lock_safe();
+                            if tm.tabs.len() > 1 {
+                                let cur_idx = tm.tabs.iter().position(|t| t.id == tm.active_id).unwrap_or(0);
+                                let step: isize = if action == "next_tab" { 1 } else { -1 };
+                                let next_idx = ((cur_idx as isize + step).rem_euclid(tm.tabs.len() as isize)) as usize;
+                                let next_id = tm.tabs[next_idx].id;
+                                dispatch_ipc_json = Some(format!(r#"{{"type":"SWITCH_TAB","id":{}}}"#, next_id));
+                            }
+                        }
+                    }
+                    "reload" => {
+                        let _ = event_proxy_for_run.send_event(UserEvent::Reload(win_id));
+                    }
+                    "go_back" => {
+                        let _ = event_proxy_for_run.send_event(UserEvent::GoBack(win_id));
+                    }
+                    "go_forward" => {
+                        let _ = event_proxy_for_run.send_event(UserEvent::GoForward(win_id));
+                    }
+                    "go_home" => {
+                        let hp = state_for_event.lock_safe().config.homepage.clone();
+                        dispatch_ipc_json = Some(
+                            serde_json::json!({ "type": "NAVIGATE", "url": hp }).to_string(),
+                        );
+                    }
+                    "fullscreen" => {
+                        let _ = event_proxy_for_run.send_event(UserEvent::ToggleFullscreen {
+                            win_id,
+                            explicit: None,
+                        });
+                    }
+                    "boss_key" => {
+                        dispatch_ipc_json = Some(r#"{"type":"BOSS_KEY_TOGGLE"}"#.to_string());
+                    }
+                    "devtools" => {
+                        let dt_mode = state_for_event.lock_safe().config.devtools_mode.clone();
+                        if dt_mode.eq_ignore_ascii_case("window") {
+                            let _ = event_proxy_for_run.send_event(UserEvent::OpenDevtools(win_id));
+                        } else {
+                            let _ = event_proxy_for_run.send_event(UserEvent::ContentAction {
+                                win_id,
+                                action: "toggle_dev_drawer".to_string(),
+                                payload: serde_json::json!({}),
+                            });
+                        }
+                    }
+                    "dev_drawer" => {
+                        let _ = event_proxy_for_run.send_event(UserEvent::ContentAction {
+                            win_id,
+                            action: "toggle_dev_drawer".to_string(),
+                            payload: serde_json::json!({}),
+                        });
+                    }
+                    "zoom_in" => {
+                        dispatch_ipc_json = Some(r#"{"type":"SET_ZOOM","delta":0.1}"#.to_string());
+                    }
+                    "zoom_out" => {
+                        dispatch_ipc_json = Some(r#"{"type":"SET_ZOOM","delta":-0.1}"#.to_string());
+                    }
+                    "zoom_reset" => {
+                        dispatch_ipc_json = Some(r#"{"type":"SET_ZOOM","zoom":1.0}"#.to_string());
+                    }
+                    "open_history" => {
+                        dispatch_ipc_json = Some(r#"{"type":"NEW_TAB","url":"fynexo://history"}"#.to_string());
+                    }
+                    "open_bookmarks" => {
+                        dispatch_ipc_json = Some(r#"{"type":"NEW_TAB","url":"fynexo://bookmarks"}"#.to_string());
+                    }
+                    other if other.starts_with("tab_index:") => {
+                        if let Ok(num) = other["tab_index:".len()..].parse::<usize>() {
+                            if let Some(bw) = windows.get(&win_id) {
+                                let tm = bw.tab_manager.lock_safe();
+                                if !tm.tabs.is_empty() {
+                                    let idx = if num == 9 {
+                                        tm.tabs.len() - 1
+                                    } else {
+                                        (num.saturating_sub(1)).min(tm.tabs.len() - 1)
+                                    };
+                                    let tid = tm.tabs[idx].id;
+                                    if tid != tm.active_id {
+                                        dispatch_ipc_json = Some(format!(r#"{{"type":"SWITCH_TAB","id":{}}}"#, tid));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                if let Some(body) = dispatch_ipc_json {
+                    if let Some(bw) = windows.get(&win_id) {
+                        ipc::handle_ipc_message(
+                            win_id,
+                            0,
+                            "fynexo://hud",
+                            &body,
+                            &state_for_event,
+                            &bw.tab_manager,
+                            &event_proxy_for_run,
+                        );
+                    }
+                }
+            }
             Event::UserEvent(UserEvent::GoBack(win_id)) => {
                 if let Some(bw) = windows.get(&win_id) {
                     navigate_webview_history(bw, false, &bridge_tok_js);
@@ -3344,8 +3507,15 @@ fn perform_switch_tab(
                     bridge_tok_js
                 ));
             }
-            let _ = wv.evaluate_script(&script);
-            let _ = wv.load_url(&target);
+            let target_js = serde_json::to_string(&target)
+                .unwrap_or_else(|_| "\"about:blank\"".to_string());
+            script.push_str(&format!(
+                "if(window.__fynexo_android__&&typeof window.__fynexo_android__.switchTabState==='function'){{window.__fynexo_android__.switchTabState({},{},{},{});}}else{{location.replace({});}}",
+                old_id, id, target_js, bridge_tok_js, target_js
+            ));
+            if wv.evaluate_script(&script).is_err() {
+                let _ = wv.load_url(&target);
+            }
         } else {
             let cbounds = bw.content_bounds_val();
             if let Ok(new_tv) = build_tab_webview(

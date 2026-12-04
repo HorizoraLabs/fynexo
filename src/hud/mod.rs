@@ -88,6 +88,7 @@ mod tests {
                 "__FNX_CONTENT_CSS__",
                 "__FNX_SCRIPTFORGE__",
                 "__FNX_EXTENSIONS__",
+                "__FNX_FORCE_DARK__",
                 "__FNX_INITIAL_JSON__",
                 "__FNX_IPC_TOKEN__",
                 "__FNX_BRIDGE_TOKEN__",

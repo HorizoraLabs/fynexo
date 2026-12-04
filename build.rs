@@ -371,6 +371,7 @@ fn generate_minified_hud_assets() {
         ("src/hud/i18n.js", "hud_i18n.min.js"),
         ("src/hud/scriptforge.js", "hud_scriptforge.min.js"),
         ("src/hud/extensions.js", "hud_extensions.min.js"),
+        ("src/hud/force_dark.js", "hud_force_dark.min.js"),
     ];
     for (src_rel, out_name) in js_files {
         println!("cargo:rerun-if-changed={}", src_rel);

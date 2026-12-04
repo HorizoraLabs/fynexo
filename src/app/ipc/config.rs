@@ -1910,6 +1910,9 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 }
             }
         }
+        "CHECK_APP_UPDATE" => {
+            spawn_app_update_check(source_win_id, proxy.clone());
+        }
         "PATCH_HUD_PREFS" => {
             let mut config_dirty = false;
             let mut styles_dirty = false;
@@ -1973,6 +1976,24 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     if locked.config.incognito != v {
                         locked.config.incognito = v;
                         next_incognito = Some(v);
+                        config_dirty = true;
+                    }
+                }
+                if let Some(v) = val["onboarding_completed"].as_bool() {
+                    if locked.config.onboarding_completed != v {
+                        locked.config.onboarding_completed = v;
+                        config_dirty = true;
+                    }
+                }
+                if let Some(v) = val["filter_nsfw_history"].as_bool() {
+                    if locked.config.filter_nsfw_history != v {
+                        locked.config.filter_nsfw_history = v;
+                        config_dirty = true;
+                    }
+                }
+                if let Some(v) = val["filter_nsfw_session"].as_bool() {
+                    if locked.config.filter_nsfw_session != v {
+                        locked.config.filter_nsfw_session = v;
                         config_dirty = true;
                     }
                 }
@@ -2625,6 +2646,225 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
         _ => return false,
     }
     true
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn parse_semver_triplet(raw: &str) -> Option<(u64, u64, u64)> {
+    let trimmed = raw.trim().trim_start_matches(['v', 'V']);
+    let core = trimmed.split(['-', '+']).next().unwrap_or("");
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = parts.next().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+    let patch = parts.next().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+    Some((major, minor, patch))
+}
+
+/// Returns `true` when `latest` represents a strictly newer `major.minor.patch` version than `current`.
+#[cfg(any(target_os = "windows", test))]
+pub fn is_newer_semver(current: &str, latest: &str) -> bool {
+    match (parse_semver_triplet(current), parse_semver_triplet(latest)) {
+        (Some(cur), Some(lat)) => lat > cur,
+        _ => false,
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn wininet_fetch_latest_release_json() -> Result<(u32, Vec<u8>), String> {
+    use core::ffi::c_void;
+    use windows::core::{w, HSTRING};
+    use windows::Win32::Networking::WinInet::{
+        HttpQueryInfoW, InternetCloseHandle, InternetOpenUrlW, InternetOpenW, InternetReadFile,
+        InternetSetOptionW, HTTP_QUERY_FLAG_NUMBER, HTTP_QUERY_STATUS_CODE,
+        INTERNET_FLAG_NO_CACHE_WRITE, INTERNET_FLAG_NO_COOKIES, INTERNET_FLAG_RELOAD,
+        INTERNET_FLAG_SECURE, INTERNET_OPEN_TYPE_PRECONFIG, INTERNET_OPTION_CONNECT_TIMEOUT,
+        INTERNET_OPTION_RECEIVE_TIMEOUT, INTERNET_OPTION_SEND_TIMEOUT,
+    };
+
+    unsafe {
+        let h_net = InternetOpenW(
+            w!("Fynexo-Browser-Updater/1.0"),
+            INTERNET_OPEN_TYPE_PRECONFIG.0,
+            None,
+            None,
+            0,
+        );
+        if h_net.is_null() {
+            return Err("WinInet initialization failed".to_string());
+        }
+
+        let timeout_ms: u32 = 4500;
+        let opt_ptr = (&timeout_ms as *const u32).cast::<c_void>();
+        let opt_len = std::mem::size_of::<u32>() as u32;
+        let _ = InternetSetOptionW(
+            Some(h_net),
+            INTERNET_OPTION_CONNECT_TIMEOUT,
+            Some(opt_ptr),
+            opt_len,
+        );
+        let _ = InternetSetOptionW(
+            Some(h_net),
+            INTERNET_OPTION_RECEIVE_TIMEOUT,
+            Some(opt_ptr),
+            opt_len,
+        );
+        let _ = InternetSetOptionW(
+            Some(h_net),
+            INTERNET_OPTION_SEND_TIMEOUT,
+            Some(opt_ptr),
+            opt_len,
+        );
+
+        let url_hs = HSTRING::from("https://api.github.com/repos/HorizoraLabs/fynexo/releases/latest");
+        let hdrs: Vec<u16> = "Accept: application/vnd.github+json\r\n"
+            .encode_utf16()
+            .collect();
+        let h_url = InternetOpenUrlW(
+            h_net,
+            &url_hs,
+            Some(hdrs.as_slice()),
+            INTERNET_FLAG_RELOAD
+                | INTERNET_FLAG_SECURE
+                | INTERNET_FLAG_NO_COOKIES
+                | INTERNET_FLAG_NO_CACHE_WRITE,
+            None,
+        );
+        if h_url.is_null() {
+            let _ = InternetCloseHandle(h_net);
+            return Err("Unable to reach GitHub Releases API".to_string());
+        }
+
+        let mut status_code: u32 = 0;
+        let mut status_len: u32 = std::mem::size_of::<u32>() as u32;
+        let _ = HttpQueryInfoW(
+            h_url,
+            HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER,
+            Some((&mut status_code as *mut u32).cast::<c_void>()),
+            &mut status_len,
+            None,
+        );
+
+        let mut body = Vec::new();
+        if status_code == 200 {
+            let mut chunk = [0u8; 4096];
+            while body.len() < 65_536 {
+                let mut read: u32 = 0;
+                let ok = InternetReadFile(
+                    h_url,
+                    chunk.as_mut_ptr().cast::<c_void>(),
+                    chunk.len() as u32,
+                    &mut read,
+                )
+                .is_ok();
+                if !ok || read == 0 {
+                    break;
+                }
+                body.extend_from_slice(&chunk[..read as usize]);
+            }
+        }
+
+        let _ = InternetCloseHandle(h_url);
+        let _ = InternetCloseHandle(h_net);
+        Ok((status_code, body))
+    }
+}
+
+fn spawn_app_update_check(
+    win_id: usize,
+    proxy: tao::event_loop::EventLoopProxy<UserEvent>,
+) {
+    let current_version = env!("CARGO_PKG_VERSION").to_string();
+    let releases_fallback = "https://github.com/HorizoraLabs/fynexo/releases".to_string();
+    std::thread::spawn(move || {
+        #[cfg(target_os = "windows")]
+        let payload = match wininet_fetch_latest_release_json() {
+            Ok((200, bytes)) => {
+                if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+                    let tag = json["tag_name"].as_str().unwrap_or("").trim().to_string();
+                    let raw_url = json["html_url"].as_str().unwrap_or("").trim();
+                    let safe_url = if raw_url.starts_with("https://github.com/") {
+                        raw_url.to_string()
+                    } else {
+                        releases_fallback.clone()
+                    };
+                    if tag.is_empty() {
+                        serde_json::json!({
+                            "status": "no_release",
+                            "current_version": current_version,
+                            "release_url": releases_fallback,
+                        })
+                    } else if is_newer_semver(&current_version, &tag) {
+                        serde_json::json!({
+                            "status": "update_available",
+                            "current_version": current_version,
+                            "latest_version": tag.trim_start_matches(['v', 'V']),
+                            "release_url": safe_url,
+                        })
+                    } else {
+                        serde_json::json!({
+                            "status": "up_to_date",
+                            "current_version": current_version,
+                            "latest_version": tag.trim_start_matches(['v', 'V']),
+                            "release_url": safe_url,
+                        })
+                    }
+                } else {
+                    serde_json::json!({
+                        "status": "error",
+                        "current_version": current_version,
+                        "error": "Invalid release metadata",
+                        "release_url": releases_fallback,
+                    })
+                }
+            }
+            Ok((404, _)) => serde_json::json!({
+                "status": "no_release",
+                "current_version": current_version,
+                "release_url": releases_fallback,
+            }),
+            Ok((code, _)) => serde_json::json!({
+                "status": "error",
+                "current_version": current_version,
+                "error": format!("HTTP {}", code),
+                "release_url": releases_fallback,
+            }),
+            Err(err) => serde_json::json!({
+                "status": "error",
+                "current_version": current_version,
+                "error": err,
+                "release_url": releases_fallback,
+            }),
+        };
+
+        #[cfg(not(target_os = "windows"))]
+        let payload = serde_json::json!({
+            "status": "manual",
+            "current_version": current_version,
+            "release_url": releases_fallback,
+        });
+
+        let payload_json = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string());
+        let script = format!(
+            "if(window.__fynexo_on_update_check__){{window.__fynexo_on_update_check__({});}}",
+            payload_json
+        );
+        let _ = proxy.send_event(UserEvent::EvalInternalScript { win_id, script });
+    });
+}
+
+#[cfg(test)]
+mod update_tests {
+    use super::is_newer_semver;
+
+    #[test]
+    fn semver_comparison_handles_v_prefix_and_prerelease_suffix() {
+        assert!(is_newer_semver("0.1.0", "v0.1.1"));
+        assert!(is_newer_semver("0.1.0", "0.2.0"));
+        assert!(is_newer_semver("0.9.9", "1.0.0"));
+        assert!(!is_newer_semver("0.1.0", "v0.1.0"));
+        assert!(!is_newer_semver("0.2.0", "v0.1.9"));
+        assert!(is_newer_semver("0.1.0", "v0.2.0-rc1"));
+        assert!(!is_newer_semver("0.1.0", "not-a-version"));
+    }
 }
 
 fn sanitize_saved_config(cfg: &mut AppConfig) {

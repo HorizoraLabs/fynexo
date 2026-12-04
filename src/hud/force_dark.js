@@ -1,0 +1,296 @@
+// Shared Smart Force Dark media/SVG preservation engine.
+// Spliced at build time into both runtime.js (Embedded/Android) and content_agent.js (Windows Dual-WebView).
+function isPageAlreadyDark() {
+   try {
+      const meta = document.querySelector('meta[name="color-scheme"]');
+      if (meta) {
+         const c = (meta.getAttribute('content') || '').toLowerCase();
+         if (c.includes('dark') && !c.includes('light')) return true;
+      }
+
+      const pr = document.getElementById('__fynexo_page_rules__');
+      const wasDisabled = pr ? pr.disabled : false;
+      if (pr) pr.disabled = true;
+
+      const parseLum = (colorStr, requireOpaque) => {
+         const m = String(colorStr || '').match(
+            /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/i,
+         );
+         if (!m) return null;
+         const a = m[4] !== undefined ? parseFloat(m[4]) : 1;
+         if (requireOpaque && a < 0.12) return null;
+         return 0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3]);
+      };
+      const checkElBg = (el) => {
+         if (!el || !window.getComputedStyle) return null;
+         return parseLum(window.getComputedStyle(el).backgroundColor, true);
+      };
+
+      let dark = false;
+      if (window.getComputedStyle && document.documentElement) {
+         const csRoot = String(window.getComputedStyle(document.documentElement).colorScheme || '').toLowerCase();
+         if (csRoot === 'dark' || (csRoot.includes('dark') && !csRoot.includes('light'))) {
+            dark = true;
+         }
+      }
+      if (!dark) {
+         const lumBody = checkElBg(document.body);
+         if (lumBody !== null) {
+            dark = lumBody < 112;
+         } else {
+            const lumHtml = checkElBg(document.documentElement);
+            if (lumHtml !== null) {
+               dark = lumHtml < 112;
+            } else {
+               const mainEl = document.querySelector('#app, #root, #__next, ytd-app, main, [role="main"]');
+               const lumMain = checkElBg(mainEl);
+               if (lumMain !== null) {
+                  dark = lumMain < 112;
+               } else if (document.body && window.getComputedStyle) {
+                  const fgLum = parseLum(window.getComputedStyle(document.body).color, false);
+                  if (fgLum !== null && fgLum > 195) dark = true;
+               }
+            }
+         }
+      }
+
+      if (pr) pr.disabled = wasDisabled;
+      return dark;
+   } catch (_) {
+      return false;
+   }
+}
+
+let forceDarkObs = null;
+let forceDarkScanTimer = null;
+let forceDarkChunkTimer = null;
+let forceDarkChecked = typeof WeakSet === 'function' ? new WeakSet() : null;
+let forceDarkActive = false;
+
+function isChromaticColorStr(raw) {
+   const s = String(raw || '').trim().toLowerCase();
+   if (!s || s === 'none' || s === 'transparent' || s === 'currentcolor' || s === 'inherit') return '';
+   if (s.startsWith('url(')) return 'grad';
+   let r = -1;
+   let g = -1;
+   let b = -1;
+   const hex = s.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/);
+   if (hex) {
+      let h = hex[1];
+      if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+      r = parseInt(h.slice(0, 2), 16);
+      g = parseInt(h.slice(2, 4), 16);
+      b = parseInt(h.slice(4, 6), 16);
+   } else {
+      const rgb = s.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+      if (rgb) {
+         r = Number(rgb[1]);
+         g = Number(rgb[2]);
+         b = Number(rgb[3]);
+      }
+   }
+   if (r < 0) return '';
+   return Math.max(r, g, b) - Math.min(r, g, b) >= 26 ? r + ',' + g + ',' + b : '';
+}
+
+function isColorfulSvg(svg) {
+   try {
+      if (svg.querySelector('image, linearGradient, radialGradient')) return true;
+      const svgColor = window.getComputedStyle ? String(window.getComputedStyle(svg).color || '') : '';
+      const colors = new Set();
+      const nodes = svg.querySelectorAll('path, circle, rect, polygon, ellipse, polyline, line');
+      const lim = Math.min(nodes.length, 48);
+      for (let i = 0; i < lim; i++) {
+         const n = nodes[i];
+         let fAttr = n.getAttribute('fill');
+         let sAttr = n.getAttribute('stroke');
+         if (!fAttr && !sAttr && window.getComputedStyle && i < 16) {
+            const cs = window.getComputedStyle(n);
+            if (cs.fill && cs.fill !== svgColor) fAttr = cs.fill;
+            if (cs.stroke && cs.stroke !== svgColor) sAttr = cs.stroke;
+         }
+         const c1 = isChromaticColorStr(fAttr);
+         if (c1) colors.add(c1);
+         const c2 = isChromaticColorStr(sAttr);
+         if (c2) colors.add(c2);
+         if (colors.size >= 2) return true;
+      }
+      if (colors.size === 1) {
+         const rect = svg.getBoundingClientRect();
+         if (rect && (rect.width >= 36 || rect.height >= 36)) return true;
+      }
+   } catch (_) {}
+   return false;
+}
+
+function scanForceDarkMediaNodes(roots, depth) {
+   const isHudOnly = typeof IS_HUD_SHELL !== 'undefined' && IS_HUD_SHELL;
+   if (!forceDarkActive || isHudOnly || !document.body || !window.getComputedStyle) return;
+   const vw = window.innerWidth || 1280;
+   const vh = window.innerHeight || 800;
+   let budget = 650;
+   let hitBudget = false;
+   const skipTags = {
+      SCRIPT: 1, STYLE: 1, LINK: 1, META: 1, NOSCRIPT: 1, BR: 1, HR: 1, OPTION: 1,
+      PATH: 1, G: 1, RECT: 1, CIRCLE: 1, LINE: 1, POLYGON: 1, POLYLINE: 1, ELLIPSE: 1,
+      DEFS: 1, STOP: 1, TSPAN: 1, TITLE: 1, DESC: 1, P: 1, H1: 1, H2: 1, H3: 1, H4: 1,
+      H5: 1, H6: 1, B: 1, STRONG: 1, CODE: 1, PRE: 1, SMALL: 1, TR: 1, TD: 1, TH: 1,
+      IMG: 1, VIDEO: 1, CANVAS: 1, IFRAME: 1, SOURCE: 1, PICTURE: 1, INPUT: 1, TEXTAREA: 1,
+   };
+   const inspectEl = (el) => {
+      if (budget <= 0) {
+         hitBudget = true;
+         return;
+      }
+      if (!el || el.nodeType !== 1) return;
+      if (el === document.body || el === document.documentElement || el.id === '__fynexo_host__') return;
+      const tag = String(el.tagName || '').toUpperCase();
+      if (skipTags[tag]) return;
+      if (forceDarkChecked && forceDarkChecked.has(el)) return;
+      if (forceDarkChecked) forceDarkChecked.add(el);
+      budget--;
+
+      if (tag === 'SVG') {
+         if (el.parentElement && el.parentElement.closest && el.parentElement.closest('svg, [data-fnx-bg-img="1"]')) {
+            return;
+         }
+         if (isColorfulSvg(el)) {
+            el.setAttribute('data-fnx-color-svg', '1');
+         } else if (el.hasAttribute('data-fnx-color-svg')) {
+            el.removeAttribute('data-fnx-color-svg');
+         }
+         return;
+      }
+
+      let bg = '';
+      try {
+         bg = window.getComputedStyle(el).backgroundImage || '';
+      } catch (_) {
+         return;
+      }
+      if (!bg || bg === 'none' || bg.indexOf('url(') === -1) {
+         if (el.hasAttribute('data-fnx-bg-img')) el.removeAttribute('data-fnx-bg-img');
+         return;
+      }
+      if (el.parentElement && el.parentElement.closest && el.parentElement.closest('[data-fnx-bg-img="1"]')) {
+         if (el.hasAttribute('data-fnx-bg-img')) el.removeAttribute('data-fnx-bg-img');
+         return;
+      }
+      try {
+         const r = el.getBoundingClientRect();
+         if (!r || r.width < 4 || r.height < 4) {
+            if (forceDarkChecked) forceDarkChecked.delete(el);
+            return;
+         }
+         if (r.width >= vw * 0.88 && r.height >= vh * 0.85 && el.children && el.children.length > 3) {
+            return;
+         }
+      } catch (_) {}
+      el.setAttribute('data-fnx-bg-img', '1');
+   };
+
+   for (let rIdx = 0; rIdx < roots.length && budget > 0; rIdx++) {
+      const entry = roots[rIdx];
+      const shallow = !!(entry && entry.__fnxShallow);
+      const root = shallow ? entry.el : entry;
+      if (!root || root.nodeType !== 1) continue;
+      inspectEl(root);
+      if (shallow) continue;
+      const all = root.getElementsByTagName ? root.getElementsByTagName('*') : [];
+      for (let i = 0; i < all.length; i++) {
+         if (budget <= 0) {
+            hitBudget = true;
+            break;
+         }
+         inspectEl(all[i]);
+      }
+   }
+   if (hitBudget && (depth || 0) < 5 && !forceDarkChunkTimer) {
+      forceDarkChunkTimer = setTimeout(() => {
+         forceDarkChunkTimer = null;
+         if (forceDarkActive && document.body) {
+            scanForceDarkMediaNodes([document.body], (depth || 0) + 1);
+         }
+      }, 90);
+   }
+}
+
+function syncForceDarkMediaObserver(active) {
+   const isHudOnly = typeof IS_HUD_SHELL !== 'undefined' && IS_HUD_SHELL;
+   if (isHudOnly) return;
+   if (active === forceDarkActive) {
+      if (active && document.body) scanForceDarkMediaNodes([document.body]);
+      return;
+   }
+   forceDarkActive = active;
+   if (!active) {
+      if (forceDarkObs) {
+         try { forceDarkObs.disconnect(); } catch (_) {}
+         forceDarkObs = null;
+      }
+      if (forceDarkScanTimer) {
+         clearTimeout(forceDarkScanTimer);
+         forceDarkScanTimer = null;
+      }
+      if (forceDarkChunkTimer) {
+         clearTimeout(forceDarkChunkTimer);
+         forceDarkChunkTimer = null;
+      }
+      if (typeof WeakSet === 'function') forceDarkChecked = new WeakSet();
+      try {
+         const marked = document.querySelectorAll('[data-fnx-bg-img], [data-fnx-color-svg]');
+         for (let i = 0; i < marked.length; i++) {
+            marked[i].removeAttribute('data-fnx-bg-img');
+            marked[i].removeAttribute('data-fnx-color-svg');
+         }
+      } catch (_) {}
+      return;
+   }
+   if (typeof WeakSet === 'function') forceDarkChecked = new WeakSet();
+   if (document.body) scanForceDarkMediaNodes([document.body]);
+   if (typeof MutationObserver === 'function' && document.documentElement) {
+      const pending = new Set();
+      const pendingAttr = new Set();
+      forceDarkObs = new MutationObserver((muts) => {
+         if (!forceDarkActive) return;
+         for (let i = 0; i < muts.length; i++) {
+            const m = muts[i];
+            if (m.type === 'attributes' && m.target && m.target.nodeType === 1) {
+               const t = m.target;
+               if (t === document.documentElement || t === document.body || t.id === '__fynexo_host__') continue;
+               if (forceDarkChecked) forceDarkChecked.delete(t);
+               pendingAttr.add(t);
+            } else if (m.addedNodes && m.addedNodes.length) {
+               for (let j = 0; j < m.addedNodes.length; j++) {
+                  const n = m.addedNodes[j];
+                  if (n && n.nodeType === 1 && n.id !== '__fynexo_host__') pending.add(n);
+               }
+            }
+         }
+         if ((!pending.size && !pendingAttr.size) || forceDarkScanTimer) return;
+         forceDarkScanTimer = setTimeout(() => {
+            forceDarkScanTimer = null;
+            const batch = Array.from(pending);
+            pending.clear();
+            pendingAttr.forEach((el) => batch.push({ __fnxShallow: true, el }));
+            pendingAttr.clear();
+            scanForceDarkMediaNodes(batch);
+         }, 220);
+      });
+      try {
+         forceDarkObs.observe(document.documentElement, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ['style', 'class'],
+         });
+      } catch (_) {}
+   }
+}
+if (!(typeof IS_HUD_SHELL !== 'undefined' && IS_HUD_SHELL) && !isInternalAny()) {
+   window.addEventListener('load', () => {
+      if (!forceDarkActive || !document.body) return;
+      if (typeof WeakSet === 'function') forceDarkChecked = new WeakSet();
+      scanForceDarkMediaNodes([document.body]);
+   });
+}

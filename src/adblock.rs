@@ -1329,6 +1329,230 @@ pub fn apply_windows_devtools(webview: &wry::WebView, enabled: bool) {
 }
 
 #[cfg(target_os = "windows")]
+fn vk_matches_key_name(vk: u32, key_name: &str) -> bool {
+    match key_name {
+        "tab" => vk == 0x09,
+        "escape" | "esc" => vk == 0x1B,
+        "pageup" => vk == 0x21,
+        "pagedown" => vk == 0x22,
+        "home" => vk == 0x24,
+        "arrowleft" | "left" => vk == 0x25,
+        "arrowup" | "up" => vk == 0x26,
+        "arrowright" | "right" => vk == 0x27,
+        "arrowdown" | "down" => vk == 0x28,
+        "delete" | "del" => vk == 0x2E,
+        "backspace" => vk == 0x08,
+        "," | "comma" => vk == 0xBC,
+        "=" | "+" | "plus" | "equal" => vk == 0xBB || vk == 0x6B,
+        "-" | "_" | "minus" => vk == 0xBD || vk == 0x6D,
+        "0" => vk == 0x30 || vk == 0x60,
+        "f1" => vk == 0x70,
+        "f2" => vk == 0x71,
+        "f3" => vk == 0x72,
+        "f4" => vk == 0x73,
+        "f5" => vk == 0x74,
+        "f6" => vk == 0x75,
+        "f7" => vk == 0x76,
+        "f8" => vk == 0x77,
+        "f9" => vk == 0x78,
+        "f10" => vk == 0x79,
+        "f11" => vk == 0x7A,
+        "f12" => vk == 0x7B,
+        other if other.len() == 1 => {
+            let b = other.as_bytes()[0].to_ascii_uppercase();
+            if b.is_ascii_alphanumeric() {
+                vk == (b as u32)
+            } else {
+                false
+            }
+        }
+        _ => false,
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn match_vk_combo(combo: &str, vk: u32, ctrl: bool, shift: bool, alt: bool) -> bool {
+    let parts: Vec<String> = combo
+        .split('+')
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if parts.is_empty() {
+        return false;
+    }
+    let want_ctrl = parts.iter().any(|p| p == "ctrl" || p == "cmd" || p == "meta");
+    let want_shift = parts.iter().any(|p| p == "shift");
+    let want_alt = parts.iter().any(|p| p == "alt");
+    let Some(key_part) = parts.last() else {
+        return false;
+    };
+    ctrl == want_ctrl && shift == want_shift && alt == want_alt && vk_matches_key_name(vk, key_part)
+}
+
+#[cfg(target_os = "windows")]
+fn resolve_windows_accelerator_action(
+    kb: &crate::config::KeybindsConfig,
+    vk: u32,
+    ctrl: bool,
+    shift: bool,
+    alt: bool,
+) -> Option<String> {
+    if match_vk_combo(&kb.omnibox, vk, ctrl, shift, alt)
+        || (alt && !ctrl && !shift && vk == b'D' as u32)
+        || (!ctrl && !shift && !alt && vk == 0x75) // F6
+    {
+        return Some("open_omnibox".to_string());
+    }
+    if (ctrl && !alt && !shift && vk == b'K' as u32)
+        || (ctrl && shift && !alt && vk == b'P' as u32)
+    {
+        return Some("open_command_palette".to_string());
+    }
+    if match_vk_combo(&kb.reopen_closed_tab, vk, ctrl, shift, alt) {
+        return Some("reopen_closed_tab".to_string());
+    }
+    if match_vk_combo(&kb.new_incognito_window, vk, ctrl, shift, alt) {
+        return Some("new_incognito_window".to_string());
+    }
+    if match_vk_combo(&kb.new_window, vk, ctrl, shift, alt) {
+        return Some("new_window".to_string());
+    }
+    if ctrl && shift && !alt && vk == b'W' as u32 {
+        return Some("close_window".to_string());
+    }
+    if match_vk_combo(&kb.new_tab, vk, ctrl, shift, alt) {
+        return Some("new_tab".to_string());
+    }
+    if match_vk_combo(&kb.close_tab, vk, ctrl, shift, alt)
+        || (ctrl && !shift && !alt && vk == 0x73) // Ctrl+F4
+    {
+        return Some("close_tab".to_string());
+    }
+    if match_vk_combo(&kb.prev_tab, vk, ctrl, shift, alt)
+        || (ctrl && !shift && !alt && vk == 0x21) // Ctrl+PageUp
+    {
+        return Some("prev_tab".to_string());
+    }
+    if match_vk_combo(&kb.next_tab, vk, ctrl, shift, alt)
+        || (ctrl && !shift && !alt && vk == 0x22) // Ctrl+PageDown
+    {
+        return Some("next_tab".to_string());
+    }
+    if alt && !ctrl && !shift && vk == 0x24 {
+        return Some("go_home".to_string());
+    }
+    if match_vk_combo(&kb.reload, vk, ctrl, shift, alt)
+        || (!ctrl && !shift && !alt && vk == 0x74) // F5
+    {
+        return Some("reload".to_string());
+    }
+    if match_vk_combo(&kb.go_back, vk, ctrl, shift, alt) {
+        return Some("go_back".to_string());
+    }
+    if match_vk_combo(&kb.go_forward, vk, ctrl, shift, alt) {
+        return Some("go_forward".to_string());
+    }
+    if match_vk_combo(&kb.boss_key, vk, ctrl, shift, alt) {
+        return Some("boss_key".to_string());
+    }
+    if match_vk_combo(&kb.fullscreen, vk, ctrl, shift, alt) {
+        return Some("fullscreen".to_string());
+    }
+    if match_vk_combo(&kb.preferences, vk, ctrl, shift, alt) {
+        return Some("open_preferences".to_string());
+    }
+    if match_vk_combo(&kb.devtools, vk, ctrl, shift, alt)
+        || (ctrl && shift && !alt && vk == b'I' as u32)
+    {
+        return Some("devtools".to_string());
+    }
+    if match_vk_combo(&kb.dev_drawer, vk, ctrl, shift, alt) {
+        return Some("dev_drawer".to_string());
+    }
+    if match_vk_combo(&kb.zoom_in, vk, ctrl, shift, alt) {
+        return Some("zoom_in".to_string());
+    }
+    if match_vk_combo(&kb.zoom_out, vk, ctrl, shift, alt) {
+        return Some("zoom_out".to_string());
+    }
+    if match_vk_combo(&kb.zoom_reset, vk, ctrl, shift, alt) {
+        return Some("zoom_reset".to_string());
+    }
+    if ctrl && !shift && !alt && vk == b'H' as u32 {
+        return Some("open_history".to_string());
+    }
+    if ctrl && !shift && !alt && vk == b'J' as u32 {
+        return Some("toggle_downloads".to_string());
+    }
+    if ctrl && shift && !alt && vk == b'O' as u32 {
+        return Some("open_bookmarks".to_string());
+    }
+    if ctrl && !shift && !alt && (0x31..=0x39).contains(&vk) {
+        return Some(format!("tab_index:{}", vk - 0x30));
+    }
+    None
+}
+
+/// Attaches a native WebView2 `AcceleratorKeyPressed` hook so core browser shortcuts
+/// work reliably even when keyboard focus is trapped inside cross-origin iframes or PDF viewers.
+#[cfg(target_os = "windows")]
+pub fn attach_windows_accelerators(
+    webview: &wry::WebView,
+    win_id: usize,
+    app_state: std::sync::Arc<std::sync::Mutex<crate::app::AppState>>,
+    tab_manager: std::sync::Arc<std::sync::Mutex<crate::tabs::TabManager>>,
+    proxy: tao::event_loop::EventLoopProxy<crate::app::UserEvent>,
+) {
+    use crate::util::LockExt;
+    use webview2_com::AcceleratorKeyPressedEventHandler;
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN,
+    };
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
+    use wry::WebViewExtWindows;
+
+    let controller = webview.controller();
+    unsafe {
+        let mut token = 0i64;
+        let handler = AcceleratorKeyPressedEventHandler::create(Box::new(move |_ctrl, args_opt| {
+            let Some(args) = args_opt else {
+                return Ok(());
+            };
+            let mut kind = Default::default();
+            if args.KeyEventKind(&mut kind).is_err() {
+                return Ok(());
+            }
+            if kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
+                && kind != COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN
+            {
+                return Ok(());
+            }
+            // Never interfere while the user is on fynexo://settings (e.g. recording custom keybinds).
+            if tab_manager.lock_safe().active_url() == "fynexo://settings" {
+                return Ok(());
+            }
+            let mut vk: u32 = 0;
+            if args.VirtualKey(&mut vk).is_err() || vk == 0 {
+                return Ok(());
+            }
+            let ctrl = GetKeyState(VK_CONTROL.0 as i32) < 0;
+            let shift = GetKeyState(VK_SHIFT.0 as i32) < 0;
+            let alt = GetKeyState(VK_MENU.0 as i32) < 0;
+            let kb = app_state.lock_safe().keybinds.clone();
+            if let Some(action) = resolve_windows_accelerator_action(&kb, vk, ctrl, shift, alt) {
+                let _ = args.SetHandled(true);
+                let _ = proxy.send_event(crate::app::UserEvent::NativeAccelerator {
+                    win_id,
+                    action,
+                });
+            }
+            Ok(())
+        }));
+        let _ = controller.add_AcceleratorKeyPressed(&handler, &mut token);
+    }
+}
+
+#[cfg(target_os = "windows")]
 pub fn apply_windows_color_scheme(webview: &wry::WebView, prefer_dark: bool) {
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         ICoreWebView2_13, COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK,
@@ -1777,5 +2001,40 @@ news.example.com##div{background:url(evil)}
         assert!(sanitize_cosmetic_rule("example.com##.x{display:block}").is_none());
         assert!(sanitize_cosmetic_rule("example.com##</style><script>").is_none());
         assert!(sanitize_cosmetic_rule("example.com##body { url(http://x) }").is_none());
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_accelerator_matcher_resolves_custom_and_standard_combos() {
+        let kb = crate::config::KeybindsConfig::default();
+        assert_eq!(
+            resolve_windows_accelerator_action(&kb, b'L' as u32, true, false, false),
+            Some("open_omnibox".to_string())
+        );
+        assert_eq!(
+            resolve_windows_accelerator_action(&kb, b'N' as u32, true, true, false),
+            Some("new_incognito_window".to_string())
+        );
+        assert_eq!(
+            resolve_windows_accelerator_action(&kb, b'W' as u32, true, true, false),
+            Some("close_window".to_string())
+        );
+        assert_eq!(
+            resolve_windows_accelerator_action(&kb, 0x7A, false, false, false), // VK_F11
+            Some("fullscreen".to_string())
+        );
+        assert_eq!(
+            resolve_windows_accelerator_action(&kb, b'3' as u32, true, false, false),
+            Some("tab_index:3".to_string())
+        );
+        assert_eq!(
+            resolve_windows_accelerator_action(&kb, b'H' as u32, false, true, true),
+            Some("boss_key".to_string())
+        );
+        // Normal typing without modifiers should not be intercepted
+        assert_eq!(
+            resolve_windows_accelerator_action(&kb, b'A' as u32, false, false, false),
+            None
+        );
     }
 }

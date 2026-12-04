@@ -9,6 +9,7 @@ const ICONS_SCRIPT: &str = include_str!(concat!(env!("OUT_DIR"), "/hud_icons.min
 const I18N_SCRIPT: &str = include_str!(concat!(env!("OUT_DIR"), "/hud_i18n.min.js"));
 const SCRIPTFORGE_SCRIPT: &str = include_str!(concat!(env!("OUT_DIR"), "/hud_scriptforge.min.js"));
 const EXTENSIONS_SCRIPT: &str = include_str!(concat!(env!("OUT_DIR"), "/hud_extensions.min.js"));
+const FORCE_DARK_SCRIPT: &str = include_str!(concat!(env!("OUT_DIR"), "/hud_force_dark.min.js"));
 const BASE_TOKENS_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/hud_tokens.min.css"));
 const BASE_STYLES_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/hud_styles.min.css"));
 const CONTENT_STYLES_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/hud_content_styles.min.css"));
@@ -80,7 +81,8 @@ pub fn baked_template_parts() -> &'static (String, String) {
             .replacen("__FNX_DEFAULTS__", &defaults_js, 1)
             .replacen("__FNX_BASE_CSS__", &base_css_json, 1)
             .replacen("__FNX_SCRIPTFORGE__;", SCRIPTFORGE_SCRIPT, 1)
-            .replacen("__FNX_EXTENSIONS__;", EXTENSIONS_SCRIPT, 1);
+            .replacen("__FNX_EXTENSIONS__;", EXTENSIONS_SCRIPT, 1)
+            .replacen("__FNX_FORCE_DARK__;", FORCE_DARK_SCRIPT, 1);
         split_initial_json(filled)
     })
 }
@@ -101,7 +103,8 @@ pub fn baked_hud_shell_parts() -> &'static (String, String) {
             .replacen("__FNX_DEFAULTS__", &defaults_js, 1)
             .replacen("__FNX_BASE_CSS__", &base_css_json, 1)
             .replacen("__FNX_SCRIPTFORGE__;", "", 1)
-            .replacen("__FNX_EXTENSIONS__;", "", 1);
+            .replacen("__FNX_EXTENSIONS__;", "", 1)
+            .replacen("__FNX_FORCE_DARK__;", FORCE_DARK_SCRIPT, 1);
         split_initial_json(filled)
     })
 }
@@ -120,7 +123,8 @@ pub fn baked_content_agent_parts() -> &'static (String, String) {
             .replacen("__FNX_DEFAULTS__", &defaults_js, 1)
             .replacen("__FNX_CONTENT_CSS__", &content_css_json, 1)
             .replacen("__FNX_SCRIPTFORGE__;", SCRIPTFORGE_SCRIPT, 1)
-            .replacen("__FNX_EXTENSIONS__;", EXTENSIONS_SCRIPT, 1);
+            .replacen("__FNX_EXTENSIONS__;", EXTENSIONS_SCRIPT, 1)
+            .replacen("__FNX_FORCE_DARK__;", FORCE_DARK_SCRIPT, 1);
         split_initial_json(filled)
     })
 }
