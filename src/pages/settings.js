@@ -24,8 +24,32 @@
             ['zoom_in', 'Zoom in', 'Increase page scale by 10%', '放大网页文字与画面', '整体缩放比例 +10%'],
             ['zoom_out', 'Zoom out', 'Decrease page scale by 10%', '缩小网页文字与画面', '整体缩放比例 -10%'],
             ['zoom_reset', 'Reset zoom (100%)', 'Restore default 100% scale', '恢复默认缩放 (100%)', '重置回原始网页大小'],
-            ['devtools', 'Open native DevTools', 'Open browser F12 inspector window', '打开原生开发者工具 (F12)', '呼出系统 WebView 完整调试窗口'],
+            ['devtools', 'Open Developer Tools (F12)', 'Open in-window DevDrawer or native DevTools window (configurable in General)', '打开开发者工具 (F12)', '按通用设置中的偏好打开内嵌 DevDrawer 或独立原生调试窗口'],
             ['dev_drawer', 'Toggle Fynexo DevDrawer', 'Open built-in Console, Network, Storage & DOM drawer', '开关内置开发者抽屉', '呼出内置控制台、网络耗时、存储与源码调试面板']
+        ];
+
+        const BUILTIN_SHORTCUT_DEFS = [
+            ['Ctrl+Shift+W', 'Close current window', 'Close entire browser window (respects close confirmation)', '关闭当前窗口', '关闭整个浏览器窗口（支持关闭防误触确认）'],
+            ['Ctrl+F4', 'Close active tab (alias)', 'Windows standard alias for closing current tab', '关闭当前标签页（标准别名）', '与 Ctrl+W 等效的 Windows 标准快捷键'],
+            ['Ctrl+PageDown / PageUp', 'Next / previous tab', 'Cycle adjacent tabs in current window', '切换下一个 / 上一个标签页', '与 Ctrl+Tab / Ctrl+Shift+Tab 等效'],
+            ['Ctrl+1 ~ 8 / Ctrl+9', 'Jump to tab by position', 'Switch to tabs 1–8, or Ctrl+9 for the last tab', '按序号直达标签页', 'Ctrl+1~8 跳转对应位置，Ctrl+9 跳转最后一个标签'],
+            ['Alt+Home', 'Open homepage', 'Navigate current tab back to configured homepage', '返回主页', '在当前标签页直接打开预设主页'],
+            ['F6 / Alt+D', 'Focus address bar', 'Standard aliases to jump into Omnibox', '聚焦地址栏（标准别名）', '与 Ctrl+L 等效，快速输入网址或搜索'],
+            ['Ctrl+K / Ctrl+Shift+P', 'Command Palette', 'Search browser actions, tabs, and tools', '打开命令面板', '快速模糊搜索浏览器操作、模式与内置工具'],
+            ['Ctrl+H', 'Open Browsing History', 'Launch full History manager page', '打开浏览历史记录', '进入完整历史记录管理页'],
+            ['Ctrl+J', 'Toggle Downloads', 'Open Downloads popover or manager', '查看下载列表', '快速呼出下载进度与文件列表'],
+            ['Ctrl+Shift+O', 'Open Bookmarks Manager', 'Launch full Bookmarks & Reading List page', '打开书签与稍后阅读管理', '直达书签与稍后阅读完整管理页'],
+            ['Ctrl+Shift+B', 'Toggle Bookmarks Bar', 'Show or hide the top bookmarks bar', '显示 / 隐藏书签栏', '一键切换顶部常用书签栏显示状态'],
+            ['Ctrl+Shift+D', 'Save all tabs as Workspace', 'Snapshot every open tab in this window into a named workspace', '将全部标签保存为工作区', '一键保存当前窗口的所有标签页快照'],
+            ['Ctrl+Shift+A', 'Search open tabs', 'Quickly filter and jump across open tabs', '搜索已打开的标签页', '标签很多时快速检索并切换'],
+            ['Ctrl+Shift+I', 'Open Developer Tools', 'Standard Chrome/Edge alias for F12 DevTools', '打开开发者工具（标准别名）', '与 F12 同步遵循内嵌 / 独立窗口设置'],
+            ['F3 / Ctrl+G (+ Shift)', 'Find next / previous match', 'Step forward or backward through Find-in-Page matches', '页内查找下一个 / 上一个', '配合 Shift 反向跳转上一个匹配项'],
+            ['Ctrl+Shift+R / Ctrl+F5', 'Hard reload (bypass cache)', 'Force fresh reload ignoring cached resources', '强制刷新（忽略缓存）', '跳过本地缓存重新拉取当前网页'],
+            ['Ctrl+P / Ctrl+S', 'Print / Save page as PDF', 'Open print dialog or export current webpage to PDF', '打印网页 / 导出为 PDF', 'Ctrl+P 打印页面，Ctrl+S 一键导出 PDF'],
+            ['Ctrl+U', 'View page source', 'Inspect raw HTML source of current webpage', '查看网页源代码', '在新标签页以 view-source 打开源码'],
+            ['Ctrl+Shift+C', 'Copy current URL', 'Copy clean URL of active page when no text is selected', '复制当前网页链接', '未选中文字时一键复制当前页面地址'],
+            ['Ctrl+Shift+Delete', 'Clear browsing data', 'Open time-range Clear Data modal', '按时间范围清理浏览数据', '呼出清理历史、Cookie 与缓存弹窗'],
+            ['Ctrl + Mouse Wheel', 'Smooth page zoom', 'Scroll up/down while holding Ctrl to adjust zoom (50%–250%)', '滚轮缩放网页', '按住 Ctrl 滚动鼠标滚轮平滑调节缩放比例']
         ];
         const COLOR_TOKEN_DEFS = [
             ['bg', 'Canvas bg', '全局底色'],
@@ -2238,6 +2262,49 @@
             });
 
             grid.appendChild(frag);
+
+            const grpBuiltin = document.getElementById('grpBuiltinKeybinds');
+            if (grpBuiltin) {
+                grpBuiltin.textContent = zh
+                    ? '内置标准浏览器快捷键（固定 / 与 Chrome·Edge 兼容）'
+                    : 'Built-in Standard Browser Shortcuts (Chrome / Edge Compatible)';
+            }
+            const builtinGrid = document.getElementById('builtinKeybindsGrid');
+            if (builtinGrid) {
+                builtinGrid.textContent = '';
+                const bFrag = document.createDocumentFragment();
+                BUILTIN_SHORTCUT_DEFS.forEach(([combo, enLabel, enHint, zhLabel, zhHint], idx) => {
+                    const row = document.createElement('div');
+                    row.className = 'set-row';
+                    if (idx === BUILTIN_SHORTCUT_DEFS.length - 1) row.style.borderBottom = 'none';
+
+                    const meta = document.createElement('div');
+                    meta.className = 'set-meta';
+                    const lbl = document.createElement('div');
+                    lbl.className = 'set-label';
+                    lbl.textContent = zh ? (zhLabel || enLabel) : enLabel;
+                    const desc = document.createElement('div');
+                    desc.className = 'set-hint';
+                    desc.textContent = zh ? (zhHint || enHint) : enHint;
+                    meta.appendChild(lbl);
+                    meta.appendChild(desc);
+
+                    const ctrl = document.createElement('div');
+                    ctrl.className = 'set-ctrl';
+                    const badge = document.createElement('span');
+                    badge.className = 'kb-record-btn';
+                    badge.style.pointerEvents = 'none';
+                    badge.style.opacity = '0.84';
+                    badge.style.cursor = 'default';
+                    badge.textContent = combo;
+                    ctrl.appendChild(badge);
+
+                    row.appendChild(meta);
+                    row.appendChild(ctrl);
+                    bFrag.appendChild(row);
+                });
+                builtinGrid.appendChild(bFrag);
+            }
         }
 
         window.addEventListener('keydown', (e) => {
@@ -5562,7 +5629,7 @@
         function clearSearchHighlightsAndVisibility() {
             isSettingsSearchActive = false;
             viewBlocks.forEach((sec) => {
-                sec.querySelectorAll('.set-row, .set-block, .set-group-title, .perf-ram-hero, .perf-presets-grid, .mode-cards-stack, .mode-card, #builtinExtensionsList, #keybindsGrid, #builtinExtensionsList > *, #keybindsGrid > *').forEach((el) => {
+                sec.querySelectorAll('.set-row, .set-block, .set-group-title, .perf-ram-hero, .perf-presets-grid, .mode-cards-stack, .mode-card, #builtinExtensionsList, #keybindsGrid, #builtinKeybindsGrid, #builtinExtensionsList > *, #keybindsGrid > *, #builtinKeybindsGrid > *').forEach((el) => {
                     el.style.display = '';
                     el.classList.remove('search-hit', 'search-hit-flash');
                 });
@@ -5617,11 +5684,12 @@
                         ch.classList.contains('perf-presets-grid') ||
                         ch.classList.contains('mode-cards-stack') ||
                         ch.id === 'builtinExtensionsList' ||
-                        ch.id === 'keybindsGrid')
+                        ch.id === 'keybindsGrid' ||
+                        ch.id === 'builtinKeybindsGrid')
                     );
                     let rootHits = 0;
                     units.forEach((u) => {
-                        if (u.id === 'builtinExtensionsList' || u.id === 'keybindsGrid' || u.classList.contains('mode-cards-stack')) {
+                        if (u.id === 'builtinExtensionsList' || u.id === 'keybindsGrid' || u.id === 'builtinKeybindsGrid' || u.classList.contains('mode-cards-stack')) {
                             const innerItems = Array.from(u.children);
                             let innerHits = 0;
                             innerItems.forEach((item) => {

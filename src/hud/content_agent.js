@@ -2153,7 +2153,15 @@
 
          const editable = isEditableTarget(e.target);
          const hasMod = e.ctrlKey || e.metaKey || e.altKey;
-         if (editable && !hasMod && e.key !== 'F5' && e.key !== 'F11' && e.key !== 'F12') {
+         if (
+            editable &&
+            !hasMod &&
+            e.key !== 'F3' &&
+            e.key !== 'F5' &&
+            e.key !== 'F6' &&
+            e.key !== 'F11' &&
+            e.key !== 'F12'
+         ) {
             return;
          }
 
@@ -2162,7 +2170,8 @@
             (e.altKey &&
                !e.ctrlKey &&
                !e.shiftKey &&
-               (e.key || '').toLowerCase() === 'd')
+               (e.key || '').toLowerCase() === 'd') ||
+            (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.key === 'F6')
          ) {
             e.preventDefault();
             e.stopPropagation();
@@ -2211,7 +2220,16 @@
             sendIpc({ type: 'NEW_TAB' });
             return;
          }
-         if (matchesKeybind(e, keybinds.close_tab)) {
+         if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && (e.key || '').toLowerCase() === 'w') {
+            e.preventDefault();
+            e.stopPropagation();
+            sendIpc({ type: 'HUD_ACTION', action: 'request_window_close' });
+            return;
+         }
+         if (
+            matchesKeybind(e, keybinds.close_tab) ||
+            ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === 'F4')
+         ) {
             e.preventDefault();
             e.stopPropagation();
             if (tabState.active_id) sendIpc({ type: 'CLOSE_TAB', id: tabState.active_id });
@@ -2225,7 +2243,10 @@
                sendIpc({ type: 'SWITCH_TAB', id: tabState.tabs[nextIdx].id });
             }
          };
-         if (matchesKeybind(e, keybinds.prev_tab)) {
+         if (
+            matchesKeybind(e, keybinds.prev_tab) ||
+            ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === 'PageUp')
+         ) {
             e.preventDefault();
             e.stopPropagation();
             cycleRelativeTab(-1);
@@ -2233,11 +2254,18 @@
          }
          if (
             matchesKeybind(e, keybinds.next_tab) ||
+            ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === 'PageDown') ||
             (String(keybinds.next_tab || '').toLowerCase() === 'ctrl+tab' && e.ctrlKey && e.shiftKey && e.key === 'Tab')
          ) {
             e.preventDefault();
             e.stopPropagation();
             cycleRelativeTab(e.shiftKey ? -1 : 1);
+            return;
+         }
+         if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key === 'Home') {
+            e.preventDefault();
+            e.stopPropagation();
+            sendIpc({ type: 'NAVIGATE', url: config.homepage || 'fynexo://newtab' });
             return;
          }
          if (
@@ -2291,10 +2319,36 @@
             sendIpc({ type: 'BOSS_KEY_TOGGLE' });
             return;
          }
+         if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && (e.key || '').toLowerCase() === 'd') {
+            e.preventDefault();
+            e.stopPropagation();
+            sendIpc({ type: 'HUD_ACTION', action: 'save_workspace_prompt' });
+            return;
+         }
+         if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && (e.key || '').toLowerCase() === 'o') {
+            e.preventDefault();
+            e.stopPropagation();
+            sendIpc({ type: 'NEW_TAB', url: 'fynexo://bookmarks' });
+            return;
+         }
          if (matchesKeybind(e, keybinds.bookmark_page)) {
             e.preventDefault();
             e.stopPropagation();
             sendIpc({ type: 'HUD_ACTION', action: 'toggle_bookmark' });
+            return;
+         }
+         if (
+            !isInternalSettings() &&
+            ((!e.ctrlKey && !e.metaKey && !e.altKey && e.key === 'F3') ||
+               ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key || '').toLowerCase() === 'g'))
+         ) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (findBarEl && findBarEl.style.display === 'flex') {
+               updateFindHighlight(e.shiftKey ? -1 : 1);
+            } else {
+               openFindBar();
+            }
             return;
          }
          if (matchesKeybind(e, keybinds.find_in_page) && !isInternalSettings()) {
@@ -2328,7 +2382,10 @@
             sendIpc({ type: 'HUD_ACTION', action: 'toggle_preferences' });
             return;
          }
-         if (matchesKeybind(e, keybinds.devtools)) {
+         if (
+            matchesKeybind(e, keybinds.devtools) ||
+            ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && (e.key || '').toLowerCase() === 'i')
+         ) {
             e.preventDefault();
             e.stopPropagation();
             if (String(config.devtools_mode || 'docked').toLowerCase() === 'window') {
@@ -3813,6 +3870,13 @@
             break;
          case 'open_find':
             openFindBar();
+            break;
+         case 'find_step':
+            if (findBarEl && findBarEl.style.display === 'flex') {
+               updateFindHighlight(data && data.step < 0 ? -1 : 1);
+            } else {
+               openFindBar();
+            }
             break;
          case 'print_page':
             try { window.print(); } catch (_) {}

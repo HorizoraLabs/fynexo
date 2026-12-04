@@ -17735,7 +17735,8 @@
                   (e.altKey &&
                      !e.ctrlKey &&
                      !e.shiftKey &&
-                     (e.key || '').toLowerCase() === 'd')
+                     (e.key || '').toLowerCase() === 'd') ||
+                  (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.key === 'F6')
                ) {
                   e.preventDefault();
                   e.stopPropagation();
@@ -17773,7 +17774,30 @@
                   sendIpc({ type: 'NEW_TAB' });
                   return;
                }
-               if (matchesKeybind(e, keybinds.close_tab)) {
+               if (
+                  (e.ctrlKey || e.metaKey) &&
+                  e.shiftKey &&
+                  !e.altKey &&
+                  (e.key || '').toLowerCase() === 'w'
+               ) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (IS_CONTENT_TAB) {
+                     sendIpc({ type: 'HUD_ACTION', action: 'request_window_close' });
+                  } else if (
+                     config.confirm_window_close !== false &&
+                     typeof requestWindowCloseRef === 'function'
+                  ) {
+                     requestWindowCloseRef();
+                  } else {
+                     sendIpc({ type: 'WINDOW_CLOSE' });
+                  }
+                  return;
+               }
+               if (
+                  matchesKeybind(e, keybinds.close_tab) ||
+                  ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === 'F4')
+               ) {
                   e.preventDefault();
                   e.stopPropagation();
                   if (tabState.active_id) {
@@ -17797,7 +17821,10 @@
                      });
                   }
                };
-               if (matchesKeybind(e, keybinds.prev_tab)) {
+               if (
+                  matchesKeybind(e, keybinds.prev_tab) ||
+                  ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === 'PageUp')
+               ) {
                   e.preventDefault();
                   e.stopPropagation();
                   cycleRelativeTab(-1);
@@ -17805,6 +17832,7 @@
                }
                if (
                   matchesKeybind(e, keybinds.next_tab) ||
+                  ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === 'PageDown') ||
                   (String(keybinds.next_tab || '').toLowerCase() ===
                      'ctrl+tab' &&
                      e.ctrlKey &&
@@ -17814,6 +17842,12 @@
                   e.preventDefault();
                   e.stopPropagation();
                   cycleRelativeTab(e.shiftKey ? -1 : 1);
+                  return;
+               }
+               if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key === 'Home') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  sendIpc({ type: 'NAVIGATE', url: config.homepage || 'fynexo://newtab' });
                   return;
                }
                if (
@@ -17882,6 +17916,46 @@
                   sendIpc({ type: 'BOSS_KEY_TOGGLE' });
                   return;
                }
+               if (
+                  (e.ctrlKey || e.metaKey) &&
+                  e.shiftKey &&
+                  !e.altKey &&
+                  (e.key || '').toLowerCase() === 'd'
+               ) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (IS_CONTENT_TAB) {
+                     sendIpc({ type: 'HUD_ACTION', action: 'save_workspace_prompt' });
+                  } else if (typeof openPromptModalRef === 'function') {
+                     const zh = isZh();
+                     openPromptModalRef(
+                        {
+                           title: zh ? '保存工作区' : 'Save workspace',
+                           badge: 'Session',
+                           description: zh
+                              ? '把当前所有标签页保存为命名工作区（例如 工作、学习）。'
+                              : 'Save all open tabs into a named workspace.',
+                           placeholder: zh ? '工作区名称…' : 'Workspace name...',
+                           confirmText: zh ? '保存' : 'Save workspace',
+                        },
+                        (name) => {
+                           if (name && name.trim()) sendIpc({ type: 'SAVE_WORKSPACE', name: name.trim() });
+                        },
+                     );
+                  }
+                  return;
+               }
+               if (
+                  (e.ctrlKey || e.metaKey) &&
+                  e.shiftKey &&
+                  !e.altKey &&
+                  (e.key || '').toLowerCase() === 'o'
+               ) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  sendIpc({ type: 'NEW_TAB', url: 'fynexo://bookmarks' });
+                  return;
+               }
                if (matchesKeybind(e, keybinds.bookmark_page)) {
                   e.preventDefault();
                   e.stopPropagation();
@@ -17922,7 +17996,8 @@
                   if (IS_CONTENT_TAB) {
                      sendIpc({ type: 'HUD_ACTION', action: 'open_history' });
                   } else {
-                     sendIpc({ type: 'NEW_TAB', url: 'fynexo://settings#sec-privacy' });
+                     closeAnyOmnibox();
+                     sendIpc({ type: 'NEW_TAB', url: 'fynexo://history' });
                   }
                   return;
                }
@@ -18013,6 +18088,26 @@
                   }
                   return;
                }
+               if (
+                  !isInternalSettings() &&
+                  ((!e.ctrlKey && !e.metaKey && !e.altKey && e.key === 'F3') ||
+                     ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key || '').toLowerCase() === 'g'))
+               ) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (IS_HUD_SHELL) {
+                     sendIpc({
+                        type: 'CONTENT_ACTION',
+                        action: 'find_step',
+                        payload: { step: e.shiftKey ? -1 : 1 },
+                     });
+                  } else if (isFindOpen) {
+                     stepFindMatch(e.shiftKey ? -1 : 1);
+                  } else {
+                     openFindBar();
+                  }
+                  return;
+               }
                if (matchesKeybind(e, keybinds.find_in_page)) {
                   if (!isInternalSettings()) {
                      e.preventDefault();
@@ -18073,7 +18168,10 @@
                   }
                   return;
                }
-               if (matchesKeybind(e, keybinds.devtools)) {
+               if (
+                  matchesKeybind(e, keybinds.devtools) ||
+                  ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && (e.key || '').toLowerCase() === 'i')
+               ) {
                   e.preventDefault();
                   e.stopPropagation();
                   if (
@@ -20027,6 +20125,35 @@
                   case 'open_history':
                      closeAnyOmnibox();
                      sendIpc({ type: 'NEW_TAB', url: 'fynexo://history' });
+                     break;
+                  case 'request_window_close':
+                     if (
+                        config.confirm_window_close !== false &&
+                        typeof requestWindowCloseRef === 'function'
+                     ) {
+                        requestWindowCloseRef();
+                     } else {
+                        sendIpc({ type: 'WINDOW_CLOSE' });
+                     }
+                     break;
+                  case 'save_workspace_prompt':
+                     if (typeof openPromptModalRef === 'function') {
+                        const zhW = isZh();
+                        openPromptModalRef(
+                           {
+                              title: zhW ? '保存工作区' : 'Save workspace',
+                              badge: 'Session',
+                              description: zhW
+                                 ? '把当前所有标签页保存为命名工作区（例如 工作、学习）。'
+                                 : 'Save all open tabs into a named workspace.',
+                              placeholder: zhW ? '工作区名称…' : 'Workspace name...',
+                              confirmText: zhW ? '保存' : 'Save workspace',
+                           },
+                           (name) => {
+                              if (name && name.trim()) sendIpc({ type: 'SAVE_WORKSPACE', name: name.trim() });
+                           },
+                        );
+                     }
                      break;
                   case 'toggle_downloads':
                      if (typeof toggleDownloadsPopover === 'function') {

@@ -183,7 +183,24 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 });
                 return true;
             }
-            let _ = (is_multi, want_incog);
+            let _ = is_multi;
+            if want_incog {
+                let changed = {
+                    let mut st = app_state.lock_safe();
+                    if !st.config.incognito {
+                        st.config.incognito = true;
+                        st.config.save();
+                        st.config_mtime = AppConfig::mtime();
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if changed {
+                    let _ = proxy.send_event(UserEvent::SyncAutofill(false));
+                    let _ = proxy.send_event(UserEvent::SyncConfig);
+                }
+            }
             let fallback_url = target_opt.unwrap_or(homepage);
             let pre_ephemeral = {
                 let st = app_state.lock_safe();
@@ -193,7 +210,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             let (new_id, nav_url) = {
                 let mut tm = tab_manager.lock_safe();
                 let (id, u) = tm.new_tab(&fallback_url);
-                if pre_ephemeral {
+                if pre_ephemeral || want_incog {
                     tm.set_tab_private_ephemeral(id, true);
                 }
                 (id, u)
@@ -204,7 +221,13 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 url: nav_url,
             });
             let _ = proxy.send_event(UserEvent::SyncTabs(source_win_id));
-            let _ = proxy.send_event(UserEvent::Toast(if zh {
+            let _ = proxy.send_event(UserEvent::Toast(if want_incog {
+                if zh {
+                    "单窗口模式：已开启无痕模式并新建标签页".to_string()
+                } else {
+                    "Single-window mode: InPrivate enabled in new tab".to_string()
+                }
+            } else if zh {
                 "单窗口模式：已在当前窗口打开".to_string()
             } else {
                 "Single-window mode: opened in current window".to_string()
