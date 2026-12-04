@@ -33,6 +33,9 @@ impl ThemeColors {
     /// Returns true if this theme's background color is dark (luminance < 145).
     pub fn is_dark(&self) -> bool {
         let s = self.bg.trim().trim_start_matches('#');
+        if !s.is_ascii() {
+            return true;
+        }
         let (r, g, b) = if s.len() == 6 {
             let r = u8::from_str_radix(&s[0..2], 16).unwrap_or(12);
             let g = u8::from_str_radix(&s[2..4], 16).unwrap_or(14);
@@ -327,6 +330,9 @@ pub fn themes_dir_display() -> String {
 fn sync_local_themes_to_formal(formal_dir: &Path) {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
+        if crate::config::active_profile_id() != "default" {
+            return;
+        }
         let local_dir = PathBuf::from("themes");
         if local_dir.is_dir() {
             if let Ok(entries) = fs::read_dir(&local_dir) {
@@ -461,9 +467,11 @@ pub fn save_theme_preset(preset: &ThemePreset) -> Result<String, String> {
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
-        let local_dir = PathBuf::from("themes");
-        if local_dir.is_dir() {
-            let _ = crate::util::atomic_write(local_dir.join(&fname), &json);
+        if crate::config::active_profile_id() == "default" {
+            let local_dir = PathBuf::from("themes");
+            if local_dir.is_dir() {
+                let _ = crate::util::atomic_write(local_dir.join(&fname), &json);
+            }
         }
     }
 
@@ -484,9 +492,11 @@ pub fn delete_theme_preset(theme_id: &str) -> bool {
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
-        let local_file = PathBuf::from("themes").join(&fname);
-        if local_file.exists() && fs::remove_file(local_file).is_ok() {
-            removed = true;
+        if crate::config::active_profile_id() == "default" {
+            let local_file = PathBuf::from("themes").join(&fname);
+            if local_file.exists() && fs::remove_file(local_file).is_ok() {
+                removed = true;
+            }
         }
     }
     removed
@@ -670,5 +680,8 @@ mod tests {
         let light = presets.iter().find(|t| t.id == "light").expect("light preset");
         assert!(dark.colors.is_dark());
         assert!(!light.colors.is_dark());
+        let mut cjk = dark.colors.clone();
+        cjk.bg = "深色".to_string(); // 6 UTF-8 bytes, non-ASCII — must never panic
+        assert!(cjk.is_dark());
     }
 }

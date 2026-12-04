@@ -840,9 +840,16 @@ pub fn extract_zip_safe(zip_bytes: &[u8], dest_dir: &Path) -> Result<usize, Stri
         let ext_attrs = le_u32(zip_bytes, pos + 38)?;
         let local_off = le_u32(zip_bytes, pos + 42)? as usize;
 
-        let name_start = pos + 46;
-        let name_end = name_start + name_len;
-        let next_pos = name_end + extra_len + comment_len;
+        let name_start = pos
+            .checked_add(46)
+            .ok_or_else(|| "ZIP central directory offset overflow".to_string())?;
+        let name_end = name_start
+            .checked_add(name_len)
+            .ok_or_else(|| "ZIP filename offset overflow".to_string())?;
+        let next_pos = name_end
+            .checked_add(extra_len)
+            .and_then(|v| v.checked_add(comment_len))
+            .ok_or_else(|| "ZIP entry length overflow".to_string())?;
         if next_pos > cd_end {
             return Err("ZIP entry extends past central directory".to_string());
         }
@@ -862,12 +869,18 @@ pub fn extract_zip_safe(zip_bytes: &[u8], dest_dir: &Path) -> Result<usize, Stri
             return Err(format!("Extension file {} exceeds 48 MB limit", rel_path));
         }
 
-        if local_off + 30 > zip_bytes.len() || &zip_bytes[local_off..local_off + 4] != b"PK\x03\x04" {
+        let local_hdr_end = local_off
+            .checked_add(30)
+            .ok_or_else(|| format!("Invalid local header offset for {}", rel_path))?;
+        if local_hdr_end > zip_bytes.len() || &zip_bytes[local_off..local_off + 4] != b"PK\x03\x04" {
             return Err(format!("Invalid local header for {}", rel_path));
         }
         let l_name_len = le_u16(zip_bytes, local_off + 26)? as usize;
         let l_extra_len = le_u16(zip_bytes, local_off + 28)? as usize;
-        let data_start = local_off + 30 + l_name_len + l_extra_len;
+        let data_start = local_hdr_end
+            .checked_add(l_name_len)
+            .and_then(|v| v.checked_add(l_extra_len))
+            .ok_or_else(|| format!("ZIP local header overflow for {}", rel_path))?;
         let data_end = data_start
             .checked_add(comp_size)
             .ok_or_else(|| "ZIP payload offset overflow".to_string())?;

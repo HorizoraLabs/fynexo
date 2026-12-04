@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -113,27 +114,31 @@ struct PendingWriteQueue {
 struct PendingWriterHub {
     queue: Mutex<PendingWriteQueue>,
     cv: Condvar,
+    worker_alive: AtomicBool,
 }
 
-static PENDING_WRITER: OnceLock<PendingWriterHub> = OnceLock::new();
+static PENDING_WRITER: OnceLock<std::sync::Arc<PendingWriterHub>> = OnceLock::new();
 
-fn writer_hub() -> &'static PendingWriterHub {
+fn writer_hub() -> &'static std::sync::Arc<PendingWriterHub> {
     PENDING_WRITER.get_or_init(|| {
-        let hub = PendingWriterHub {
+        let hub = std::sync::Arc::new(PendingWriterHub {
             queue: Mutex::new(PendingWriteQueue::default()),
             cv: Condvar::new(),
-        };
-        let _ = std::thread::Builder::new()
+            worker_alive: AtomicBool::new(false),
+        });
+        let worker_hub = std::sync::Arc::clone(&hub);
+        if std::thread::Builder::new()
             .name("fnx-disk-writer".to_string())
-            .spawn(writer_worker_loop);
+            .spawn(move || writer_worker_loop(worker_hub))
+            .is_ok()
+        {
+            hub.worker_alive.store(true, Ordering::Release);
+        }
         hub
     })
 }
 
-fn writer_worker_loop() {
-    let hub = PENDING_WRITER
-        .get()
-        .expect("writer hub initialized before worker starts");
+fn writer_worker_loop(hub: std::sync::Arc<PendingWriterHub>) {
     loop {
         let batch: Vec<(PathBuf, Vec<u8>)> = {
             let mut guard = hub.queue.lock_safe();
@@ -198,6 +203,10 @@ pub fn schedule_atomic_write<P: Into<PathBuf>, C: Into<Vec<u8>>>(
     delay: Duration,
 ) {
     let hub = writer_hub();
+    if !hub.worker_alive.load(Ordering::Acquire) {
+        let _ = atomic_write(path.into(), contents.into());
+        return;
+    }
     let due = Instant::now() + delay;
     let mut guard = hub.queue.lock_safe();
     guard.entries.insert(
@@ -215,13 +224,29 @@ pub fn flush_pending_writes() {
     let Some(hub) = PENDING_WRITER.get() else {
         return;
     };
+    if !hub.worker_alive.load(Ordering::Acquire) {
+        let pending: Vec<(PathBuf, Vec<u8>)> = {
+            let mut guard = hub.queue.lock_safe();
+            guard
+                .entries
+                .drain()
+                .map(|(p, e)| (p, e.bytes))
+                .collect()
+        };
+        for (path, bytes) in pending {
+            let _ = atomic_write(path, bytes);
+        }
+        return;
+    }
     let mut guard = hub.queue.lock_safe();
     if guard.entries.is_empty() && !guard.in_flight {
         return;
     }
     guard.flush_requested = true;
     hub.cv.notify_all();
-    while !guard.entries.is_empty() || guard.in_flight {
+    while (!guard.entries.is_empty() || guard.in_flight)
+        && hub.worker_alive.load(Ordering::Acquire)
+    {
         guard = hub.cv.wait(guard).unwrap_or_else(|p| p.into_inner());
     }
 }

@@ -810,23 +810,33 @@ fn infer_image_filename(url: &str, content_type: &str) -> String {
         .take(64)
         .collect();
     let ext_from_ct = match content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase().as_str() {
-        "image/jpeg" => Some("jpg"),
+        "image/jpeg" | "image/jpg" => Some("jpg"),
         "image/png" => Some("png"),
         "image/webp" => Some("webp"),
         "image/gif" => Some("gif"),
-        "image/svg+xml" => Some("svg"),
         "image/avif" => Some("avif"),
         "image/bmp" => Some("bmp"),
+        "image/x-icon" | "image/vnd.microsoft.icon" => Some("ico"),
         _ => None,
     };
-    if !clean_seg.is_empty() && clean_seg.contains('.') {
-        clean_seg
+    const ALLOWED_IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "ico"];
+    let safe_seg_ext = clean_seg
+        .rsplit_once('.')
+        .map(|(stem, ext)| (stem, ext.to_ascii_lowercase()))
+        .filter(|(stem, ext)| !stem.is_empty() && ALLOWED_IMAGE_EXTS.contains(&ext.as_str()));
+    if let Some((stem, ext)) = safe_seg_ext {
+        format!("{}.{}", stem, ext)
     } else {
         let ext = ext_from_ct.unwrap_or("png");
-        if clean_seg.is_empty() {
+        let stem = clean_seg
+            .rsplit_once('.')
+            .map(|(s, _)| s)
+            .unwrap_or(clean_seg.as_str())
+            .trim_matches('.');
+        if stem.is_empty() {
             format!("image-{}.{}", crate::config::now_unix_secs(), ext)
         } else {
-            format!("{}.{}", clean_seg, ext)
+            format!("{}.{}", stem, ext)
         }
     }
 }
@@ -921,10 +931,15 @@ fn fetch_image_bytes(url: &str) -> Result<(String, Vec<u8>), String> {
     use windows::core::{w, HSTRING};
     use windows::Win32::Networking::WinInet::{
         HttpQueryInfoW, InternetCloseHandle, InternetOpenUrlW, InternetOpenW, InternetReadFile,
-        InternetSetOptionW, HTTP_QUERY_CONTENT_TYPE, INTERNET_FLAG_NO_CACHE_WRITE,
-        INTERNET_FLAG_RELOAD, INTERNET_OPEN_TYPE_PRECONFIG, INTERNET_OPTION_CONNECT_TIMEOUT,
+        InternetSetOptionW, HTTP_QUERY_CONTENT_TYPE, HTTP_QUERY_STATUS_CODE,
+        INTERNET_FLAG_NO_CACHE_WRITE, INTERNET_FLAG_NO_COOKIES, INTERNET_FLAG_RELOAD,
+        INTERNET_OPEN_TYPE_PRECONFIG, INTERNET_OPTION_CONNECT_TIMEOUT,
         INTERNET_OPTION_RECEIVE_TIMEOUT,
     };
+
+    if !crate::app::security::is_safe_external_http_url(url) {
+        return Err("Disallowed image URL".to_string());
+    }
 
     unsafe {
         let h_net = InternetOpenW(
@@ -948,12 +963,32 @@ fn fetch_image_bytes(url: &str) -> Result<(String, Vec<u8>), String> {
             h_net,
             &url_hs,
             None,
-            INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE,
+            INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_NO_COOKIES,
             None,
         );
         if h_url.is_null() {
             let _ = InternetCloseHandle(h_net);
             return Err("Unable to open image URL".to_string());
+        }
+
+        let mut status_buf = [0u16; 16];
+        let mut status_len = (status_buf.len() * 2) as u32;
+        if HttpQueryInfoW(
+            h_url,
+            HTTP_QUERY_STATUS_CODE,
+            Some(status_buf.as_mut_ptr().cast::<c_void>()),
+            &mut status_len,
+            None,
+        )
+        .is_ok()
+        {
+            let status_str = String::from_utf16_lossy(&status_buf[..(status_len as usize / 2)]);
+            let code: u16 = status_str.trim().parse().unwrap_or(0);
+            if !(200..300).contains(&code) {
+                let _ = InternetCloseHandle(h_url);
+                let _ = InternetCloseHandle(h_net);
+                return Err(format!("HTTP status {}", code));
+            }
         }
 
         let mut ct_buf = [0u16; 128];
@@ -971,6 +1006,12 @@ fn fetch_image_bytes(url: &str) -> Result<(String, Vec<u8>), String> {
         } else {
             String::new()
         };
+        let ct_lower = content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+        if !ct_lower.is_empty() && !ct_lower.starts_with("image/") && ct_lower != "application/octet-stream" {
+            let _ = InternetCloseHandle(h_url);
+            let _ = InternetCloseHandle(h_net);
+            return Err("Response is not an image".to_string());
+        }
 
         let mut bytes: Vec<u8> = Vec::with_capacity(64 * 1024);
         let mut chunk = [0u8; 16384];

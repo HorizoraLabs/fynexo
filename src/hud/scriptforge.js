@@ -378,6 +378,9 @@
          if (typeof syncShieldPopoverUIRef === 'function') {
             syncShieldPopoverUIRef();
          }
+         if (typeof reportContentPageMetaRef === 'function') {
+            reportContentPageMetaRef(false);
+         }
          return id;
       };
 
@@ -386,11 +389,13 @@
          scriptForgeMenuCommands = scriptForgeMenuCommands.filter(
             (c) => c.id !== cmdId && c.caption !== cmdId,
          );
-         if (
-            scriptForgeMenuCommands.length !== before &&
-            typeof syncShieldPopoverUIRef === 'function'
-         ) {
-            syncShieldPopoverUIRef();
+         if (scriptForgeMenuCommands.length !== before) {
+            if (typeof syncShieldPopoverUIRef === 'function') {
+               syncShieldPopoverUIRef();
+            }
+            if (typeof reportContentPageMetaRef === 'function') {
+               reportContentPageMetaRef(false);
+            }
          }
       };
 

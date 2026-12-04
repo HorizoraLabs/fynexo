@@ -1854,11 +1854,21 @@
             document.querySelectorAll('[data-nt-wp]').forEach((chip) => {
                 chip.onclick = () => patchNewtabPref({ background_image: chip.getAttribute('data-nt-wp') || '' });
             });
+            let sliderSaveTimer = null;
+            const scheduleSliderPref = (patch) => {
+                styles.newtab = Object.assign({}, styles.newtab || {}, patch);
+                applySurface();
+                if (sliderSaveTimer) clearTimeout(sliderSaveTimer);
+                sliderSaveTimer = setTimeout(() => {
+                    sliderSaveTimer = null;
+                    patchNewtabPref(patch);
+                }, 160);
+            };
             if (custDimRange) {
-                custDimRange.oninput = () => patchNewtabPref({ background_dim: Number(custDimRange.value) || 0 });
+                custDimRange.oninput = () => scheduleSliderPref({ background_dim: Number(custDimRange.value) || 0 });
             }
             if (custBlurRange) {
-                custBlurRange.oninput = () => patchNewtabPref({ background_blur: Number(custBlurRange.value) || 0 });
+                custBlurRange.oninput = () => scheduleSliderPref({ background_blur: Number(custBlurRange.value) || 0 });
             }
             document.querySelectorAll('[data-nt-cols]').forEach((chip) => {
                 chip.onclick = () => patchNewtabPref({ shortcuts_columns: Number(chip.getAttribute('data-nt-cols')) || 0 });
@@ -1886,6 +1896,7 @@
             applySurface();
             renderBookmarks();
             renderHistory();
+            if (typeof syncNewtabCustomizerUI === 'function') syncNewtabCustomizerUI();
         };
 
         applySurface();

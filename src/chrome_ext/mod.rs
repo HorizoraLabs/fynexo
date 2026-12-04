@@ -187,12 +187,18 @@ fn pick_icon_rel_path(val: &serde_json::Value) -> Option<String> {
 }
 
 fn load_icon_data_url(ext_dir: &Path, rel_path: &str) -> String {
-    if rel_path.contains("..") || rel_path.contains('\0') {
+    if rel_path.contains("..") || rel_path.contains('\0') || rel_path.contains(':') {
         return String::new();
     }
     let clean_rel = rel_path.replace('\\', "/");
     let full = ext_dir.join(clean_rel.trim_start_matches('/'));
-    let Ok(bytes) = fs::read(&full) else {
+    let (Ok(canon_dir), Ok(canon_full)) = (fs::canonicalize(ext_dir), fs::canonicalize(&full)) else {
+        return String::new();
+    };
+    if !canon_full.starts_with(&canon_dir) {
+        return String::new();
+    }
+    let Ok(bytes) = fs::read(&canon_full) else {
         return String::new();
     };
     if bytes.is_empty() || bytes.len() > 256 * 1024 {
@@ -242,7 +248,12 @@ pub fn parse_unpacked_manifest(dir: &Path, preferred_lang: &str) -> Result<Parse
     if preferred_lang.eq_ignore_ascii_case("zh") {
         locale_candidates.extend(["zh_CN", "zh-CN", "zh"]);
     }
-    if !default_locale.is_empty() {
+    if !default_locale.is_empty()
+        && default_locale.len() <= 32
+        && default_locale
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
         locale_candidates.push(default_locale);
     }
     locale_candidates.extend(["en", "en_US"]);
@@ -356,8 +367,10 @@ pub fn install_from_archive_bytes(
     let require_proof = source == "chrome_store" || source == "edge_store";
     let (zip_bytes, crx_ext_id) =
         crate::chrome_ext::crx::verify_and_strip_crx(raw, id_hint, require_proof)?;
+    static STAGING_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let seq = STAGING_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let root = chrome_extensions_dir();
-    let stage = root.join(format!("_staging_{}", now_unix_secs()));
+    let stage = root.join(format!("_staging_{}_{}", now_unix_secs(), seq));
     let _ = fs::remove_dir_all(&stage);
 
     if let Err(e) = extract_zip_safe(zip_bytes, &stage) {

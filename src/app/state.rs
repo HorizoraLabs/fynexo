@@ -254,6 +254,19 @@ impl AppState {
         self.resolve_active_theme_ref().cloned().unwrap_or_default()
     }
 
+    /// True if the effective UI background (respecting custom palette overrides) is dark.
+    pub fn prefers_dark_color_scheme(&self) -> bool {
+        if self.styles.colors.use_custom_colors {
+            let custom_bg = self.styles.colors.bg.trim();
+            if !custom_bg.is_empty() {
+                let mut probe = self.resolve_active_theme();
+                probe.bg = custom_bg.to_string();
+                return probe.is_dark();
+            }
+        }
+        self.resolve_active_theme().is_dark()
+    }
+
     fn default_theme_colors() -> &'static ThemeColors {
         static DEFAULT: std::sync::OnceLock<ThemeColors> = std::sync::OnceLock::new();
         DEFAULT.get_or_init(ThemeColors::default)

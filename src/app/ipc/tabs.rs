@@ -12,7 +12,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
     let IpcCtx {
         source_win_id,
         source_tab_id,
-        origin: _,
+        origin,
         app_state,
         tab_manager,
         proxy,
@@ -663,14 +663,30 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 return true;
             }
             let title = val["title"].as_str();
-            let norm_url = val["url"].as_str().map(normalize_logical_url);
+            let raw_norm_url = val["url"].as_str().map(normalize_logical_url);
+            // Prevent external content origins from spoofing an internal fynexo:// tab URL.
+            let norm_url = match raw_norm_url {
+                Some(ref u)
+                    if !security::is_internal_origin(origin) && security::is_internal_origin(u) =>
+                {
+                    None
+                }
+                other => other,
+            };
             let nsfw_meta = val["nsfw_meta"].as_bool().unwrap_or(false);
             if matches!(norm_url.as_deref(), Some("about:blank") | Some("")) {
                 return true;
             }
+            let effective_url_for_filter: Option<String> = norm_url.clone().or_else(|| {
+                let tm = tab_manager.lock_safe();
+                tm.tabs
+                    .iter()
+                    .find(|t| t.id == source_tab_id)
+                    .map(|t| t.url.clone())
+            });
             let skip_private = {
                 let st = app_state.lock_safe();
-                norm_url.as_deref().is_some_and(|u| {
+                effective_url_for_filter.as_deref().is_some_and(|u| {
                     crate::config::privacy_filter::should_skip_history(
                         u,
                         title.unwrap_or(""),
@@ -682,7 +698,12 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             let (changed, is_active_source, tab_incog) = {
                 let mut tm = tab_manager.lock_safe();
                 let ch = tm.update_tab_info(source_tab_id, title, norm_url.as_deref());
-                let ephem_ch = tm.set_tab_private_ephemeral(source_tab_id, skip_private);
+                // Only elevate private_ephemeral here; update_tab_info resets it when navigating to a new URL.
+                let ephem_ch = if skip_private {
+                    tm.set_tab_private_ephemeral(source_tab_id, true)
+                } else {
+                    false
+                };
                 (ch || ephem_ch, tm.active_id == source_tab_id, tm.is_incognito())
             };
             if is_active_source {
@@ -738,17 +759,52 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             });
         }
         "SET_ZOOM" => {
+            let active_url_opt = {
+                let tm = tab_manager.lock_safe();
+                let u = tm.active_url();
+                if u.is_empty() { None } else { Some(u) }
+            };
             let (new_zoom, zh) = {
                 let mut locked = app_state.lock_safe();
+                // Check if the active site has an explicit per-site zoom override so zooming affects the active tab.
+                let matched_override_key: Option<String> = active_url_opt.as_deref().and_then(|u| {
+                    let lower = u.trim().to_ascii_lowercase();
+                    let rest = lower
+                        .strip_prefix("https://")
+                        .or_else(|| lower.strip_prefix("http://"))?;
+                    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+                    let host_port = authority.rsplit('@').next().unwrap_or(authority);
+                    let host = host_port.split(':').next().unwrap_or("");
+                    locked
+                        .config
+                        .site_overrides
+                        .iter()
+                        .find(|(k, v)| {
+                            v.zoom.is_some()
+                                && (k.eq_ignore_ascii_case(host_port) || k.eq_ignore_ascii_case(host))
+                        })
+                        .map(|(k, _)| k.clone())
+                });
+                let base_zoom = matched_override_key
+                    .as_ref()
+                    .and_then(|k| locked.config.site_overrides.get(k))
+                    .and_then(|ov| ov.zoom)
+                    .unwrap_or(locked.config.default_zoom);
                 let target = if let Some(abs_z) = val["zoom"].as_f64() {
                     abs_z
                 } else if let Some(delta) = val["delta"].as_f64() {
-                    locked.config.default_zoom + delta
+                    base_zoom + delta
                 } else {
                     1.0
                 };
                 let clamped = ((target * 100.0).round() / 100.0).clamp(0.5, 2.5);
-                locked.config.default_zoom = clamped;
+                if let Some(ref ov_key) = matched_override_key {
+                    if let Some(ov) = locked.config.site_overrides.get_mut(ov_key) {
+                        ov.zoom = Some(clamped);
+                    }
+                } else {
+                    locked.config.default_zoom = clamped;
+                }
                 locked.config.save();
                 locked.config_mtime = AppConfig::mtime();
                 (clamped, is_zh_lang(&locked.config.language))
@@ -1120,10 +1176,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
         }
         "SAVE_IMAGE_URL" => {
             let url = val["url"].as_str().unwrap_or("").trim().to_string();
-            if url.starts_with("http://")
-                || url.starts_with("https://")
-                || url.starts_with("data:image/")
-            {
+            if url.starts_with("data:image/") || security::is_safe_external_http_url(&url) {
                 let _ = proxy.send_event(UserEvent::SaveImageUrl {
                     win_id: source_win_id,
                     url,

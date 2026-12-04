@@ -44,6 +44,8 @@
     --fnx-faint: #646d84;
     --fnx-accent: #818cf8;
     --fnx-accent-bg: #20254b;
+    --fnx-accent-soft: color-mix(in srgb, var(--fnx-accent) 16%, transparent);
+    --fnx-danger: #f87171;
     --fnx-on-accent: #0b0e17;
     --fnx-hover: #222838;
     --fnx-tab-active: #242a3a;

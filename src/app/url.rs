@@ -50,41 +50,67 @@ pub fn to_webview_url(url: &str) -> String {
 #[inline]
 pub fn normalize_logical_url(url: &str) -> String {
     let trimmed = url.trim();
-    if trimmed.starts_with("fynexo://settings")
-        || trimmed.contains("fynexo.localhost/settings")
-        || trimmed.contains("fynexo://localhost/settings")
-        || trimmed.contains("fynexo.settings")
-    {
-        "fynexo://settings".to_string()
-    } else if trimmed.starts_with("fynexo://history")
-        || trimmed.contains("fynexo.localhost/history")
-        || trimmed.contains("fynexo://localhost/history")
-        || trimmed.contains("fynexo.history")
-    {
-        "fynexo://history".to_string()
-    } else if trimmed.starts_with("fynexo://bookmarks")
-        || trimmed.contains("fynexo.localhost/bookmarks")
-        || trimmed.contains("fynexo://localhost/bookmarks")
-        || trimmed.contains("fynexo.bookmarks")
-    {
-        "fynexo://bookmarks".to_string()
-    } else if trimmed.starts_with("fynexo://downloads")
-        || trimmed.contains("fynexo.localhost/downloads")
-        || trimmed.contains("fynexo://localhost/downloads")
-        || trimmed.contains("fynexo.downloads")
-    {
-        "fynexo://downloads".to_string()
-    } else if trimmed.starts_with("fynexo://newtab")
-        || trimmed.contains("fynexo.localhost/newtab")
-        || trimmed.contains("fynexo://localhost/newtab")
-        || trimmed.contains("fynexo.newtab")
-        || trimmed.trim_end_matches('/') == "http://fynexo.localhost"
-        || trimmed.trim_end_matches('/') == "fynexo://localhost"
-    {
-        "fynexo://newtab".to_string()
-    } else {
-        trimmed.to_string()
+    let lower = trimmed.to_ascii_lowercase();
+
+    let route_from_path = |path_part: &str| -> Option<&'static str> {
+        let clean = path_part
+            .split(['?', '#'])
+            .next()
+            .unwrap_or("")
+            .trim_start_matches('/')
+            .trim_end_matches('/');
+        match clean {
+            "" | "newtab" => Some("fynexo://newtab"),
+            "settings" => Some("fynexo://settings"),
+            "history" => Some("fynexo://history"),
+            "bookmarks" => Some("fynexo://bookmarks"),
+            "downloads" => Some("fynexo://downloads"),
+            _ => None,
+        }
+    };
+
+    if let Some(rest) = lower.strip_prefix("fynexo://") {
+        let (host, path_part) = match rest.find(['/', '?', '#']) {
+            Some(idx) => (&rest[..idx], &rest[idx..]),
+            None => (rest, ""),
+        };
+        if !host.contains('@') {
+            let host_only = host.split(':').next().unwrap_or("");
+            match host_only {
+                "settings" => return "fynexo://settings".to_string(),
+                "history" => return "fynexo://history".to_string(),
+                "bookmarks" => return "fynexo://bookmarks".to_string(),
+                "downloads" => return "fynexo://downloads".to_string(),
+                "newtab" => return "fynexo://newtab".to_string(),
+                "localhost" => {
+                    if let Some(canon) = route_from_path(path_part) {
+                        return canon.to_string();
+                    }
+                }
+                _ => {}
+            }
+        }
     }
+
+    for scheme in ["http://", "https://"] {
+        if let Some(rest) = lower.strip_prefix(scheme) {
+            let (authority, path_part) = match rest.find(['/', '?', '#']) {
+                Some(idx) => (&rest[..idx], &rest[idx..]),
+                None => (rest, ""),
+            };
+            if authority.contains('@') {
+                return trimmed.to_string();
+            }
+            let host = authority.split(':').next().unwrap_or("");
+            if host == "fynexo.localhost" {
+                if let Some(canon) = route_from_path(path_part) {
+                    return canon.to_string();
+                }
+            }
+        }
+    }
+
+    trimmed.to_string()
 }
 
 #[inline]
@@ -429,6 +455,14 @@ mod tests {
     fn external_urls_pass_through_untouched() {
         assert_eq!(to_webview_url("  https://example.com/a?b=1 "), "https://example.com/a?b=1");
         assert_eq!(normalize_logical_url("https://example.com/"), "https://example.com/");
+        assert_eq!(
+            normalize_logical_url("https://evil.example/?r=fynexo.localhost/settings"),
+            "https://evil.example/?r=fynexo.localhost/settings"
+        );
+        assert_eq!(
+            normalize_logical_url("http://fynexo.localhost:80@evil.example/settings"),
+            "http://fynexo.localhost:80@evil.example/settings"
+        );
     }
 
     #[test]

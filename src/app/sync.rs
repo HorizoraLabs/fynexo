@@ -604,13 +604,18 @@ pub fn spawn_cloud_sync_push_ex(
                 let gist_id = cfg.url.trim().trim_matches('/');
                 let gist_id = gist_id.rsplit('/').next().unwrap_or(gist_id);
                 if cfg.token.trim().is_empty() {
-                    if !silent {
-                        let _ = proxy.send_event(UserEvent::Toast(if zh {
-                            "请先填写 GitHub Token".to_string()
-                        } else {
-                            "GitHub Token is required".to_string()
-                        }));
-                    }
+                    let msg = if zh {
+                        "请先填写 GitHub Token".to_string()
+                    } else {
+                        "GitHub Token is required".to_string()
+                    };
+                    let _ = proxy.send_event(UserEvent::CloudSyncResult {
+                        action: action_owned,
+                        ok: false,
+                        silent,
+                        message: msg,
+                        pulled_bundle: None,
+                    });
                     return;
                 }
                 let payload = serde_json::json!({
@@ -631,13 +636,18 @@ pub fn spawn_cloud_sync_push_ex(
             }
             _ => {
                 if !cfg.url.trim().starts_with("https://") {
-                    if !silent {
-                        let _ = proxy.send_event(UserEvent::Toast(if zh {
-                            "请填写有效的 HTTPS WebDAV 地址".to_string()
-                        } else {
-                            "Valid HTTPS WebDAV URL is required".to_string()
-                        }));
-                    }
+                    let msg = if zh {
+                        "请填写有效的 HTTPS WebDAV 地址".to_string()
+                    } else {
+                        "Valid HTTPS WebDAV URL is required".to_string()
+                    };
+                    let _ = proxy.send_event(UserEvent::CloudSyncResult {
+                        action: action_owned,
+                        ok: false,
+                        silent,
+                        message: msg,
+                        pulled_bundle: None,
+                    });
                     return;
                 }
                 let mut hdr_map = serde_json::Map::new();
@@ -673,14 +683,19 @@ pub fn spawn_cloud_sync_push_ex(
     }
     #[cfg(not(any(target_os = "windows", target_os = "android")))]
     {
-        let _ = (cfg, bundle, silent, action_owned);
-        if !silent {
-            let _ = proxy.send_event(UserEvent::Toast(if zh {
-                "云端同步暂仅支持 Windows 与 Android".to_string()
-            } else {
-                "Cloud sync is supported on Windows and Android".to_string()
-            }));
-        }
+        let _ = (cfg, bundle);
+        let msg = if zh {
+            "云端同步暂仅支持 Windows 与 Android".to_string()
+        } else {
+            "Cloud sync is supported on Windows and Android".to_string()
+        };
+        let _ = proxy.send_event(UserEvent::CloudSyncResult {
+            action: action_owned,
+            ok: false,
+            silent,
+            message: msg,
+            pulled_bundle: None,
+        });
     }
 }
 
@@ -738,13 +753,18 @@ pub fn spawn_cloud_sync_pull_ex(
                 let gist_id = cfg.url.trim().trim_matches('/');
                 let gist_id = gist_id.rsplit('/').next().unwrap_or(gist_id);
                 if gist_id.is_empty() {
-                    if !silent {
-                        let _ = proxy.send_event(UserEvent::Toast(if zh {
-                            "请先填写 Gist ID".to_string()
-                        } else {
-                            "Gist ID is required".to_string()
-                        }));
-                    }
+                    let msg = if zh {
+                        "请先填写 Gist ID".to_string()
+                    } else {
+                        "Gist ID is required".to_string()
+                    };
+                    let _ = proxy.send_event(UserEvent::CloudSyncResult {
+                        action: action_owned,
+                        ok: false,
+                        silent,
+                        message: msg,
+                        pulled_bundle: None,
+                    });
                     return;
                 }
                 let mut hdr_map = serde_json::Map::new();
@@ -765,13 +785,18 @@ pub fn spawn_cloud_sync_pull_ex(
             }
             _ => {
                 if !cfg.url.trim().starts_with("https://") {
-                    if !silent {
-                        let _ = proxy.send_event(UserEvent::Toast(if zh {
-                            "请填写有效的 HTTPS WebDAV 地址".to_string()
-                        } else {
-                            "Valid HTTPS WebDAV URL is required".to_string()
-                        }));
-                    }
+                    let msg = if zh {
+                        "请填写有效的 HTTPS WebDAV 地址".to_string()
+                    } else {
+                        "Valid HTTPS WebDAV URL is required".to_string()
+                    };
+                    let _ = proxy.send_event(UserEvent::CloudSyncResult {
+                        action: action_owned,
+                        ok: false,
+                        silent,
+                        message: msg,
+                        pulled_bundle: None,
+                    });
                     return;
                 }
                 let mut hdr_map = serde_json::Map::new();
@@ -801,14 +826,19 @@ pub fn spawn_cloud_sync_pull_ex(
     }
     #[cfg(not(any(target_os = "windows", target_os = "android")))]
     {
-        let _ = (cfg, silent, action_owned);
-        if !silent {
-            let _ = proxy.send_event(UserEvent::Toast(if zh {
-                "云端同步暂仅支持 Windows 与 Android".to_string()
-            } else {
-                "Cloud sync is supported on Windows and Android".to_string()
-            }));
-        }
+        let _ = cfg;
+        let msg = if zh {
+            "云端同步暂仅支持 Windows 与 Android".to_string()
+        } else {
+            "Cloud sync is supported on Windows and Android".to_string()
+        };
+        let _ = proxy.send_event(UserEvent::CloudSyncResult {
+            action: action_owned,
+            ok: false,
+            silent,
+            message: msg,
+            pulled_bundle: None,
+        });
     }
 }
 

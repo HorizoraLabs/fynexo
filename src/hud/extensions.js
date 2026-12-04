@@ -698,14 +698,14 @@
                DL: {
                   label: 'Reopen closed tab',
                   run: () => {
-                     triggerProgress();
+                     if (typeof triggerProgress === 'function') triggerProgress();
                      sendIpc({ type: 'REOPEN_CLOSED_TAB' });
                   },
                },
                UD: {
                   label: 'Reload page',
                   run: () => {
-                     triggerProgress();
+                     if (typeof triggerProgress === 'function') triggerProgress();
                      sendIpc({ type: 'RELOAD' });
                   },
                },
@@ -718,7 +718,7 @@
                         );
                         const nextIdx = (idx + 1) % tabState.tabs.length;
                         flushScrollSync();
-                        triggerProgress();
+                        if (typeof triggerProgress === 'function') triggerProgress();
                         sendIpc({ type: 'SWITCH_TAB', id: tabState.tabs[nextIdx].id });
                      }
                   },
@@ -734,7 +734,7 @@
                            (idx - 1 + tabState.tabs.length) %
                            tabState.tabs.length;
                         flushScrollSync();
-                        triggerProgress();
+                        if (typeof triggerProgress === 'function') triggerProgress();
                         sendIpc({ type: 'SWITCH_TAB', id: tabState.tabs[prevIdx].id });
                      }
                   },
@@ -797,7 +797,7 @@
 
             const onMouseDown = (e) => {
                if (e.button !== 2 || e.shiftKey || isMobilePlatform()) return;
-               if (isEventInsideHud(e)) return;
+               if (typeof isEventInsideHud === 'function' && isEventInsideHud(e)) return;
                tracking = true;
                lastX = e.clientX;
                lastY = e.clientY;

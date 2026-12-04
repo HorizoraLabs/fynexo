@@ -768,7 +768,8 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
         }
         "RECORD_SEARCH" => {
             if let Some(q) = val["query"].as_str() {
-                let req_incognito = val["incognito"].as_bool().unwrap_or(false);
+                let req_incognito = val["incognito"].as_bool().unwrap_or(false)
+                    || tab_manager.lock_safe().is_incognito();
                 let mut locked = app_state.lock_safe();
                 let skip_nsfw = locked.config.filter_nsfw_history
                     && crate::config::privacy_filter::is_nsfw_search_query(q);
@@ -793,7 +794,8 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
         "FETCH_SEARCH_SUGGESTIONS" => {
             let query = val["query"].as_str().unwrap_or("").trim().to_string();
             let req_id = val["req_id"].as_u64().unwrap_or(0);
-            let req_incognito = val["incognito"].as_bool().unwrap_or(false);
+            let req_incognito = val["incognito"].as_bool().unwrap_or(false)
+                || tab_manager.lock_safe().is_incognito();
             if query.is_empty() || req_incognito {
                 return true;
             }
@@ -1411,9 +1413,10 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             } else {
                 ctx.origin.to_string()
             };
+            let win_incognito = ctx.tab_manager.lock_safe().is_incognito();
             let prompt_opt = {
                 let st = app_state.lock_safe();
-                if st.config.incognito || !st.config.password_autosave {
+                if st.config.incognito || win_incognito || !st.config.password_autosave {
                     None
                 } else {
                     st.vault
@@ -2426,14 +2429,20 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         .and_then(|v| v.as_str())
                         .unwrap_or("")
                         .trim();
+                    let sel_lower = selector.to_ascii_lowercase();
+                    let domain_allowed = !domain.is_empty()
+                        && (domain != "*" || super::super::security::is_internal_origin(ctx.origin));
                     let valid_selector = !selector.is_empty()
                         && selector.len() <= 512
+                        && !selector.bytes().any(|b| b < 0x20 || b == 0x7f)
                         && !selector.contains('{')
                         && !selector.contains('}')
                         && !selector.contains(';')
-                        && !selector.contains('\r')
-                        && !selector.contains('\n');
-                    if !domain.is_empty() && valid_selector {
+                        && !selector.contains('<')
+                        && !selector.contains('>')
+                        && !sel_lower.contains("@import")
+                        && !sel_lower.contains("url(");
+                    if domain_allowed && valid_selector {
                         let css_line = format!("{} {{ display: none !important; }}", selector);
                         let rule_id = picked_rule_id(&domain);
                         if let Some(existing) =
@@ -2496,7 +2505,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             }
 
             if let Some(incog) = next_incognito {
-                tab_manager.lock_safe().set_incognito(incog);
+                // SyncAutofill updates every window's tab_manager with `global_incog || bw.incognito_window`.
                 let _ = proxy.send_event(UserEvent::SyncAutofill(!incog));
             }
             if let Some(ua_val) = next_ua {
@@ -2544,7 +2553,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         let _ = proxy.send_event(UserEvent::SyncAdblockFilters);
                     }
                     if autofill_changed {
-                        tab_manager.lock_safe().set_incognito(next_incog);
+                        // SyncAutofill preserves per-window InPrivate mode (`global_incog || bw.incognito_window`).
                         let _ = proxy.send_event(UserEvent::SyncAutofill(!next_incog));
                     }
                     tab_manager

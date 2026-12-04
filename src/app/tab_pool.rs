@@ -264,9 +264,20 @@ impl TabPool {
 
     pub fn notify_parent_moved(&self) {
         #[cfg(target_os = "windows")]
-        if let Some(vis) = self.visible_webview() {
-            unsafe {
-                let _ = vis.controller().NotifyParentWindowPositionChanged();
+        {
+            if let Some(vis) = self.visible_webview() {
+                unsafe {
+                    let _ = vis.controller().NotifyParentWindowPositionChanged();
+                }
+            }
+            if let Some(sid) = self.secondary_visible_tab_id {
+                if Some(sid) != self.visible_tab_id {
+                    if let Some(sec_tv) = self.live_webviews.get(&sid) {
+                        unsafe {
+                            let _ = sec_tv.webview.controller().NotifyParentWindowPositionChanged();
+                        }
+                    }
+                }
             }
         }
     }
@@ -441,6 +452,7 @@ impl TabPool {
         #[cfg(not(target_os = "android"))]
         {
         let visible_id = self.visible_tab_id;
+        let secondary_id = self.secondary_visible_tab_id;
         let pending_id = self.pending_reveal_id();
         let is_bg = |tid: usize| tabs.iter().any(|t| t.id == tid && t.background_play);
         let limit = max_cached_normal.max(1);
@@ -457,6 +469,7 @@ impl TabPool {
                 self.live_webviews.contains_key(&tid)
                     && tid != active_id
                     && visible_id != Some(tid)
+                    && secondary_id != Some(tid)
                     && pending_id != Some(tid)
                     && !is_bg(tid)
             });
@@ -496,13 +509,18 @@ impl TabPool {
         }
         let now = Instant::now();
         let visible_id = self.visible_tab_id;
+        let secondary_id = self.secondary_visible_tab_id;
         let pending_id = self.pending_reveal_id();
         let victims: Vec<usize> = self
             .live_webviews
             .keys()
             .copied()
             .filter(|&tid| {
-                if tid == active_id || visible_id == Some(tid) || pending_id == Some(tid) {
+                if tid == active_id
+                    || visible_id == Some(tid)
+                    || secondary_id == Some(tid)
+                    || pending_id == Some(tid)
+                {
                     return false;
                 }
                 if tabs
@@ -550,6 +568,11 @@ impl TabPool {
             if let Some(vid) = self.visible_tab_id {
                 if !hot_ids.contains(&vid) && self.live_webviews.contains_key(&vid) {
                     hot_ids.push(vid);
+                }
+            }
+            if let Some(sid) = self.secondary_visible_tab_id {
+                if !hot_ids.contains(&sid) && self.live_webviews.contains_key(&sid) {
+                    hot_ids.push(sid);
                 }
             }
             if let Some(pid) = self.pending_reveal_id() {
@@ -600,6 +623,9 @@ impl TabPool {
             if self.visible_tab_id == Some(tid) {
                 self.visible_tab_id = None;
             }
+            if self.secondary_visible_tab_id == Some(tid) {
+                self.secondary_visible_tab_id = None;
+            }
             if self.pending_reveal_id() == Some(tid) {
                 self.pending_reveal = None;
             }
@@ -619,6 +645,7 @@ impl TabPool {
         #[cfg(not(target_os = "android"))]
         {
         self.visible_tab_id = None;
+        self.secondary_visible_tab_id = None;
         self.pending_reveal = None;
         self.lru_order.clear();
         self.last_active_at.clear();
@@ -632,6 +659,7 @@ impl TabPool {
 
     pub fn clear_all(&mut self) {
         self.visible_tab_id = None;
+        self.secondary_visible_tab_id = None;
         self.pending_reveal = None;
         self.lru_order.clear();
         self.last_active_at.clear();
@@ -646,6 +674,9 @@ impl TabPool {
         self.runtime_hashes.remove(&tab_id);
         if self.visible_tab_id == Some(tab_id) {
             self.visible_tab_id = None;
+        }
+        if self.secondary_visible_tab_id == Some(tab_id) {
+            self.secondary_visible_tab_id = None;
         }
         if self.pending_reveal_id() == Some(tab_id) {
             self.pending_reveal = None;

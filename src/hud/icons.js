@@ -542,10 +542,9 @@
                     ['path', { d: 'M4 10.2V5.8l2 2.4 2-2.4v4.4M10.8 5.8v4.2m-1.3-1.4l1.3 1.5 1.3-1.5', stroke: 'currentColor', 'stroke-width': '1.3', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }]
                 ]);
                 break;
-            case 'unlock':
-                svg = buildSvg(13, 13, '0 0 16 16', [
-                    ['rect', { x: '3.2', y: '7.2', width: '9.6', height: '6.6', rx: '1.8', stroke: 'currentColor', 'stroke-width': '1.4' }],
-                    ['path', { d: 'M5.4 7.2V5.1a2.6 2.6 0 0 1 4.9-1.2', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linecap': 'round' }]
+            case 'check':
+                svg = buildSvg(13.5, 13.5, '0 0 16 16', [
+                    ['path', { d: 'M3.2 8.4l3.1 3.1 6.5-6.8', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }]
                 ]);
                 break;
             default:

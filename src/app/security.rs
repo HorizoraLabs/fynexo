@@ -109,18 +109,20 @@ pub fn bridge_token() -> &'static str {
 /// Is `origin` (the URL of the page that sent the IPC message) an internal Fynexo page?
 pub fn is_internal_origin(origin: &str) -> bool {
     let lower = origin.trim().to_ascii_lowercase();
-    if lower.starts_with("fynexo://") {
-        return true;
+    if let Some(rest) = lower.strip_prefix("fynexo://") {
+        let authority = rest
+            .split(['/', '?', '#'])
+            .next()
+            .unwrap_or("");
+        return !authority.is_empty() && !authority.contains('@');
     }
     for scheme in ["http://", "https://"] {
         if let Some(rest) = lower.strip_prefix(scheme) {
-            let host = rest
-                .split(['/', '?', '#'])
-                .next()
-                .unwrap_or("")
-                .split(':')
-                .next()
-                .unwrap_or("");
+            let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+            if authority.contains('@') {
+                return false;
+            }
+            let host = authority.split(':').next().unwrap_or("");
             return host == "fynexo.localhost";
         }
     }
@@ -428,13 +430,9 @@ pub fn is_safe_external_http_url(url: &str) -> bool {
     } else {
         return false;
     };
-    let host = rest
-        .split(['/', '?', '#'])
-        .next()
-        .unwrap_or("")
-        .split(':')
-        .next()
-        .unwrap_or("");
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host_port = authority.rsplit('@').next().unwrap_or(authority);
+    let host = host_port.split(':').next().unwrap_or("");
     !host.is_empty() && host != "fynexo.localhost"
 }
 
@@ -459,17 +457,45 @@ fn is_exact_internal_target(lower: &str) -> bool {
     false
 }
 
+fn is_internal_hud_url(lower: &str) -> bool {
+    for scheme in ["http://", "https://"] {
+        if let Some(rest) = lower.strip_prefix(scheme) {
+            let (authority, path_rest) = match rest.find(['/', '?', '#']) {
+                Some(idx) => (&rest[..idx], &rest[idx..]),
+                None => (rest, ""),
+            };
+            let host = authority
+                .rsplit('@')
+                .next()
+                .unwrap_or(authority)
+                .split(':')
+                .next()
+                .unwrap_or("");
+            if host == "fynexo.localhost" {
+                let path = path_rest.split(['?', '#']).next().unwrap_or("");
+                if path == "/hud" || path.starts_with("/hud/") {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 /// Allowed navigation targets from IPC (`http://`, `https://`, `fynexo://newtab`, `fynexo://settings`, `about:blank`).
-/// Rejects `file://`, `javascript:`, `data:`, `vbscript:`, etc.
+/// Rejects `file://`, `javascript:`, `data:`, `vbscript:`, internal HUD shell routes, etc.
 pub fn is_safe_navigation_target(url: &str) -> bool {
     let trimmed = url.trim();
     if trimmed.is_empty() || has_control_chars(trimmed) {
         return false;
     }
     let lower = trimmed.to_ascii_lowercase();
+    if is_internal_hud_url(&lower) {
+        return false;
+    }
     let is_view_source = lower
         .strip_prefix("view-source:")
-        .is_some_and(|rest| rest.starts_with("http://") || rest.starts_with("https://"));
+        .is_some_and(is_safe_external_http_url);
     lower.starts_with("http://")
         || lower.starts_with("https://")
         || is_view_source
@@ -717,6 +743,10 @@ mod tests {
         assert!(is_safe_external_http_url("https://example.com/a"));
         assert!(!is_safe_external_http_url("http://fynexo.localhost/settings"));
         assert!(!is_safe_external_http_url("fynexo://settings"));
+        assert!(!is_safe_external_http_url("http://user@fynexo.localhost/settings"));
+        assert!(!is_internal_origin("http://fynexo.localhost:80@evil.com/"));
+        assert!(!is_safe_navigation_target("http://fynexo.localhost/hud"));
+        assert!(!is_safe_navigation_target("view-source:http://fynexo.localhost/settings"));
         assert!(!is_safe_external_http_url("file:///C:/Windows/win.ini"));
         assert!(!is_safe_external_http_url("javascript:alert(1)"));
         assert!(!is_safe_external_http_url("data:text/html,<script>"));

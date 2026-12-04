@@ -75,15 +75,21 @@
          : null;
    const __fnxAndroidSetSystemBarTheme =
       __fnxAndroidRaw && typeof __fnxAndroidRaw.setSystemBarTheme === 'function'
-         ? __fnxAndroidRaw.setSystemBarTheme.bind(__fnxAndroidRaw)
+         ? (bgHex, panelHex, isLight) =>
+              __fnxAndroidRaw.setSystemBarTheme(
+                 String(bgHex || ''),
+                 String(panelHex || ''),
+                 !!isLight,
+                 __FNX_BRIDGE_TOKEN,
+              )
          : null;
    const __fnxAndroidHaptic =
       __fnxAndroidRaw && typeof __fnxAndroidRaw.haptic === 'function'
-         ? __fnxAndroidRaw.haptic.bind(__fnxAndroidRaw)
+         ? (kind) => __fnxAndroidRaw.haptic(String(kind || 'tick'), __FNX_BRIDGE_TOKEN)
          : null;
    const __fnxAndroidSyncNavState =
       __fnxAndroidRaw && typeof __fnxAndroidRaw.syncNavState === 'function'
-         ? __fnxAndroidRaw.syncNavState.bind(__fnxAndroidRaw)
+         ? () => __fnxAndroidRaw.syncNavState(__FNX_BRIDGE_TOKEN)
          : null;
    const __fnxAndroidTranslateBatch =
       __fnxAndroidRaw && typeof __fnxAndroidRaw.translateBatch === 'function'
@@ -120,16 +126,17 @@
    }
 
    function applyAndroidZoomNow(zoomFactor) {
-      // Isolated page-only zoom: apply exclusively to document.body so #__fynexo_host__
+      // Isolated page-only zoom on mobile: apply exclusively to document.body so #__fynexo_host__
       // (mounted on document.documentElement) stays 1:1 and avoids WebView textZoom reflow lag.
-      if (IS_HUD_SHELL || IS_CONTENT_TAB || isInternalAny()) return;
+      if (!isMobilePlatform() || IS_HUD_SHELL || IS_CONTENT_TAB || isInternalAny()) return;
       const z = Math.max(0.5, Math.min(2.5, Math.round((Number(zoomFactor) || 1.0) * 10) / 10));
       try {
          if (document.documentElement && document.documentElement.style.zoom) {
             document.documentElement.style.zoom = '';
          }
          if (document.body) {
-            const zStr = Math.abs(z - 1.0) < 0.005 ? '' : String(z);
+            // Use explicit '1' on reset so any stale pageZoomCss rule doesn't bleed through during debounce.
+            const zStr = Math.abs(z - 1.0) < 0.005 ? '1' : String(z);
             if (document.body.style.zoom !== zStr) {
                document.body.style.zoom = zStr;
             }
@@ -1900,13 +1907,13 @@
          }
          if (!el || el.nodeType !== 1) return;
          if (el === document.body || el === document.documentElement || el.id === '__fynexo_host__') return;
-         const tag = el.tagName;
+         const tag = String(el.tagName || '').toUpperCase();
          if (skipTags[tag]) return;
          if (forceDarkChecked && forceDarkChecked.has(el)) return;
          if (forceDarkChecked) forceDarkChecked.add(el);
          budget--;
 
-         if (tag === 'SVG' || tag === 'svg') {
+         if (tag === 'SVG') {
             if (el.parentElement && el.parentElement.closest && el.parentElement.closest('svg, [data-fnx-bg-img="1"]')) {
                return;
             }
@@ -1946,9 +1953,12 @@
       };
 
       for (let rIdx = 0; rIdx < roots.length && budget > 0; rIdx++) {
-         const root = roots[rIdx];
+         const entry = roots[rIdx];
+         const shallow = !!(entry && entry.__fnxShallow);
+         const root = shallow ? entry.el : entry;
          if (!root || root.nodeType !== 1) continue;
          inspectEl(root);
+         if (shallow) continue;
          const all = root.getElementsByTagName ? root.getElementsByTagName('*') : [];
          for (let i = 0; i < all.length; i++) {
             if (budget <= 0) {
@@ -2002,25 +2012,30 @@
       if (document.body) scanForceDarkMediaNodes([document.body]);
       if (typeof MutationObserver === 'function' && document.documentElement) {
          const pending = new Set();
+         const pendingAttr = new Set();
          forceDarkObs = new MutationObserver((muts) => {
             if (!forceDarkActive) return;
             for (let i = 0; i < muts.length; i++) {
                const m = muts[i];
                if (m.type === 'attributes' && m.target && m.target.nodeType === 1) {
-                  if (forceDarkChecked) forceDarkChecked.delete(m.target);
-                  pending.add(m.target);
+                  const t = m.target;
+                  if (t === document.documentElement || t === document.body || t.id === '__fynexo_host__') continue;
+                  if (forceDarkChecked) forceDarkChecked.delete(t);
+                  pendingAttr.add(t);
                } else if (m.addedNodes && m.addedNodes.length) {
                   for (let j = 0; j < m.addedNodes.length; j++) {
                      const n = m.addedNodes[j];
-                     if (n && n.nodeType === 1) pending.add(n);
+                     if (n && n.nodeType === 1 && n.id !== '__fynexo_host__') pending.add(n);
                   }
                }
             }
-            if (!pending.size || forceDarkScanTimer) return;
+            if ((!pending.size && !pendingAttr.size) || forceDarkScanTimer) return;
             forceDarkScanTimer = setTimeout(() => {
                forceDarkScanTimer = null;
                const batch = Array.from(pending);
                pending.clear();
+               pendingAttr.forEach((el) => batch.push({ __fnxShallow: true, el }));
+               pendingAttr.clear();
                scanForceDarkMediaNodes(batch);
             }, 220);
          });
@@ -2590,14 +2605,11 @@
             if (document.documentElement && document.body) {
                const bcs = window.getComputedStyle(document.body);
                const hcs = window.getComputedStyle(document.documentElement);
+               // Only treat pages that explicitly lock viewport scrolling/positioning as fixed SPAs;
+               // avoid latching on early scrollHeight before async SPA content hydrates.
                const isLockedMobApp =
-                  (bcs && bcs.overflowY === 'hidden') ||
-                  (hcs && hcs.overflowY === 'hidden') ||
-                  (document.documentElement.scrollHeight <= window.innerHeight + 2 &&
-                     bcs &&
-                     (bcs.display === 'flex' ||
-                        bcs.display === 'grid' ||
-                        bcs.position === 'fixed'));
+                  (bcs && (bcs.overflowY === 'hidden' || bcs.position === 'fixed')) ||
+                  (hcs && hcs.overflowY === 'hidden');
                document.documentElement.classList.toggle('fnx-mob-fixed-app', !!isLockedMobApp);
             }
          } catch (_) {}
@@ -2610,23 +2622,25 @@
                 --fnx-host-bottom-offset: ${mobBarVisible && mobPos !== 'top' ? mobH : '0px'};
             }
             ${
+               mobTopPaddingRules
+                  ? `
+            html:not([data-fynexo-internal]):not(.fnx-mob-fixed-app) body:not(.fnx-kb-active) {
+                ${mobTopPaddingRules}
+            }
+            `
+                  : ''
+            }
+            ${
                mobBottomClearance
                   ? `
             html:not([data-fynexo-internal]) {
                 scroll-padding-bottom: ${mobBottomClearance};
             }
-            html:not([data-fynexo-internal]):not(.fnx-mob-dock-hidden):not(.fnx-mob-fixed-app) body:not(.fnx-kb-active) {
-                ${mobTopPaddingRules}
+            html:not([data-fynexo-internal]):not(.fnx-mob-fixed-app) body:not(.fnx-kb-active) {
                 padding-bottom: ${mobBottomClearance};
             }
             `
-                  : mobTopPaddingRules
-                    ? `
-            html:not([data-fynexo-internal]):not(.fnx-mob-fixed-app) body:not(.fnx-kb-active) {
-                ${mobTopPaddingRules}
-            }
-            `
-                    : ''
+                  : ''
             }
             html:not([data-fynexo-internal]) body.fnx-kb-active {
                 padding-bottom: 0px !important;
@@ -4936,7 +4950,7 @@
          !isMobilePlatform() && config.window_mode !== 'single'
             ? {
                  label: zh ? '移至新窗口' : 'Move tab to new window',
-                 icon: 'external',
+                 icon: 'externalLink',
                  onClick: () => sendIpc({ type: 'DETACH_TAB', id: tab.id }),
               }
             : null,
@@ -5095,6 +5109,8 @@
 
    function showPageContextMenu(e) {
       if (!shadowRoot) return;
+      const ctxX = e && e.clientX;
+      const ctxY = e && e.clientY;
       const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
       const rawTarget = (path && path[0]) || e.target;
       const targetEl =
@@ -5358,7 +5374,7 @@
             icon: 'translate',
             onClick: () => {
                if (typeof openSelLocalTranslateRef === 'function') {
-                  openSelLocalTranslateRef(trimmedSel, x, y);
+                  openSelLocalTranslateRef(trimmedSel, ctxX, ctxY);
                }
             },
          });
@@ -5380,7 +5396,7 @@
             const openTarget = /^https?:\/\//i.test(trimmedSel) ? trimmedSel : 'https://' + trimmedSel;
             entries.push({
                label: zh ? `打开链接“${shortSel}”` : `Open link "${shortSel}"`,
-               icon: 'external',
+               icon: 'externalLink',
                onClick: () => {
                   triggerProgress();
                   sendIpc({ type: 'NEW_TAB', url: openTarget });
@@ -9226,7 +9242,10 @@
             rawBaseConfig.incognito = nextIncog;
             sendIpc({ type: 'PATCH_HUD_PREFS', incognito: nextIncog });
             syncMainMenuUI();
-            if (typeof syncChrome === 'function') syncChrome();
+            syncAllStyles();
+            if (nextIncog && typeof omniRemoteSuggestCache !== 'undefined' && omniRemoteSuggestCache) {
+               omniRemoteSuggestCache.clear();
+            }
             showHudToast(
                isZh()
                   ? (nextIncog ? '已开启无痕模式（不记录历史与搜索）' : '已退出无痕模式')
@@ -9331,8 +9350,8 @@
             },
             '加入稍后阅读',
          );
-         addMenuItem(
-            'incognito',
+         const bossKeyMenuItem = addMenuItem(
+            'bolt',
             'Boss Key (Quick Hide)',
             keybinds.boss_key || 'Alt+Shift+H',
             () => {
@@ -9340,6 +9359,7 @@
             },
             '老板键速隐',
          );
+         bossKeyMenuItem.classList.add('fnx-desktop-only-row');
          const downloadsMenuItem = addMenuItem(
             'download',
             'Downloads',
@@ -16527,7 +16547,7 @@
                sendIpc({
                   type: 'CONTENT_ACTION',
                   action: 'toggle_dev_drawer',
-                  payload: {},
+                  payload: force !== undefined ? { force: !!force } : {},
                });
                return;
             }
@@ -18249,9 +18269,8 @@
                if (isMobilePlatform() || !(e.ctrlKey || e.metaKey) || e.altKey || !e.deltaY) return;
                e.preventDefault();
                const cur = Number(config.default_zoom) || 1.0;
-               const next = scheduleZoomCommit(cur + (e.deltaY < 0 ? 0.1 : -0.1), 55);
+               scheduleZoomCommit(cur + (e.deltaY < 0 ? 0.1 : -0.1), 55);
                if (typeof syncMainMenuUI === 'function') syncMainMenuUI();
-               showHudToast((isZh() ? '缩放：' : 'Zoom: ') + Math.round(next * 100) + '%');
             },
             { passive: false, capture: true },
          );
@@ -20968,6 +20987,7 @@
                selTrLang.onchange = (e) => {
                   e.stopPropagation();
                   config.selection_translate_lang = selTrLang.value;
+                  rawBaseConfig.selection_translate_lang = selTrLang.value;
                   sendIpc({ type: 'SET_SELECTION_TRANSLATE_LANG', lang: selTrLang.value });
                   triggerLocalTranslate(selTrLang.value);
                };

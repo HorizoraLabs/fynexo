@@ -686,6 +686,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             }) => {
                 if let Some(bw) = windows.get_mut(&win_id) {
                     bw.pool.reset_all();
+                    #[cfg(target_os = "windows")]
+                    {
+                        bw.split_tab_id = None;
+                    }
                     bw.loading_tabs.clear();
                     bw.active_tab_id = 0;
                     perform_switch_tab(
@@ -965,12 +969,16 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 }
             }
             Event::UserEvent(UserEvent::SyncConfig) => {
-                #[cfg(target_os = "windows")]
-                let sync_prefer_dark = state_for_event
-                    .lock_safe()
-                    .resolve_active_theme()
-                    .is_dark();
+                let (sync_prefer_dark, filter_nsfw_session) = {
+                    let st = state_for_event.lock_safe();
+                    (st.prefers_dark_color_scheme(), st.config.filter_nsfw_session)
+                };
+                #[cfg(not(target_os = "windows"))]
+                let _ = sync_prefer_dark;
                 for bw in windows.values_mut() {
+                    bw.tab_manager
+                        .lock_safe()
+                        .set_filter_nsfw_session(filter_nsfw_session);
                     #[cfg(target_os = "windows")]
                     crate::adblock::apply_windows_color_scheme(&bw.hud_webview, sync_prefer_dark);
                     let live_ids = bw.pool.live_ids();
@@ -1380,7 +1388,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         "window.__fynexo_on_translate_result__ && window.__fynexo_on_translate_result__({}, {});",
                         payload, bridge_tok_js
                     );
-                    if let Some(wv) = bw.pool.get_webview(tab_id).or_else(|| bw.pool.active_or_visible_webview(bw.active_tab_id)) {
+                    if let Some(wv) = bw.pool.get_webview(tab_id) {
                         let _ = wv.evaluate_script(&script);
                     }
                 }
@@ -3119,12 +3127,25 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     // Zero-polling instant hot-reload when user edits any *.json file externally
                     let changed = state_for_event.lock_safe().reload_if_changed();
                     if changed {
-                        let global_incog = state_for_event.lock_safe().config.incognito;
+                        let (global_incog, focus_prefer_dark, filter_nsfw_session) = {
+                            let st = state_for_event.lock_safe();
+                            (
+                                st.config.incognito,
+                                st.prefers_dark_color_scheme(),
+                                st.config.filter_nsfw_session,
+                            )
+                        };
+                        #[cfg(not(target_os = "windows"))]
+                        let _ = focus_prefer_dark;
                         for b in windows.values_mut() {
                             let aurl = b.tab_manager.lock_safe().active_url();
-                            b.tab_manager
-                                .lock_safe()
-                                .set_incognito(global_incog || b.incognito_window);
+                            {
+                                let mut tm = b.tab_manager.lock_safe();
+                                tm.set_incognito(global_incog || b.incognito_window);
+                                tm.set_filter_nsfw_session(filter_nsfw_session);
+                            }
+                            #[cfg(target_os = "windows")]
+                            adblock::apply_windows_color_scheme(&b.hud_webview, focus_prefer_dark);
                             let (hud_json_res, page_json_res, zoom_f) = {
                                 let st = state_for_event.lock_safe();
                                 #[cfg(target_os = "windows")]
@@ -3179,11 +3200,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     }
                 }
                 if let Some(&wid) = win_by_tao_id.get(&window_id) {
-                    #[cfg(target_os = "windows")]
+                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
                     {
                         let need_confirm = state_for_event.lock_safe().config.confirm_window_close;
                         if need_confirm {
                             if let Some(bw) = windows.get(&wid) {
+                                #[cfg(target_os = "windows")]
                                 if bw.hud_layout_synced {
                                     if bw.window.is_minimized() {
                                         bw.window.set_minimized(false);
@@ -3195,6 +3217,19 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                         bridge_tok_js
                                     );
                                     let _ = bw.hud_webview.evaluate_script(&script);
+                                    return;
+                                }
+                                #[cfg(not(target_os = "windows"))]
+                                if let Some(wv) = bw.pool.active_or_visible_webview(bw.active_tab_id) {
+                                    if bw.window.is_minimized() {
+                                        bw.window.set_minimized(false);
+                                    }
+                                    bw.window.set_focus();
+                                    let script = format!(
+                                        "window.__fynexo_request_window_close__ && window.__fynexo_request_window_close__({});",
+                                        bridge_tok_js
+                                    );
+                                    let _ = wv.evaluate_script(&script);
                                     return;
                                 }
                             }

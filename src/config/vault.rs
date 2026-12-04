@@ -513,14 +513,16 @@ pub fn normalize_vault_origin_and_host(raw: &str) -> Option<(String, String)> {
 
 fn is_safe_autofill_url(raw_url: &str) -> bool {
     let lower = raw_url.trim().to_ascii_lowercase();
-    if lower.starts_with("https://") {
-        return true;
+    if let Some(rest) = lower.strip_prefix("https://") {
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+        return !authority.is_empty() && !authority.contains('@');
     }
     if let Some(rest) = lower.strip_prefix("http://") {
-        let host = rest
-            .split(['/', '?', '#', ':'])
-            .next()
-            .unwrap_or("");
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+        if authority.contains('@') {
+            return false;
+        }
+        let host = authority.split(':').next().unwrap_or("");
         return host == "localhost"
             || host == "127.0.0.1"
             || host.starts_with("192.168.")

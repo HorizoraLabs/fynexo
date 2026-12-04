@@ -759,6 +759,17 @@ fn single_stream_download(
                                 ok = false;
                                 break;
                             }
+                            while ctrl.paused.load(Ordering::Acquire) {
+                                if ctrl.cancelled.load(Ordering::Acquire) {
+                                    ok = false;
+                                    break;
+                                }
+                                std::thread::sleep(std::time::Duration::from_millis(120));
+                            }
+                            if ctrl.cancelled.load(Ordering::Acquire) {
+                                ok = false;
+                                break;
+                            }
                             let mut n: u32 = 0;
                             if InternetReadFile(
                                 h_url,

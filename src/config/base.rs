@@ -306,13 +306,15 @@ pub(crate) fn resolve_formal_path(file_name: &str) -> PathBuf {
 pub(crate) fn synced_json_path(file_name: &str) -> PathBuf {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
-        let local_opt = resolve_local_config(file_name);
         let formal = resolve_formal_path(file_name);
-        if let Some(ref local) = local_opt {
-            let local_mt = fs::metadata(local).and_then(|m| m.modified()).ok();
-            let formal_mt = fs::metadata(&formal).and_then(|m| m.modified()).ok();
-            if formal_mt.is_none() || local_mt > formal_mt {
-                let _ = fs::copy(local, &formal);
+        if crate::config::active_profile_id() == "default" {
+            let local_opt = resolve_local_config(file_name);
+            if let Some(ref local) = local_opt {
+                let local_mt = fs::metadata(local).and_then(|m| m.modified()).ok();
+                let formal_mt = fs::metadata(&formal).and_then(|m| m.modified()).ok();
+                if formal_mt.is_none() || local_mt > formal_mt {
+                    let _ = fs::copy(local, &formal);
+                }
             }
         }
         formal
@@ -328,11 +330,13 @@ pub(crate) fn synced_json_save(file_name: &str, content: &str) {
     let _ = crate::util::atomic_write(&formal, content);
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
-        if let Some(local) = resolve_local_config(file_name) {
-            let _ = crate::util::atomic_write(&local, content);
-        } else if let Some(dir) = writable_local_config_dir() {
-            let (clean, _) = candidate_names(file_name);
-            let _ = crate::util::atomic_write(dir.join(clean), content);
+        if crate::config::active_profile_id() == "default" {
+            if let Some(local) = resolve_local_config(file_name) {
+                let _ = crate::util::atomic_write(&local, content);
+            } else if let Some(dir) = writable_local_config_dir() {
+                let (clean, _) = candidate_names(file_name);
+                let _ = crate::util::atomic_write(dir.join(clean), content);
+            }
         }
     }
 }
@@ -343,9 +347,13 @@ pub(crate) fn synced_json_mtime(file_name: &str) -> Option<SystemTime> {
         .ok();
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
-        let local_mt = resolve_local_config(file_name)
-            .and_then(|p| fs::metadata(p).and_then(|m| m.modified()).ok());
-        formal_mt.max(local_mt)
+        if crate::config::active_profile_id() == "default" {
+            let local_mt = resolve_local_config(file_name)
+                .and_then(|p| fs::metadata(p).and_then(|m| m.modified()).ok());
+            formal_mt.max(local_mt)
+        } else {
+            formal_mt
+        }
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {

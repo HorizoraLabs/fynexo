@@ -18,6 +18,44 @@ const MAX_BATCH_ITEMS: usize = 36;
 const MAX_SEGMENT_CHARS: usize = 600;
 #[cfg(target_os = "windows")]
 const MAX_TRANSLATE_BODY_BYTES: usize = 256 * 1024;
+const MAX_ENCODED_QUERY_BYTES: usize = 1550;
+
+fn encoded_query_len(text: &str) -> usize {
+    let mut n = 0usize;
+    for &b in text.as_bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            n += 1;
+        } else {
+            n += 3;
+        }
+    }
+    n
+}
+
+#[cfg(target_os = "windows")]
+fn split_text_for_query_budget(text: &str, max_encoded: usize) -> Vec<String> {
+    if encoded_query_len(text) <= max_encoded {
+        return vec![text.to_string()];
+    }
+    let mut parts: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut cur_enc = 0usize;
+    for ch in text.chars() {
+        let mut buf = [0u8; 4];
+        let s = ch.encode_utf8(&mut buf);
+        let ch_enc = encoded_query_len(s);
+        if !cur.is_empty() && cur_enc + ch_enc > max_encoded {
+            parts.push(std::mem::take(&mut cur));
+            cur_enc = 0;
+        }
+        cur.push(ch);
+        cur_enc += ch_enc;
+    }
+    if !cur.is_empty() {
+        parts.push(cur);
+    }
+    parts
+}
 
 static TRANSLATE_CACHE: LazyLock<Mutex<HashMap<(String, String), String>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -58,6 +96,20 @@ pub fn parse_google_translate_json(bytes: &[u8]) -> Option<String> {
 
 #[cfg(target_os = "windows")]
 fn wininet_translate_text(target_lang: &str, text: &str) -> Result<String, String> {
+    let pieces = split_text_for_query_budget(text, MAX_ENCODED_QUERY_BYTES);
+    if pieces.len() > 1 {
+        let mut combined = String::new();
+        for piece in pieces {
+            let tr = wininet_translate_single_request(target_lang, &piece)?;
+            combined.push_str(&tr);
+        }
+        return Ok(combined);
+    }
+    wininet_translate_single_request(target_lang, text)
+}
+
+#[cfg(target_os = "windows")]
+fn wininet_translate_single_request(target_lang: &str, text: &str) -> Result<String, String> {
     use std::ffi::c_void;
     use windows::core::{w, HSTRING};
     use windows::Win32::Networking::WinInet::{
@@ -226,18 +278,20 @@ pub fn spawn_translate_batch(
 
         let mut last_err: Option<String> = None;
 
-        // Pack uncached segments into small newline-separated chunks (~1200 encoded bytes each)
-        // so we minimize round-trips while keeping 1:1 line alignment.
+        // Pack uncached segments by actual percent-encoded URL budget (<= MAX_ENCODED_QUERY_BYTES)
+        // so CJK batches never exceed WinInet's 2083-char URL limit while minimizing round-trips.
         let mut idx = 0usize;
         while idx < uncached.len() {
             let mut chunk: Vec<(u32, String)> = Vec::new();
-            let mut est_len = 0usize;
+            let mut est_enc_len = 0usize;
             while idx < uncached.len() {
-                let seg_len = uncached[idx].1.len() + 4;
-                if !chunk.is_empty() && (est_len + seg_len > 900 || chunk.len() >= 10) {
+                let seg_enc_len = encoded_query_len(&uncached[idx].1) + 3;
+                if !chunk.is_empty()
+                    && (est_enc_len + seg_enc_len > MAX_ENCODED_QUERY_BYTES || chunk.len() >= 10)
+                {
                     break;
                 }
-                est_len += seg_len;
+                est_enc_len += seg_enc_len;
                 chunk.push(uncached[idx].clone());
                 idx += 1;
             }

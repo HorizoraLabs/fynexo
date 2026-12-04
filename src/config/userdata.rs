@@ -280,7 +280,11 @@ fn parse_netscape_bookmarks_html(raw: &str) -> Vec<BookmarkItem> {
 /// Parses JSON (`[...]`, `{ "shortcuts": [...] }`, `{ "bookmarks": [...] }`) or Chrome/Edge/Firefox `bookmarks.html`.
 pub fn parse_shortcuts_flexible(raw: &str) -> Result<Vec<BookmarkItem>, String> {
     let trimmed_raw = raw.trim_start();
-    let lower_head = trimmed_raw[..trimmed_raw.len().min(512)].to_ascii_lowercase();
+    let mut head_end = trimmed_raw.len().min(512);
+    while head_end > 0 && !trimmed_raw.is_char_boundary(head_end) {
+        head_end -= 1;
+    }
+    let lower_head = trimmed_raw[..head_end].to_ascii_lowercase();
     let items: Vec<BookmarkItem> = if trimmed_raw.starts_with('<')
         || lower_head.contains("netscape-bookmark-file")
     {

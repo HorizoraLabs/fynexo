@@ -484,7 +484,10 @@
          '--fnx-border-hover': src.border_hover || src.borderHover || '#384056',
          '--fnx-fg': src.fg || '#f3f4f8',
          '--fnx-secondary': src.secondary || '#a6adbe',
+         '--fnx-muted': src.muted || '#838ca3',
+         '--fnx-hover': src.hover || '#222838',
          '--fnx-accent': src.accent || '#7c86ff',
+         '--fnx-accent-bg': src.accent_bg || src.accentBg || '#20254b',
       };
       const keys = Object.keys(vars);
       for (let i = 0; i < keys.length; i++) {
@@ -626,6 +629,7 @@
 
    // ScriptForge & Site Rules Engine
    const scriptForgeExecutedIds = Object.create(null);
+   const scriptForgeMemStore = Object.create(null);
    const scriptForgeListeners = Object.create(null);
    let scriptForgeListenerSeq = 1;
    let scriptForgeCmdSeq = 1;
@@ -780,13 +784,13 @@
          }
          if (!el || el.nodeType !== 1) return;
          if (el === document.body || el === document.documentElement || el.id === '__fynexo_host__') return;
-         const tag = el.tagName;
+         const tag = String(el.tagName || '').toUpperCase();
          if (skipTags[tag]) return;
          if (forceDarkChecked && forceDarkChecked.has(el)) return;
          if (forceDarkChecked) forceDarkChecked.add(el);
          budget--;
 
-         if (tag === 'SVG' || tag === 'svg') {
+         if (tag === 'SVG') {
             if (el.parentElement && el.parentElement.closest && el.parentElement.closest('svg, [data-fnx-bg-img="1"]')) {
                return;
             }
@@ -826,9 +830,12 @@
       };
 
       for (let rIdx = 0; rIdx < roots.length && budget > 0; rIdx++) {
-         const root = roots[rIdx];
+         const entry = roots[rIdx];
+         const shallow = !!(entry && entry.__fnxShallow);
+         const root = shallow ? entry.el : entry;
          if (!root || root.nodeType !== 1) continue;
          inspectEl(root);
+         if (shallow) continue;
          const all = root.getElementsByTagName ? root.getElementsByTagName('*') : [];
          for (let i = 0; i < all.length; i++) {
             if (budget <= 0) {
@@ -881,25 +888,30 @@
       if (document.body) scanForceDarkMediaNodes([document.body]);
       if (typeof MutationObserver === 'function' && document.documentElement) {
          const pending = new Set();
+         const pendingAttr = new Set();
          forceDarkObs = new MutationObserver((muts) => {
             if (!forceDarkActive) return;
             for (let i = 0; i < muts.length; i++) {
                const m = muts[i];
                if (m.type === 'attributes' && m.target && m.target.nodeType === 1) {
-                  if (forceDarkChecked) forceDarkChecked.delete(m.target);
-                  pending.add(m.target);
+                  const t = m.target;
+                  if (t === document.documentElement || t === document.body || t.id === '__fynexo_host__') continue;
+                  if (forceDarkChecked) forceDarkChecked.delete(t);
+                  pendingAttr.add(t);
                } else if (m.addedNodes && m.addedNodes.length) {
                   for (let j = 0; j < m.addedNodes.length; j++) {
                      const n = m.addedNodes[j];
-                     if (n && n.nodeType === 1) pending.add(n);
+                     if (n && n.nodeType === 1 && n.id !== '__fynexo_host__') pending.add(n);
                   }
                }
             }
-            if (!pending.size || forceDarkScanTimer) return;
+            if ((!pending.size && !pendingAttr.size) || forceDarkScanTimer) return;
             forceDarkScanTimer = setTimeout(() => {
                forceDarkScanTimer = null;
                const batch = Array.from(pending);
                pending.clear();
+               pendingAttr.forEach((el) => batch.push({ __fnxShallow: true, el }));
+               pendingAttr.clear();
                scanForceDarkMediaNodes(batch);
             }, 220);
          });
@@ -1261,6 +1273,7 @@
 
    function updateFindHighlight(step) {
       const q = findInputEl ? findInputEl.value : '';
+      const prevIdx = findIdx;
       clearFindHighlights();
       if (!q || !document.body) {
          if (findCountEl) findCountEl.textContent = '0/0';
@@ -1293,7 +1306,7 @@
          if (findCountEl) findCountEl.textContent = '0/0';
          return;
       }
-      findIdx = step ? (findIdx + step + findRanges.length) % findRanges.length : 0;
+      findIdx = step ? ((prevIdx < 0 ? 0 : prevIdx) + step + findRanges.length) % findRanges.length : 0;
       const cur = findRanges[findIdx];
       try {
          if (typeof Highlight === 'function' && typeof CSS !== 'undefined' && CSS.highlights) {
@@ -1739,7 +1752,7 @@
       }
    }
 
-   function toggleDevDrawer() {
+   function toggleDevDrawer(force) {
       ensureDevCaptureHooks();
       ensureShadowHost();
       if (!shellEl) return;
@@ -1822,7 +1835,7 @@
          devDrawerEl.append(head, devBodyEl, devReplBarEl);
          shellEl.appendChild(devDrawerEl);
       }
-      devDrawerOpen = !devDrawerOpen;
+      devDrawerOpen = force !== undefined ? !!force : !devDrawerOpen;
       devDrawerEl.style.display = devDrawerOpen ? 'flex' : 'none';
       if (devDrawerOpen) renderDevDrawerBody();
       if (typeof reportContentPageMetaRef === 'function') reportContentPageMetaRef(true);
@@ -1851,6 +1864,20 @@
       }
    }
 
+   function isEventInsideHud(e) {
+      if (!e || !hostEl) return false;
+      try {
+         if (typeof e.composedPath === 'function') {
+            return e.composedPath().includes(hostEl);
+         }
+         return e.target === hostEl || (e.target && hostEl.contains(e.target));
+      } catch (_) {
+         return false;
+      }
+   }
+
+   function triggerProgress() {}
+
    // Built-in Opt-In Extensions (YouTube Ad Skipper, GitHub Harmonizer, Mouse Gestures)
    __FNX_EXTENSIONS__;
 
@@ -1859,7 +1886,7 @@
          ensureShadowHost();
       }
       try { if (typeof syncYouTubeAdSkipper === 'function') syncYouTubeAdSkipper(); } catch (_) {}
-      try { if (typeof syncGitHubHarmonizer === 'function') syncGitHubHarmonizer(); } catch (_) {}
+      try { if (typeof syncGithubDrawerHarmonizer === 'function') syncGithubDrawerHarmonizer(); } catch (_) {}
       try { if (typeof syncMouseGestures === 'function') syncMouseGestures(); } catch (_) {}
    }
 
@@ -2096,6 +2123,10 @@
       'keydown',
       (e) => {
          if (e.key === 'Escape') {
+            if (selCtxEl && selCtxEl.style.display !== 'none') {
+               hideSelectionContextMenu();
+               return;
+            }
             if (selPopEl && selPopEl.style.display === 'flex') {
                hideSelectionBubble();
                return;
@@ -2316,12 +2347,18 @@
          if (matchesKeybind(e, keybinds.zoom_in)) {
             e.preventDefault();
             e.stopPropagation();
+            const zIn = Math.min(2.5, Number(((Number(config.default_zoom) || 1.0) + 0.1).toFixed(1)));
+            config.default_zoom = zIn;
+            rawBaseConfig.default_zoom = zIn;
             sendIpc({ type: 'SET_ZOOM', delta: 0.1 });
             return;
          }
          if (matchesKeybind(e, keybinds.zoom_out)) {
             e.preventDefault();
             e.stopPropagation();
+            const zOut = Math.max(0.5, Number(((Number(config.default_zoom) || 1.0) - 0.1).toFixed(1)));
+            config.default_zoom = zOut;
+            rawBaseConfig.default_zoom = zOut;
             sendIpc({ type: 'SET_ZOOM', delta: -0.1 });
             return;
          }
@@ -2329,6 +2366,7 @@
             e.preventDefault();
             e.stopPropagation();
             config.default_zoom = 1.0;
+            rawBaseConfig.default_zoom = 1.0;
             sendIpc({ type: 'SET_ZOOM', zoom: 1.0 });
             return;
          }
@@ -2412,18 +2450,24 @@
    );
 
    let wheelZoomTimer = null;
+   let wheelZoomAccumDelta = 0;
    window.addEventListener(
       'wheel',
       (e) => {
          if (!(e.ctrlKey || e.metaKey) || e.altKey || !e.deltaY) return;
          e.preventDefault();
+         const step = e.deltaY < 0 ? 0.1 : -0.1;
+         wheelZoomAccumDelta = Number((wheelZoomAccumDelta + step).toFixed(1));
          const cur = Number(config.default_zoom) || 1.0;
-         const next = Math.max(0.5, Math.min(2.5, Number((cur + (e.deltaY < 0 ? 0.1 : -0.1)).toFixed(1))));
+         const next = Math.max(0.5, Math.min(2.5, Number((cur + step).toFixed(1))));
          config.default_zoom = next;
+         rawBaseConfig.default_zoom = next;
          if (wheelZoomTimer) clearTimeout(wheelZoomTimer);
          wheelZoomTimer = setTimeout(() => {
+            const d = wheelZoomAccumDelta;
+            wheelZoomAccumDelta = 0;
             wheelZoomTimer = null;
-            sendIpc({ type: 'SET_ZOOM', zoom: next });
+            if (d) sendIpc({ type: 'SET_ZOOM', delta: d });
          }, 55);
       },
       { passive: false, capture: true },
@@ -2983,6 +3027,7 @@
       trSel.onchange = (e) => {
          e.stopPropagation();
          config.selection_translate_lang = trSel.value;
+         rawBaseConfig.selection_translate_lang = trSel.value;
          sendIpc({ type: 'SET_SELECTION_TRANSLATE_LANG', lang: trSel.value });
          triggerSelectionTranslateNow(trSel.value);
       };
@@ -3776,7 +3821,7 @@
             toggleReaderMode();
             break;
          case 'toggle_dev_drawer':
-            toggleDevDrawer();
+            toggleDevDrawer(data && data.force !== undefined ? !!data.force : undefined);
             break;
          case 'start_element_picker':
             startVisualElementPicker();

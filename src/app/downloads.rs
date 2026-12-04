@@ -572,6 +572,8 @@ pub fn attach_windows_downloads(
                         let proxy_for_probe = proxy.clone();
                         if let Some(ref mgr) = cookie_mgr_opt {
                             let uri_hs = HSTRING::from(url_for_probe.as_str());
+                            let u_fallback = url_for_probe.clone();
+                            let pr_fallback = proxy_for_probe.clone();
                             let handler =
                                 GetCookiesCompletedHandler::create(Box::new(move |hr, list_opt| {
                                     let mut pairs: Vec<String> = Vec::new();
@@ -616,7 +618,20 @@ pub fn attach_windows_downloads(
                                     });
                                     Ok(())
                                 }));
-                            let _ = mgr.GetCookies(&uri_hs, &handler);
+                            if mgr.GetCookies(&uri_hs, &handler).is_err() {
+                                std::thread::spawn(move || {
+                                    let total_opt =
+                                        super::dl_accel::probe_range_support(&u_fallback, "");
+                                    let _ = pr_fallback.send_event(
+                                        UserEvent::DownloadProbeFinished {
+                                            probe_id,
+                                            supports_range: total_opt.is_some(),
+                                            total_bytes: total_opt.unwrap_or(0),
+                                            cookie_header: String::new(),
+                                        },
+                                    );
+                                });
+                            }
                         } else {
                             std::thread::spawn(move || {
                                 let total_opt =
