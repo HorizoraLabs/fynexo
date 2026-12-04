@@ -412,8 +412,16 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                                 locked.config.theme = saved_id;
                                 locked.config.save();
                                 locked.config_mtime = AppConfig::mtime();
+                                let mut styles_changed = false;
                                 if locked.styles.colors.use_custom_colors {
                                     locked.styles.colors.use_custom_colors = false;
+                                    styles_changed = true;
+                                }
+                                if let Some(ref bundle) = preset.styles {
+                                    bundle.apply_to(&mut locked.styles);
+                                    styles_changed = true;
+                                }
+                                if styles_changed {
                                     locked.styles.save();
                                     locked.styles_mtime = ComponentStyles::mtime();
                                 }
@@ -477,15 +485,40 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 } else {
                     req_id
                 };
-                (
-                    locked
-                        .themes
-                        .iter()
-                        .find(|t| t.id.eq_ignore_ascii_case(target))
-                        .cloned()
-                        .unwrap_or_default(),
-                    is_zh_lang(&locked.config.language),
-                )
+                let mut preset = locked
+                    .themes
+                    .iter()
+                    .find(|t| t.id.eq_ignore_ascii_case(target))
+                    .cloned()
+                    .unwrap_or_default();
+                if val["include_styles"].as_bool().unwrap_or(false) {
+                    if locked.styles.colors.use_custom_colors {
+                        preset.colors = crate::config::ThemeColors {
+                            bg: locked.styles.colors.bg.clone(),
+                            panel: locked.styles.colors.panel.clone(),
+                            surface: locked.styles.colors.surface.clone(),
+                            elevated: locked.styles.colors.elevated.clone(),
+                            border: locked.styles.colors.border.clone(),
+                            border_hover: locked.styles.colors.border_hover.clone(),
+                            fg: locked.styles.colors.fg.clone(),
+                            secondary: locked.styles.colors.secondary.clone(),
+                            muted: locked.styles.colors.muted.clone(),
+                            accent: locked.styles.colors.accent.clone(),
+                            accent_bg: locked.styles.colors.accent_bg.clone(),
+                            hover: locked.styles.colors.hover.clone(),
+                            tab_active: locked.styles.colors.tab_active.clone(),
+                            tab_inactive: locked.styles.colors.tab_inactive.clone(),
+                        };
+                    }
+                    preset.styles = Some(crate::config::ThemeStyleBundle {
+                        tokens: Some(locked.styles.tokens.clone()),
+                        topbar: serde_json::to_value(&locked.styles.topbar).ok(),
+                        tabs: serde_json::to_value(&locked.styles.tabs).ok(),
+                        address_bar: serde_json::to_value(&locked.styles.address_bar).ok(),
+                        newtab: serde_json::to_value(&locked.styles.newtab).ok(),
+                    });
+                }
+                (preset, is_zh_lang(&locked.config.language))
             };
             if let Ok(json) = serde_json::to_string_pretty(&preset) {
                 let fname = format!("{}.json", preset.id);
@@ -515,6 +548,21 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     "手机端请使用「导入 / 导出主题 .json」管理主题文件".to_string()
                 } else {
                     "On mobile, use Import / Export Theme .json to manage themes".to_string()
+                }));
+            }
+        }
+        "OPEN_FONTS_DIR" => {
+            #[cfg(target_os = "windows")]
+            {
+                adblock::open_folder_in_explorer(&crate::config::user_fonts_dir());
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                let zh = is_zh_cfg(app_state);
+                let _ = proxy.send_event(UserEvent::Toast(if zh {
+                    "本地字体目录仅支持桌面端".to_string()
+                } else {
+                    "Local fonts directory is supported on desktop".to_string()
                 }));
             }
         }
@@ -801,6 +849,9 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             }
             let (incognito, skip_nsfw_suggest, engine_id, engine_url_hint, zh) = {
                 let locked = app_state.lock_safe();
+                if !locked.config.search_suggestions_enabled {
+                    return true;
+                }
                 let eng = val["engine"]
                     .as_str()
                     .filter(|s| !s.trim().is_empty())
@@ -2203,14 +2254,20 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 }
                 if let Some(theme_raw) = val["theme"].as_str() {
                     let tid = theme_raw.trim();
-                    if !tid.is_empty() && locked.themes.iter().any(|t| t.id == tid) {
-                        if locked.config.theme != tid {
-                            locked.config.theme = tid.to_string();
-                            config_dirty = true;
-                        }
-                        if locked.styles.colors.use_custom_colors {
-                            locked.styles.colors.use_custom_colors = false;
-                            styles_dirty = true;
+                    if !tid.is_empty() {
+                        if let Some(found_theme) = locked.themes.iter().find(|t| t.id == tid).cloned() {
+                            if locked.config.theme != tid {
+                                locked.config.theme = tid.to_string();
+                                config_dirty = true;
+                            }
+                            if locked.styles.colors.use_custom_colors {
+                                locked.styles.colors.use_custom_colors = false;
+                                styles_dirty = true;
+                            }
+                            if let Some(ref bundle) = found_theme.styles {
+                                bundle.apply_to(&mut locked.styles);
+                                styles_dirty = true;
+                            }
                         }
                     }
                 }
@@ -2370,9 +2427,74 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         locked.styles.newtab.background_dim = (v as u8).min(90);
                         styles_dirty = true;
                     }
+                    if let Some(v) = nt_obj.get("show_notes_widget").and_then(|v| v.as_bool()) {
+                        locked.styles.newtab.show_notes_widget = v;
+                        styles_dirty = true;
+                    }
+                    if let Some(v) = nt_obj.get("show_pomodoro_widget").and_then(|v| v.as_bool()) {
+                        locked.styles.newtab.show_pomodoro_widget = v;
+                        styles_dirty = true;
+                    }
+                    if let Some(v) = nt_obj.get("show_stats_widget").and_then(|v| v.as_bool()) {
+                        locked.styles.newtab.show_stats_widget = v;
+                        styles_dirty = true;
+                    }
+                    if let Some(v) = nt_obj.get("notes_text").and_then(|v| v.as_str()) {
+                        let mut s = v.to_string();
+                        if s.len() > 8192 {
+                            let mut end = 8192;
+                            while end > 0 && !s.is_char_boundary(end) {
+                                end -= 1;
+                            }
+                            s.truncate(end);
+                        }
+                        locked.styles.newtab.notes_text = s;
+                        styles_dirty = true;
+                    }
+                    if let Some(v) = nt_obj.get("content_align").and_then(|v| v.as_str()) {
+                        locked.styles.newtab.content_align = match v.trim().to_ascii_lowercase().as_str() {
+                            "top" => "top".to_string(),
+                            "bottom" => "bottom".to_string(),
+                            _ => "center".to_string(),
+                        };
+                        styles_dirty = true;
+                    }
                     if let Some(v) = nt_obj.get("background_blur").and_then(|v| v.as_u64()) {
                         locked.styles.newtab.background_blur = (v as u8).min(24);
                         styles_dirty = true;
+                    }
+                    if let Some(v) = nt_obj.get("shortcut_icon_style").and_then(|v| v.as_str()) {
+                        locked.styles.newtab.shortcut_icon_style = match v.trim().to_ascii_lowercase().as_str() {
+                            "monogram" => "monogram".to_string(),
+                            "minimal" => "minimal".to_string(),
+                            _ => "favicon".to_string(),
+                        };
+                        styles_dirty = true;
+                    }
+                }
+                if let Some(rd_obj) = val.get("reader_prefs").and_then(|v| v.as_object()) {
+                    if let Some(v) = rd_obj.get("theme").and_then(|v| v.as_str()) {
+                        locked.styles.reader.theme = v.to_string();
+                        styles_dirty = true;
+                    }
+                    if let Some(v) = rd_obj.get("font_family").and_then(|v| v.as_str()) {
+                        locked.styles.reader.font_family = v.to_string();
+                        styles_dirty = true;
+                    }
+                    if let Some(v) = rd_obj.get("font_size").and_then(|v| v.as_u64()) {
+                        locked.styles.reader.font_size = (v as u8).clamp(14, 28);
+                        styles_dirty = true;
+                    }
+                    if let Some(v) = rd_obj.get("line_height").and_then(|v| v.as_f64()) {
+                        locked.styles.reader.line_height = v as f32;
+                        styles_dirty = true;
+                    }
+                    if let Some(v) = rd_obj.get("max_width").and_then(|v| v.as_u64()) {
+                        locked.styles.reader.max_width = (v as u16).clamp(520, 1040);
+                        styles_dirty = true;
+                    }
+                    if styles_dirty {
+                        locked.styles.reader.sanitize();
                     }
                 }
                 if let Some(boost_obj) = val.get("site_boost").and_then(|v| v.as_object()) {
@@ -2562,10 +2684,24 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                             || locked.config.password_autosave != next_pw_save
                             || locked.config.general_autofill != next_autofill;
                         let eval_ch = locked.config.allow_page_eval != next_allow_eval;
+                        let theme_ch = locked.config.theme != new_cfg.theme;
 
                         locked.config = new_cfg;
                         locked.config.save();
                         locked.config_mtime = AppConfig::mtime();
+                        if theme_ch {
+                            let active_tid = locked.config.theme.clone();
+                            if let Some(bundle) = locked
+                                .themes
+                                .iter()
+                                .find(|t| t.id.eq_ignore_ascii_case(&active_tid))
+                                .and_then(|t| t.styles.clone())
+                            {
+                                bundle.apply_to(&mut locked.styles);
+                                locked.styles.save();
+                                locked.styles_mtime = ComponentStyles::mtime();
+                            }
+                        }
                         (adblock_ch, zoom_ch, ua_ch, autofill_ch, eval_ch)
                     };
 
@@ -2595,9 +2731,10 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
         }
         "SAVE_STYLES" => {
             if let Some(sty_val) = val.get("styles") {
-                if let Ok(new_styles) =
+                if let Ok(mut new_styles) =
                     serde_json::from_value::<ComponentStyles>(sty_val.clone())
                 {
+                    new_styles.sanitize();
                     let mut locked = app_state.lock_safe();
                     locked.styles = new_styles;
                     locked.styles.save();

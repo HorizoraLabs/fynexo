@@ -241,10 +241,96 @@ impl AppState {
         })
     }
 
+    /// Current local hour (`0..24`) for scheduled day/night theme switching.
+    fn local_hour_24() -> u8 {
+        #[cfg(target_os = "windows")]
+        {
+            #[repr(C)]
+            struct SystemTimeWin {
+                w_year: u16,
+                w_month: u16,
+                w_day_of_week: u16,
+                w_day: u16,
+                w_hour: u16,
+                w_minute: u16,
+                w_second: u16,
+                w_milliseconds: u16,
+            }
+            #[link(name = "kernel32")]
+            extern "system" {
+                fn GetLocalTime(lp_system_time: *mut SystemTimeWin);
+            }
+            let mut st = SystemTimeWin {
+                w_year: 0,
+                w_month: 0,
+                w_day_of_week: 0,
+                w_day: 0,
+                w_hour: 12,
+                w_minute: 0,
+                w_second: 0,
+                w_milliseconds: 0,
+            };
+            unsafe {
+                GetLocalTime(&mut st);
+            }
+            (st.w_hour as u8).min(23)
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            ((secs / 3600) % 24) as u8
+        }
+    }
+
+    pub fn effective_theme_id_for_hour(&self, hour: u8) -> &str {
+        match self.config.theme_schedule_mode.trim().to_ascii_lowercase().as_str() {
+            "system" => {
+                if super::os_integration::system_prefers_dark_mode() {
+                    if self.config.theme_dark_id.trim().is_empty() {
+                        "dark"
+                    } else {
+                        self.config.theme_dark_id.as_str()
+                    }
+                } else if self.config.theme_light_id.trim().is_empty() {
+                    "light"
+                } else {
+                    self.config.theme_light_id.as_str()
+                }
+            }
+            "schedule" => {
+                let day_start = self.config.theme_day_start.min(23);
+                let night_start = self.config.theme_night_start.min(23);
+                let is_day = if day_start < night_start {
+                    hour >= day_start && hour < night_start
+                } else if day_start > night_start {
+                    hour >= day_start || hour < night_start
+                } else {
+                    false
+                };
+                if is_day {
+                    if self.config.theme_light_id.trim().is_empty() {
+                        "light"
+                    } else {
+                        self.config.theme_light_id.as_str()
+                    }
+                } else if self.config.theme_dark_id.trim().is_empty() {
+                    "dark"
+                } else {
+                    self.config.theme_dark_id.as_str()
+                }
+            }
+            _ => &self.config.theme,
+        }
+    }
+
     pub fn resolve_active_theme_ref(&self) -> Option<&ThemeColors> {
+        let target_id = self.effective_theme_id_for_hour(Self::local_hour_24());
         self.themes
             .iter()
-            .find(|t| t.id.eq_ignore_ascii_case(&self.config.theme))
+            .find(|t| t.id.eq_ignore_ascii_case(target_id))
             .or_else(|| self.themes.iter().find(|t| t.id == "dark"))
             .or_else(|| self.themes.first())
             .map(|t| &t.colors)
@@ -566,5 +652,25 @@ mod tests {
         assert_eq!(st.recent_downloads.len(), 1);
         assert_eq!(st.recent_downloads[0].saved_path, "C:/a.zip");
         assert_eq!(st.recent_downloads[0].url, "https://example.com/a.zip");
+    }
+
+    #[test]
+    fn effective_theme_id_respects_manual_and_day_night_schedule() {
+        crate::util::isolate_data_dir();
+        let mut st = AppState::load();
+        st.config.theme = "nord".to_string();
+        st.config.theme_light_id = "light".to_string();
+        st.config.theme_dark_id = "oled".to_string();
+        st.config.theme_day_start = 7;
+        st.config.theme_night_start = 19;
+
+        st.config.theme_schedule_mode = "manual".to_string();
+        assert_eq!(st.effective_theme_id_for_hour(12), "nord");
+
+        st.config.theme_schedule_mode = "schedule".to_string();
+        assert_eq!(st.effective_theme_id_for_hour(12), "light");
+        assert_eq!(st.effective_theme_id_for_hour(7), "light");
+        assert_eq!(st.effective_theme_id_for_hour(19), "oled");
+        assert_eq!(st.effective_theme_id_for_hour(3), "oled");
     }
 }

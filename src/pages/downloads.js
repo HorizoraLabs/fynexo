@@ -3,6 +3,7 @@
 
         const boot = __FNX_BOOT_JSON__ || {};
         let config = Object.assign({ language: 'zh', downloads_dir: '' }, boot.config || {});
+        let styles = boot.styles || {};
         let activeTheme = Object.assign({}, DEFAULT_STYLES.colors, boot.active_theme || {});
         let downloads = Array.isArray(boot.downloads) ? boot.downloads.slice() : [];
         let downloadsDir = String(boot.downloads_dir || '');
@@ -32,7 +33,8 @@
         function applyTheme() {
             const r = document.documentElement.style;
             const d = (typeof DEFAULT_STYLES !== 'undefined' && DEFAULT_STYLES.colors) || {};
-            const c = activeTheme || d;
+            const useCustom = !!(styles && styles.colors && styles.colors.use_custom_colors);
+            const c = useCustom ? (styles.colors || d) : (activeTheme || d);
             r.setProperty('--dl-bg', c.bg || d.bg || '');
             r.setProperty('--dl-panel', c.panel || d.panel || '');
             r.setProperty('--dl-surface', c.surface || d.surface || '');
@@ -45,6 +47,7 @@
             r.setProperty('--dl-on-accent', contrastOnAccent(c.accent || d.accent || ''));
             r.setProperty('--dl-accent-bg', c.accent_bg || d.accent_bg || '');
             r.setProperty('--dl-hover', c.hover || d.hover || '');
+            if (typeof applyGlobalDesignTokens === 'function') applyGlobalDesignTokens(styles);
         }
 
         function fmtBytes(n) {
@@ -365,6 +368,7 @@
         window.__fynexo_on_settings_runtime__ = (payload) => {
             if (!payload) return;
             if (payload.config) config = Object.assign(config, payload.config);
+            if (payload.styles) styles = payload.styles;
             if (payload.active_theme) activeTheme = Object.assign(activeTheme, payload.active_theme);
             if (Array.isArray(payload.downloads)) downloads = payload.downloads.slice();
             applyTheme();

@@ -2892,6 +2892,35 @@
       box._bOpen.textContent = zh ? '打开链接' : 'Open link';
       box._bOpen.style.display = selUrlCache ? 'inline-flex' : 'none';
       box._bCp.textContent = zh ? '复制' : 'Copy';
+      if (!box._customSelWrap) {
+         const cw = document.createElement('div');
+         cw.style.cssText = 'display:none;align-items:center;gap:4px;flex-wrap:wrap;padding-top:4px;border-top:1px solid var(--fnx-border);';
+         box.appendChild(cw);
+         box._customSelWrap = cw;
+      }
+      const cWrap = box._customSelWrap;
+      cWrap.textContent = '';
+      const customActs = Array.isArray(config.selection_actions) ? config.selection_actions : [];
+      let addedCustom = 0;
+      for (let i = 0; i < customActs.length && i < 8; i++) {
+         const a = customActs[i];
+         const tpl = a && a.url_template ? String(a.url_template).trim() : '';
+         if (!a || !a.label || !/^https?:\/\//i.test(tpl)) continue;
+         const cb = document.createElement('button');
+         cb.type = 'button';
+         cb.textContent = String(a.label).slice(0, 20);
+         cb.style.cssText = 'height:24px;padding:0 8px;border-radius:6px;border:1px solid var(--fnx-border);background:var(--fnx-surface);color:var(--fnx-fg);font-size:11.5px;cursor:pointer;';
+         cb.onmousedown = (ev) => { ev.preventDefault(); ev.stopPropagation(); };
+         cb.onclick = (ev) => {
+            ev.stopPropagation();
+            const q = encodeURIComponent(selTextCache || '');
+            sendIpc({ type: 'NEW_TAB', url: tpl.includes('{selection}') ? tpl.split('{selection}').join(q) : (tpl + q) });
+            hideSelectionBubble();
+         };
+         cWrap.appendChild(cb);
+         addedCustom += 1;
+      }
+      cWrap.style.display = addedCustom > 0 ? 'flex' : 'none';
       box._trBarLbl.textContent = zh ? '目标语言' : 'Target';
       if (selTrLangSel) {
          const opts = selTrLangSel.options;
@@ -2986,18 +3015,23 @@
          selCtxEl.appendChild(btn);
       };
 
-      addItem(
-         zh ? `翻译“${shortTxt}”` : `Translate "${shortTxt}"`,
-         () => openSelectionBubbleFor(txt, Math.max(12, x - 40), y + 48, y + 12, true),
-      );
-      addItem(
-         zh ? `使用 ${eng.name} 搜索“${shortTxt}”` : `Search ${eng.name} for "${shortTxt}"`,
-         () => {
-            sendIpc({ type: 'NEW_TAB', url: fillSearchTemplate(eng.url, txt) });
-            hideSelectionBubble();
-         },
-      );
-      if (navUrl) {
+      const hiddenSet = new Set(Array.isArray(config.hidden_context_menu_items) ? config.hidden_context_menu_items : []);
+      if (!hiddenSet.has('translate')) {
+         addItem(
+            zh ? `翻译“${shortTxt}”` : `Translate "${shortTxt}"`,
+            () => openSelectionBubbleFor(txt, Math.max(12, x - 40), y + 48, y + 12, true),
+         );
+      }
+      if (!hiddenSet.has('search')) {
+         addItem(
+            zh ? `使用 ${eng.name} 搜索“${shortTxt}”` : `Search ${eng.name} for "${shortTxt}"`,
+            () => {
+               sendIpc({ type: 'NEW_TAB', url: fillSearchTemplate(eng.url, txt) });
+               hideSelectionBubble();
+            },
+         );
+      }
+      if (navUrl && !hiddenSet.has('open_link')) {
          addItem(
             zh ? `打开链接 ${shortTxt}` : `Open link ${shortTxt}`,
             () => {
@@ -3006,19 +3040,36 @@
             },
          );
       }
-      addItem(
-         zh ? '复制选中文字' : 'Copy selection',
-         () => copyTextToClipboard(txt, zh ? '已复制选中文本' : 'Selection copied'),
-      );
+      if (!hiddenSet.has('copy')) {
+         addItem(
+            zh ? '复制选中文字' : 'Copy selection',
+            () => copyTextToClipboard(txt, zh ? '已复制选中文本' : 'Selection copied'),
+         );
+      }
+      const ctxCustomActs = Array.isArray(config.selection_actions) ? config.selection_actions : [];
+      for (let i = 0; i < ctxCustomActs.length && i < 8; i++) {
+         const act = ctxCustomActs[i];
+         if (!act || !act.label || !act.url_template) continue;
+         const tpl = String(act.url_template).trim();
+         if (!/^https?:\/\//i.test(tpl)) continue;
+         addItem(String(act.label), () => {
+            const q = encodeURIComponent(txt);
+            const dest = tpl.includes('{selection}') ? tpl.split('{selection}').join(q) : (tpl + q);
+            sendIpc({ type: 'NEW_TAB', url: dest });
+            hideSelectionBubble();
+         });
+      }
 
-      const sep = document.createElement('div');
-      sep.style.cssText = 'height:1px;background:var(--fnx-border);margin:3px 6px;';
-      selCtxEl.appendChild(sep);
+      if (!hiddenSet.has('block_element')) {
+         const sep = document.createElement('div');
+         sep.style.cssText = 'height:1px;background:var(--fnx-border);margin:3px 6px;';
+         selCtxEl.appendChild(sep);
 
-      addItem(
-         zh ? '屏蔽页面元素' : 'Block page element',
-         () => startVisualElementPicker(),
-      );
+         addItem(
+            zh ? '屏蔽页面元素' : 'Block page element',
+            () => startVisualElementPicker(),
+         );
+      }
 
       const hint = document.createElement('div');
       hint.style.cssText = 'padding:4px 10px 2px;font-size:10.5px;color:var(--fnx-muted);';

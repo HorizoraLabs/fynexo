@@ -283,6 +283,7 @@ mod tests {
                 description: String::new(),
                 builtin: false,
                 colors: ThemeColors::default(),
+                styles: None,
             },
             ThemePreset {
                 id: "unused-secret".to_string(),
@@ -291,6 +292,7 @@ mod tests {
                 description: String::new(),
                 builtin: false,
                 colors: ThemeColors::default(),
+                styles: None,
             },
         ];
         let map = collect_mode_themes(&cfg, &themes);

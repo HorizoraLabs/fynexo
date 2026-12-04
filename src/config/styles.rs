@@ -74,6 +74,233 @@ fn default_nt_bg_dim() -> u8 {
     45
 }
 
+fn default_scale_one() -> f32 {
+    1.0
+}
+
+fn default_surface_opacity() -> u8 {
+    100
+}
+
+fn default_win_controls_style() -> String {
+    "windows".to_string()
+}
+
+fn default_win_controls_pos() -> String {
+    "right".to_string()
+}
+
+fn default_icon_style() -> String {
+    "regular".to_string()
+}
+
+fn default_window_backdrop() -> String {
+    "none".to_string()
+}
+
+fn default_vertical_side() -> String {
+    "left".to_string()
+}
+
+fn default_dock_position() -> String {
+    "top".to_string()
+}
+
+fn default_nt_align() -> String {
+    "center".to_string()
+}
+
+fn default_shortcut_icon_style() -> String {
+    "favicon".to_string()
+}
+
+fn default_scrollbar_style() -> String {
+    "default".to_string()
+}
+
+fn default_reader_theme() -> String {
+    "auto".to_string()
+}
+
+fn default_reader_font_family() -> String {
+    "sans".to_string()
+}
+
+fn default_reader_font_size() -> u8 {
+    18
+}
+
+fn default_reader_line_height() -> f32 {
+    1.75
+}
+
+fn default_reader_max_width() -> u16 {
+    720
+}
+
+fn default_incognito_accent() -> String {
+    "#8b5cf6".to_string()
+}
+
+/// Sanitize a CSS font-family string (strips control characters and CSS injection punctuation).
+pub fn sanitize_ui_font_family(raw: &str) -> String {
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control() && !matches!(c, '<' | '>' | '{' | '}' | ';'))
+        .take(160)
+        .collect();
+    cleaned.trim().to_string()
+}
+
+/// Sanitize user CSS injected inside a `<style>` tag so it cannot break out of `<style>` or exceed 64 KB.
+pub fn sanitize_user_css_block(raw: &str) -> String {
+    let mut s = raw.replace('\0', "");
+    // Prevent `</style` breakout in HTML templates (case-insensitive)
+    loop {
+        let lower = s.to_ascii_lowercase();
+        let Some(idx) = lower.find("</style") else {
+            break;
+        };
+        s.replace_range(idx..idx + 7, "/* blocked */");
+    }
+    if s.len() > 65_536 {
+        let mut end = 65_536;
+        while end > 0 && !s.is_char_boundary(end) {
+            end -= 1;
+        }
+        s.truncate(end);
+    }
+    s
+}
+
+/// Global user-customizable design tokens: typography, corner radii, glass translucency,
+/// window controls appearance, InPrivate accent, and unrestricted `userChrome.css` / `userPages.css`.
+/// Defaults remain neutral so built-in styles focus on clean layout structure.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct GlobalDesignTokens {
+    pub font_sans: String,
+    pub font_mono: String,
+    #[serde(default = "default_scale_one")]
+    pub font_size_scale: f32,
+    #[serde(default = "default_scale_one")]
+    pub radius_scale: f32,
+    pub glass_blur: u8,
+    #[serde(default = "default_surface_opacity")]
+    pub surface_opacity: u8,
+    #[serde(default = "default_win_controls_style")]
+    pub window_controls_style: String,
+    #[serde(default = "default_win_controls_pos")]
+    pub window_controls_position: String,
+    #[serde(default = "default_icon_style")]
+    pub icon_style: String,
+    #[serde(default = "default_window_backdrop")]
+    pub window_backdrop: String,
+    #[serde(default)]
+    pub brand_name: String,
+    #[serde(default = "default_incognito_accent")]
+    pub incognito_accent: String,
+    /// Global scrollbar style: `"default"` | `"thin"` | `"hidden"`.
+    #[serde(default = "default_scrollbar_style")]
+    pub scrollbar_style: String,
+    /// UI animation speed multiplier (`0.0` instant .. `2.0` slow, `1.0` default).
+    #[serde(default = "default_scale_one")]
+    pub animation_speed: f32,
+    /// Full unrestricted CSS injected at the end of the HUD Shadow DOM (equivalent to Firefox `userChrome.css`).
+    pub chrome_css: String,
+    /// Full unrestricted CSS injected into all `fynexo://` internal pages (Start Page, Settings, Bookmarks, History, Downloads).
+    pub pages_css: String,
+}
+
+impl Default for GlobalDesignTokens {
+    fn default() -> Self {
+        Self {
+            font_sans: String::new(),
+            font_mono: String::new(),
+            font_size_scale: 1.0,
+            radius_scale: 1.0,
+            glass_blur: 0,
+            surface_opacity: 100,
+            window_controls_style: default_win_controls_style(),
+            window_controls_position: default_win_controls_pos(),
+            icon_style: default_icon_style(),
+            window_backdrop: default_window_backdrop(),
+            brand_name: String::new(),
+            incognito_accent: default_incognito_accent(),
+            scrollbar_style: default_scrollbar_style(),
+            animation_speed: 1.0,
+            chrome_css: String::new(),
+            pages_css: String::new(),
+        }
+    }
+}
+
+impl GlobalDesignTokens {
+    pub fn sanitize(&mut self) {
+        self.font_sans = sanitize_ui_font_family(&self.font_sans);
+        self.font_mono = sanitize_ui_font_family(&self.font_mono);
+        if !self.font_size_scale.is_finite() {
+            self.font_size_scale = 1.0;
+        }
+        self.font_size_scale = (self.font_size_scale.clamp(0.85, 1.25) * 100.0).round() / 100.0;
+        if !self.radius_scale.is_finite() {
+            self.radius_scale = 1.0;
+        }
+        self.radius_scale = (self.radius_scale.clamp(0.0, 2.0) * 100.0).round() / 100.0;
+        self.glass_blur = self.glass_blur.min(28);
+        self.surface_opacity = self.surface_opacity.clamp(55, 100);
+        self.window_controls_style = match self.window_controls_style.trim().to_ascii_lowercase().as_str() {
+            "macos" | "mac" | "traffic" => "macos".to_string(),
+            "minimal" | "clean" => "minimal".to_string(),
+            _ => "windows".to_string(),
+        };
+        self.window_controls_position = match self.window_controls_position.trim().to_ascii_lowercase().as_str() {
+            "left" => "left".to_string(),
+            _ => "right".to_string(),
+        };
+        self.icon_style = match self.icon_style.trim().to_ascii_lowercase().as_str() {
+            "thin" | "light" => "thin".to_string(),
+            "bold" | "heavy" => "bold".to_string(),
+            "rounded" | "soft" => "rounded".to_string(),
+            _ => "regular".to_string(),
+        };
+        self.window_backdrop = match self.window_backdrop.trim().to_ascii_lowercase().as_str() {
+            "mica" => "mica".to_string(),
+            "acrylic" => "acrylic".to_string(),
+            "tabbed" | "mica_alt" => "tabbed".to_string(),
+            _ => "none".to_string(),
+        };
+        self.brand_name = self
+            .brand_name
+            .trim()
+            .chars()
+            .filter(|c| !c.is_control() && !matches!(c, '<' | '>'))
+            .take(32)
+            .collect();
+        let acc = self.incognito_accent.trim();
+        let valid_hex = acc.len() == 7
+            && acc.starts_with('#')
+            && acc[1..].chars().all(|c| c.is_ascii_hexdigit());
+        if !valid_hex {
+            self.incognito_accent = default_incognito_accent();
+        } else {
+            self.incognito_accent = acc.to_ascii_lowercase();
+        }
+        self.chrome_css = sanitize_user_css_block(&self.chrome_css);
+        self.pages_css = sanitize_user_css_block(&self.pages_css);
+        self.scrollbar_style = match self.scrollbar_style.trim().to_ascii_lowercase().as_str() {
+            "thin" => "thin".to_string(),
+            "hidden" | "none" => "hidden".to_string(),
+            _ => "default".to_string(),
+        };
+        if !self.animation_speed.is_finite() {
+            self.animation_speed = 1.0;
+        }
+        self.animation_speed = (self.animation_speed.clamp(0.0, 2.0) * 100.0).round() / 100.0;
+    }
+}
+
 pub fn default_toolbar_items() -> Vec<String> {
     vec![
         "vault".to_string(),
@@ -99,6 +326,14 @@ pub struct TopbarStyles {
     pub titlebar_height: String,
     #[serde(default = "default_vertical_width")]
     pub vertical_width: String,
+    #[serde(default = "default_vertical_side")]
+    pub vertical_side: String,
+    #[serde(default)]
+    pub vertical_auto_expand: bool,
+    #[serde(default)]
+    pub auto_hide: bool,
+    #[serde(default = "default_dock_position")]
+    pub dock_position: String,
     #[serde(default = "default_true")]
     pub show_copy_btn: bool,
     #[serde(default = "default_true")]
@@ -127,6 +362,10 @@ impl Default for TopbarStyles {
             height: "36px".to_string(),
             titlebar_height: "38px".to_string(),
             vertical_width: "216px".to_string(),
+            vertical_side: default_vertical_side(),
+            vertical_auto_expand: false,
+            auto_hide: false,
+            dock_position: default_dock_position(),
             show_copy_btn: true,
             show_star_btn: true,
             show_shield_btn: true,
@@ -334,6 +573,18 @@ pub struct NewtabStyles {
     pub background_dim: u8,
     #[serde(default)]
     pub background_blur: u8,
+    #[serde(default)]
+    pub show_notes_widget: bool,
+    #[serde(default)]
+    pub show_pomodoro_widget: bool,
+    #[serde(default)]
+    pub show_stats_widget: bool,
+    #[serde(default)]
+    pub notes_text: String,
+    #[serde(default = "default_nt_align")]
+    pub content_align: String,
+    #[serde(default = "default_shortcut_icon_style")]
+    pub shortcut_icon_style: String,
     pub custom_css: String,
 }
 
@@ -351,14 +602,69 @@ impl Default for NewtabStyles {
             background_image: String::new(),
             background_dim: default_nt_bg_dim(),
             background_blur: 0,
+            show_notes_widget: false,
+            show_pomodoro_widget: false,
+            show_stats_widget: false,
+            notes_text: String::new(),
+            content_align: default_nt_align(),
+            shortcut_icon_style: default_shortcut_icon_style(),
             custom_css: String::new(),
         }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct ReaderStyles {
+    #[serde(default = "default_reader_theme")]
+    pub theme: String,
+    #[serde(default = "default_reader_font_family")]
+    pub font_family: String,
+    #[serde(default = "default_reader_font_size")]
+    pub font_size: u8,
+    #[serde(default = "default_reader_line_height")]
+    pub line_height: f32,
+    #[serde(default = "default_reader_max_width")]
+    pub max_width: u16,
+}
+
+impl Default for ReaderStyles {
+    fn default() -> Self {
+        Self {
+            theme: default_reader_theme(),
+            font_family: default_reader_font_family(),
+            font_size: default_reader_font_size(),
+            line_height: default_reader_line_height(),
+            max_width: default_reader_max_width(),
+        }
+    }
+}
+
+impl ReaderStyles {
+    pub fn sanitize(&mut self) {
+        self.theme = match self.theme.trim().to_ascii_lowercase().as_str() {
+            "paper" | "light" => "paper".to_string(),
+            "sepia" | "warm" => "sepia".to_string(),
+            "dark" | "slate" => "dark".to_string(),
+            _ => "auto".to_string(),
+        };
+        self.font_family = sanitize_ui_font_family(&self.font_family);
+        if self.font_family.is_empty() {
+            self.font_family = default_reader_font_family();
+        }
+        self.font_size = self.font_size.clamp(14, 28);
+        if !self.line_height.is_finite() {
+            self.line_height = default_reader_line_height();
+        }
+        self.line_height = (self.line_height.clamp(1.35, 2.3) * 100.0).round() / 100.0;
+        self.max_width = self.max_width.clamp(520, 1040);
     }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(default)]
 pub struct ComponentStyles {
+    pub tokens: GlobalDesignTokens,
     pub colors: ColorStyles,
     pub topbar: TopbarStyles,
     pub tabs: TabStyles,
@@ -368,9 +674,49 @@ pub struct ComponentStyles {
     pub tab_drawer: TabDrawerStyles,
     pub settings_page: SettingsPageStyles,
     pub newtab: NewtabStyles,
+    pub reader: ReaderStyles,
 }
 
 impl ComponentStyles {
+    pub fn sanitize(&mut self) {
+        self.tokens.sanitize();
+        self.topbar.vertical_side = if self.topbar.vertical_side.trim().eq_ignore_ascii_case("right") {
+            "right".to_string()
+        } else {
+            "left".to_string()
+        };
+        self.topbar.dock_position = if self.topbar.dock_position.trim().eq_ignore_ascii_case("bottom") {
+            "bottom".to_string()
+        } else {
+            "top".to_string()
+        };
+        self.newtab.content_align = match self.newtab.content_align.trim().to_ascii_lowercase().as_str() {
+            "top" => "top".to_string(),
+            "bottom" => "bottom".to_string(),
+            _ => "center".to_string(),
+        };
+        self.newtab.shortcut_icon_style = match self.newtab.shortcut_icon_style.trim().to_ascii_lowercase().as_str() {
+            "monogram" => "monogram".to_string(),
+            "minimal" => "minimal".to_string(),
+            _ => "favicon".to_string(),
+        };
+        self.reader.sanitize();
+        if self.newtab.notes_text.len() > 8192 {
+            let mut end = 8192;
+            while end > 0 && !self.newtab.notes_text.is_char_boundary(end) {
+                end -= 1;
+            }
+            self.newtab.notes_text.truncate(end);
+        }
+        self.topbar.custom_css = sanitize_user_css_block(&self.topbar.custom_css);
+        self.tabs.custom_css = sanitize_user_css_block(&self.tabs.custom_css);
+        self.address_bar.custom_css = sanitize_user_css_block(&self.address_bar.custom_css);
+        self.search_modal.custom_css = sanitize_user_css_block(&self.search_modal.custom_css);
+        self.mobile_bar.custom_css = sanitize_user_css_block(&self.mobile_bar.custom_css);
+        self.tab_drawer.custom_css = sanitize_user_css_block(&self.tab_drawer.custom_css);
+        self.settings_page.custom_css = sanitize_user_css_block(&self.settings_page.custom_css);
+        self.newtab.custom_css = sanitize_user_css_block(&self.newtab.custom_css);
+    }
     pub fn styles_path() -> PathBuf {
         synced_json_path("styles.json")
     }
@@ -429,6 +775,7 @@ impl ComponentStyles {
                     if migrated {
                         styles.save();
                     }
+                    styles.sanitize();
                     return styles;
                 }
             }
@@ -447,6 +794,142 @@ impl ComponentStyles {
     pub fn mtime() -> Option<SystemTime> {
         synced_json_mtime("styles.json")
     }
+}
+
+/// Directory storing user-supplied local font files (`*.woff2`, `*.ttf`, `*.otf`).
+pub fn user_fonts_dir() -> PathBuf {
+    let dir = super::base::data_dir().join("fonts");
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
+pub fn is_safe_font_filename(name: &str) -> bool {
+    if name.is_empty() || name.len() > 96 || name.contains("..") || name.contains('/') || name.contains('\\') {
+        return false;
+    }
+    let lower = name.to_ascii_lowercase();
+    let valid_ext = lower.ends_with(".woff2") || lower.ends_with(".ttf") || lower.ends_with(".otf");
+    valid_ext
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ' '))
+}
+
+/// Lists `(font_family_name, filename)` pairs from `<data_dir>/fonts/` (and dev `./fonts/`).
+pub fn list_user_fonts() -> Vec<(String, String)> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    let mut scan_dir = |dir: &std::path::Path| {
+        if out.len() >= 32 {
+            return;
+        }
+        if let Ok(entries) = fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if !p.is_file() {
+                    continue;
+                }
+                let Some(fname) = p.file_name().and_then(|s| s.to_str()) else {
+                    continue;
+                };
+                if !is_safe_font_filename(fname) {
+                    continue;
+                }
+                if let Ok(meta) = p.metadata() {
+                    if meta.len() == 0 || meta.len() > 16 * 1024 * 1024 {
+                        continue;
+                    }
+                }
+                let key = fname.to_ascii_lowercase();
+                if seen.insert(key) {
+                    let family = p
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("CustomFont")
+                        .replace(['_', '-'], " ")
+                        .trim()
+                        .to_string();
+                    if !family.is_empty() {
+                        out.push((family, fname.to_string()));
+                    }
+                }
+                if out.len() >= 32 {
+                    break;
+                }
+            }
+        }
+    };
+    scan_dir(&user_fonts_dir());
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let local = PathBuf::from("fonts");
+        if local.is_dir() {
+            scan_dir(&local);
+        }
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
+pub fn read_user_font_bytes(filename: &str) -> Option<(Vec<u8>, &'static str)> {
+    if !is_safe_font_filename(filename) {
+        return None;
+    }
+    let lower = filename.to_ascii_lowercase();
+    let mime = if lower.ends_with(".woff2") {
+        "font/woff2"
+    } else if lower.ends_with(".ttf") {
+        "font/ttf"
+    } else if lower.ends_with(".otf") {
+        "font/otf"
+    } else {
+        return None;
+    };
+    let primary = user_fonts_dir().join(filename);
+    if primary.is_file() {
+        if let Ok(bytes) = fs::read(&primary) {
+            if !bytes.is_empty() && bytes.len() <= 16 * 1024 * 1024 {
+                return Some((bytes, mime));
+            }
+        }
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let local = PathBuf::from("fonts").join(filename);
+        if local.is_file() {
+            if let Ok(bytes) = fs::read(&local) {
+                if !bytes.is_empty() && bytes.len() <= 16 * 1024 * 1024 {
+                    return Some((bytes, mime));
+                }
+            }
+        }
+    }
+    None
+}
+
+pub fn build_user_fonts_css() -> String {
+    let fonts = list_user_fonts();
+    if fonts.is_empty() {
+        return String::new();
+    }
+    let mut css = String::new();
+    for (family, fname) in fonts {
+        let lower = fname.to_ascii_lowercase();
+        let fmt = if lower.ends_with(".woff2") {
+            "woff2"
+        } else if lower.ends_with(".ttf") {
+            "truetype"
+        } else {
+            "opentype"
+        };
+        let encoded_name = fname.replace(' ', "%20");
+        let safe_family = family.replace(['"', '\\'], "");
+        css.push_str(&format!(
+            "@font-face{{font-family:\"{}\";src:url(\"/user-fonts/{}\") format(\"{}\");font-display:swap;}}\n",
+            safe_family, encoded_name, fmt
+        ));
+    }
+    css
 }
 
 #[cfg(test)]
@@ -484,5 +967,65 @@ mod tests {
         let loaded_custom = ComponentStyles::load();
         assert!(loaded_custom.colors.use_custom_colors);
         assert_eq!(loaded_custom.colors.bg, "#0d0f14");
+    }
+
+    #[test]
+    fn global_design_tokens_sanitize_clamps_values_and_blocks_style_breakout() {
+        let mut t = GlobalDesignTokens {
+            font_sans: "'Inter', sans-serif; }</style><script>".to_string(),
+            font_mono: "JetBrains Mono\n\r".to_string(),
+            font_size_scale: 3.5,
+            radius_scale: -1.0,
+            glass_blur: 99,
+            surface_opacity: 10,
+            window_controls_style: "MACOS".to_string(),
+            incognito_accent: "not-a-hex".to_string(),
+            chrome_css: "body{color:red}</StYlE><script>alert(1)</script>".to_string(),
+            pages_css: ".x{opacity:1}</style>".to_string(),
+            ..GlobalDesignTokens::default()
+        };
+        t.sanitize();
+        assert!(!t.font_sans.contains('<'));
+        assert!(!t.font_sans.contains(';'));
+        assert_eq!(t.font_mono, "JetBrains Mono");
+        assert_eq!(t.font_size_scale, 1.25);
+        assert_eq!(t.radius_scale, 0.0);
+        assert_eq!(t.glass_blur, 28);
+        assert_eq!(t.surface_opacity, 55);
+        assert_eq!(t.window_controls_style, "macos");
+        assert_eq!(t.incognito_accent, "#8b5cf6");
+        assert!(!t.chrome_css.to_ascii_lowercase().contains("</style"));
+        assert!(!t.pages_css.to_ascii_lowercase().contains("</style"));
+    }
+
+    #[test]
+    fn user_font_filename_validator_blocks_traversal_and_unsafe_extensions() {
+        assert!(is_safe_font_filename("LXGW-WenKai.woff2"));
+        assert!(is_safe_font_filename("MiSans Regular.ttf"));
+        assert!(is_safe_font_filename("Fira_Code.otf"));
+        assert!(!is_safe_font_filename("../evil.woff2"));
+        assert!(!is_safe_font_filename("sub/font.ttf"));
+        assert!(!is_safe_font_filename("script.js"));
+        assert!(!is_safe_font_filename(""));
+    }
+
+    #[test]
+    fn reader_and_scrollbar_animation_tokens_sanitize_cleanly() {
+        let mut st = ComponentStyles::default();
+        st.tokens.scrollbar_style = "HIDDEN".to_string();
+        st.tokens.animation_speed = 9.0;
+        st.reader.theme = "SEPIA".to_string();
+        st.reader.font_size = 99;
+        st.reader.line_height = 0.2;
+        st.reader.max_width = 9999;
+        st.newtab.shortcut_icon_style = "MONOGRAM".to_string();
+        st.sanitize();
+        assert_eq!(st.tokens.scrollbar_style, "hidden");
+        assert_eq!(st.tokens.animation_speed, 2.0);
+        assert_eq!(st.reader.theme, "sepia");
+        assert_eq!(st.reader.font_size, 28);
+        assert_eq!(st.reader.line_height, 1.35);
+        assert_eq!(st.reader.max_width, 1040);
+        assert_eq!(st.newtab.shortcut_icon_style, "monogram");
     }
 }

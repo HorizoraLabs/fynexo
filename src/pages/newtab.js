@@ -498,6 +498,7 @@
 
             const customCssEl = document.getElementById('__fynexo_newtab_custom_css__');
             if (customCssEl) customCssEl.textContent = nt.custom_css || '';
+            if (typeof applyGlobalDesignTokens === 'function') applyGlobalDesignTokens(styles);
 
             const rawBg = String(nt.background_image || '').trim();
             if (rawBg) {
@@ -539,7 +540,69 @@
                 }
                 if (incogExit) incogExit.textContent = zh ? '退出无痕' : 'Exit';
             }
-            syncDocLangAndTitle(zh, isIncog ? '无痕起始页 · Fynexo' : '起始页 · Fynexo', isIncog ? 'InPrivate · Fynexo' : 'New Tab · Fynexo');
+            const brandName = String((styles && styles.tokens && styles.tokens.brand_name) || '').trim() || 'Fynexo';
+            syncDocLangAndTitle(
+                zh,
+                isIncog ? `无痕起始页 · ${brandName}` : `起始页 · ${brandName}`,
+                isIncog ? `InPrivate · ${brandName}` : `New Tab · ${brandName}`,
+            );
+
+            // Start Page alignment, shortcut icon style & modular widgets
+            const alignVal = ['top', 'bottom'].includes(String(nt.content_align || '').toLowerCase())
+                ? String(nt.content_align).toLowerCase()
+                : 'center';
+            root.setAttribute('data-nt-align', alignVal);
+            const iconTileStyle = ['monogram', 'minimal'].includes(String(nt.shortcut_icon_style || '').toLowerCase())
+                ? String(nt.shortcut_icon_style).toLowerCase()
+                : 'favicon';
+            root.setAttribute('data-nt-istyle', iconTileStyle);
+            const wSec = document.getElementById('ntWidgetsSection');
+            const wNotes = document.getElementById('ntWidgetNotes');
+            const wPomo = document.getElementById('ntWidgetPomodoro');
+            const wStats = document.getElementById('ntWidgetStats');
+            const showN = !!nt.show_notes_widget;
+            const showP = !!nt.show_pomodoro_widget;
+            const showS = !!nt.show_stats_widget;
+            if (wSec) wSec.style.display = (showN || showP || showS) ? 'grid' : 'none';
+            if (wNotes) {
+                wNotes.style.display = showN ? 'flex' : 'none';
+                const ntLbl = document.getElementById('ntWidgetNotesTitle');
+                if (ntLbl) ntLbl.textContent = zh ? '快捷便签' : 'Quick Notes';
+                const nInp = document.getElementById('ntNotesInput');
+                if (nInp) {
+                    nInp.placeholder = zh ? '随手记录想法、临时链接或待办事项...' : 'Jot down quick notes, links, or to-dos...';
+                    if (document.activeElement !== nInp) nInp.value = String(nt.notes_text || '');
+                }
+                const nTag = document.getElementById('ntNotesSavedTag');
+                if (nTag) nTag.textContent = zh ? '已同步' : 'Saved';
+            }
+            if (wPomo) {
+                wPomo.style.display = showP ? 'flex' : 'none';
+                const pLbl = document.getElementById('ntWidgetPomoTitle');
+                if (pLbl) pLbl.textContent = zh ? '专注番茄钟' : 'Focus Timer';
+                const pReset = document.getElementById('ntPomoResetBtn');
+                if (pReset) pReset.textContent = zh ? '重置' : 'Reset';
+                if (typeof syncPomoButtons === 'function') syncPomoButtons();
+            }
+            if (wStats) {
+                wStats.style.display = showS ? 'flex' : 'none';
+                const sLbl = document.getElementById('ntWidgetStatsTitle');
+                if (sLbl) sLbl.textContent = zh ? '安全与状态' : 'Session Shield';
+                const sBtn = document.getElementById('ntStatStudioBtn');
+                if (sBtn) sBtn.textContent = zh ? '工作台 →' : 'Studio →';
+                const elAds = document.getElementById('ntStatAds');
+                const elBm = document.getElementById('ntStatBm');
+                const elTh = document.getElementById('ntStatTheme');
+                if (elAds) elAds.textContent = String(blockedAds || 0);
+                if (elBm) elBm.textContent = String(bookmarks.length || 0);
+                if (elTh) elTh.textContent = String(config.theme || 'dark');
+                const lAds = document.getElementById('ntStatAdsLbl');
+                const lBm = document.getElementById('ntStatBmLbl');
+                const lTh = document.getElementById('ntStatThemeLbl');
+                if (lAds) lAds.textContent = zh ? '已拦截广告' : 'Ads Blocked';
+                if (lBm) lBm.textContent = zh ? '常用网站' : 'Shortcuts';
+                if (lTh) lTh.textContent = zh ? '当前主题' : 'Theme';
+            }
             const engObj = currentEngineObj();
             const engName = (engObj && engObj.name) || 'Google';
             const engBtn = document.getElementById('ntEngineBtn');
@@ -563,8 +626,8 @@
             document.getElementById('ntSearchInput').placeholder = isNarrow
                 ? (zh ? `在 ${engName} 搜索或输入网址...` : `Search ${engName} or URL...`)
                 : (zh
-                    ? `在 ${engName} 中搜索或输入网址，输入 > 执行命令...`
-                    : `Search ${engName} or enter address, type > for commands...`);
+                    ? `在 ${engName} 中搜索或输入网址...`
+                    : `Search ${engName} or enter a web address...`);
 
             const clearBtnEl = document.getElementById('ntClearBtn');
             if (clearBtnEl) clearBtnEl.title = zh ? '清空输入' : 'Clear';
@@ -1093,6 +1156,7 @@
             ntSuggestDebounceTimer = setTimeout(() => {
                 ntSuggestDebounceTimer = null;
                 if (!ntActiveReq || ntActiveReq.reqId !== reqId) return;
+                if (config.search_suggestions_enabled === false) return;
                 sendIpc({
                     type: 'FETCH_SEARCH_SUGGESTIONS',
                     req_id: reqId,
@@ -1783,6 +1847,94 @@
         const modGreetBtn = document.getElementById('ntModGreeting');
         const modScBtn = document.getElementById('ntModShortcuts');
         const modHistBtn = document.getElementById('ntModHistory');
+        const modNotesBtn = document.getElementById('ntModNotes');
+        const modPomoBtn = document.getElementById('ntModPomodoro');
+        const modStatsBtn = document.getElementById('ntModStats');
+
+        // Start Page Notes & Pomodoro widget logic
+        let notesSaveTimer = null;
+        const notesInpEl = document.getElementById('ntNotesInput');
+        if (notesInpEl) {
+            notesInpEl.oninput = () => {
+                const tag = document.getElementById('ntNotesSavedTag');
+                if (tag) tag.textContent = isZh() ? '保存中...' : 'Saving...';
+                if (notesSaveTimer) clearTimeout(notesSaveTimer);
+                notesSaveTimer = setTimeout(() => {
+                    notesSaveTimer = null;
+                    const txt = notesInpEl.value;
+                    styles.newtab = Object.assign({}, styles.newtab || {}, { notes_text: txt });
+                    sendIpc({ type: 'PATCH_HUD_PREFS', newtab_prefs: { notes_text: txt } });
+                    if (tag) tag.textContent = isZh() ? '已同步' : 'Saved';
+                }, 420);
+            };
+        }
+        let pomoDurationSec = 25 * 60;
+        let pomoRemainSec = 25 * 60;
+        let pomoTimerId = null;
+        function renderPomoClock() {
+            const el = document.getElementById('ntPomoTime');
+            if (!el) return;
+            const m = Math.floor(pomoRemainSec / 60);
+            const s = pomoRemainSec % 60;
+            el.textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+        }
+        function syncPomoButtons() {
+            const btn = document.getElementById('ntPomoStartBtn');
+            if (!btn) return;
+            const zh = isZh();
+            btn.textContent = pomoTimerId ? (zh ? '暂停' : 'Pause') : (zh ? '开始' : 'Start');
+        }
+        const pomoStartBtn = document.getElementById('ntPomoStartBtn');
+        const pomoResetBtn = document.getElementById('ntPomoResetBtn');
+        if (pomoStartBtn) {
+            pomoStartBtn.onclick = () => {
+                if (pomoTimerId) {
+                    clearInterval(pomoTimerId);
+                    pomoTimerId = null;
+                } else {
+                    if (pomoRemainSec <= 0) pomoRemainSec = pomoDurationSec;
+                    pomoTimerId = setInterval(() => {
+                        if (pomoRemainSec > 0) {
+                            pomoRemainSec -= 1;
+                            renderPomoClock();
+                        } else {
+                            clearInterval(pomoTimerId);
+                            pomoTimerId = null;
+                            syncPomoButtons();
+                        }
+                    }, 1000);
+                }
+                syncPomoButtons();
+            };
+        }
+        if (pomoResetBtn) {
+            pomoResetBtn.onclick = () => {
+                if (pomoTimerId) {
+                    clearInterval(pomoTimerId);
+                    pomoTimerId = null;
+                }
+                pomoRemainSec = pomoDurationSec;
+                renderPomoClock();
+                syncPomoButtons();
+            };
+        }
+        document.querySelectorAll('[data-pomo-min]').forEach((btn) => {
+            btn.onclick = () => {
+                const mins = Math.max(1, Number(btn.getAttribute('data-pomo-min')) || 25);
+                if (pomoTimerId) {
+                    clearInterval(pomoTimerId);
+                    pomoTimerId = null;
+                }
+                pomoDurationSec = mins * 60;
+                pomoRemainSec = pomoDurationSec;
+                renderPomoClock();
+                syncPomoButtons();
+            };
+        });
+        const statStudioBtn = document.getElementById('ntStatStudioBtn');
+        if (statStudioBtn) {
+            statStudioBtn.onclick = () => sendIpc({ type: 'NAVIGATE', url: 'fynexo://settings#sec-styles' });
+        }
 
         function syncNewtabCustomizerUI() {
             const zh = isZh();
@@ -1842,6 +1994,44 @@
                 modHistBtn.textContent = zh ? '最近' : 'Recent';
                 modHistBtn.classList.toggle('active', nt.show_history !== false);
             }
+            if (modNotesBtn) {
+                modNotesBtn.textContent = zh ? '便签' : 'Notes';
+                modNotesBtn.classList.toggle('active', !!nt.show_notes_widget);
+            }
+            if (modPomoBtn) {
+                modPomoBtn.textContent = zh ? '番茄钟' : 'Timer';
+                modPomoBtn.classList.toggle('active', !!nt.show_pomodoro_widget);
+            }
+            if (modStatsBtn) {
+                modStatsBtn.textContent = zh ? '盾牌统计' : 'Shield';
+                modStatsBtn.classList.toggle('active', !!nt.show_stats_widget);
+            }
+            const alignLbl = document.getElementById('ntCustAlignLabel');
+            if (alignLbl) alignLbl.textContent = zh ? '内容对齐' : 'Alignment';
+            const curAlign = String(nt.content_align || 'center').toLowerCase();
+            const alignMap = {
+                top: zh ? '顶部' : 'Top',
+                center: zh ? '居中' : 'Center',
+                bottom: zh ? '底部' : 'Bottom',
+            };
+            document.querySelectorAll('[data-nt-align]').forEach((chip) => {
+                const k = chip.getAttribute('data-nt-align') || 'center';
+                if (alignMap[k]) chip.textContent = alignMap[k];
+                chip.classList.toggle('active', k === curAlign);
+            });
+            const istyleLbl = document.getElementById('ntCustIconStyleLabel');
+            if (istyleLbl) istyleLbl.textContent = zh ? '快捷图标' : 'Tile Icons';
+            const curIstyle = String(nt.shortcut_icon_style || 'favicon').toLowerCase();
+            const istyleMap = {
+                favicon: zh ? '网站图标' : 'Favicon',
+                monogram: zh ? '极简字母' : 'Monogram',
+                minimal: zh ? '素雅线框' : 'Minimal',
+            };
+            document.querySelectorAll('[data-nt-istyle]').forEach((chip) => {
+                const k = chip.getAttribute('data-nt-istyle') || 'favicon';
+                if (istyleMap[k]) chip.textContent = istyleMap[k];
+                chip.classList.toggle('active', k === curIstyle);
+            });
         }
 
         function patchNewtabPref(patch) {
@@ -1896,6 +2086,15 @@
             if (modGreetBtn) modGreetBtn.onclick = () => patchNewtabPref({ show_greeting: (styles.newtab && styles.newtab.show_greeting) === false });
             if (modScBtn) modScBtn.onclick = () => patchNewtabPref({ show_shortcuts: (styles.newtab && styles.newtab.show_shortcuts) === false });
             if (modHistBtn) modHistBtn.onclick = () => patchNewtabPref({ show_history: (styles.newtab && styles.newtab.show_history) === false });
+            if (modNotesBtn) modNotesBtn.onclick = () => patchNewtabPref({ show_notes_widget: !(styles.newtab && styles.newtab.show_notes_widget) });
+            if (modPomoBtn) modPomoBtn.onclick = () => patchNewtabPref({ show_pomodoro_widget: !(styles.newtab && styles.newtab.show_pomodoro_widget) });
+            if (modStatsBtn) modStatsBtn.onclick = () => patchNewtabPref({ show_stats_widget: !(styles.newtab && styles.newtab.show_stats_widget) });
+            document.querySelectorAll('[data-nt-align]').forEach((chip) => {
+                chip.onclick = () => patchNewtabPref({ content_align: chip.getAttribute('data-nt-align') || 'center' });
+            });
+            document.querySelectorAll('[data-nt-istyle]').forEach((chip) => {
+                chip.onclick = () => patchNewtabPref({ shortcut_icon_style: chip.getAttribute('data-nt-istyle') || 'favicon' });
+            });
             syncNewtabCustomizerUI();
         }
 

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-fynexo-internal="settings" data-fnx-platform="__FNX_PLATFORM__">
+<html lang="zh-CN" data-fynexo-internal="settings" data-fnx-platform="__FNX_PLATFORM__" data-settings-tier="standard">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
@@ -27,13 +27,18 @@ __FNX_SETTINGS_CSS__
                     <button type="button" class="sidebar-search-clear" id="btnClearSettingsSearch" aria-label="Clear search" style="display: none;">×</button>
                 </div>
 
+                <div class="tier-switcher" id="settingsTierSwitcher" role="tablist" aria-label="Settings mode">
+                    <button type="button" class="tier-btn active" id="btnTierStandard" data-tier="standard" role="tab" aria-selected="true">Standard</button>
+                    <button type="button" class="tier-btn" id="btnTierPower" data-tier="power" role="tab" aria-selected="false">Power</button>
+                </div>
+
                 <nav class="nav-list" id="sidebarNav" aria-label="Settings sections">
                     <div class="nav-group-label">Interface</div>
                     <button type="button" class="nav-link active" data-sec="sec-appearance">
                         <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.4"/><path d="M8 2.5v11" stroke="currentColor" stroke-width="1.4"/></svg>
                         <span>Appearance</span>
                     </button>
-                    <button type="button" class="nav-link" data-sec="sec-styles">
+                    <button type="button" class="nav-link geek-only" data-sec="sec-styles">
                         <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M5.2 5L2.4 8l2.8 3M10.8 5l2.8 3-2.8 3M8.8 3.5l-1.6 9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
                         <span>Component studio</span>
                     </button>
@@ -47,7 +52,7 @@ __FNX_SETTINGS_CSS__
                         <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M2.6 11a5.8 5.8 0 1 1 10.8 0" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M8 9.2l2.7-2.9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="9.6" r="1.1" fill="currentColor"/></svg>
                         <span>Performance</span>
                     </button>
-                    <button type="button" class="nav-link" data-sec="sec-modes">
+                    <button type="button" class="nav-link geek-only" data-sec="sec-modes">
                         <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1.2" stroke="currentColor" stroke-width="1.35"/><path d="M9 4.8h4.5M2.5 11.2H7M9 11.2h4.5" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/><circle cx="11.2" cy="4.8" r="1.3" fill="currentColor"/></svg>
                         <span>Contextual modes</span>
                     </button>
@@ -59,7 +64,7 @@ __FNX_SETTINGS_CSS__
                         <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1.2" stroke="currentColor" stroke-width="1.35"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1.2" stroke="currentColor" stroke-width="1.35"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1.2" stroke="currentColor" stroke-width="1.35"/><rect x="9" y="9" width="4.5" height="4.5" rx="1.2" stroke="currentColor" stroke-width="1.35"/></svg>
                         <span>Shortcuts</span>
                     </button>
-                    <button type="button" class="nav-link desktop-only-sec" data-sec="sec-shortcuts">
+                    <button type="button" class="nav-link desktop-only-sec geek-only" data-sec="sec-shortcuts">
                         <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><rect x="2" y="3.5" width="12" height="9" rx="1.8" stroke="currentColor" stroke-width="1.4"/><path d="M5 6.8h1.2M8.2 6.8h2.8M5 9.6h6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
                         <span>Keybinds</span>
                     </button>
@@ -89,7 +94,7 @@ __FNX_SETTINGS_CSS__
                 </nav>
             </div>
 
-            <div class="sidebar-footer" id="sidebarFooterText">Fynexo Studio · v0.1.0</div>
+            <div class="sidebar-footer" id="sidebarFooterText">Fynexo · v0.1.0</div>
         </aside>
 
         <main class="workspace">
@@ -113,15 +118,16 @@ __FNX_SETTINGS_CSS__
                             <h2 class="sec-title">Appearance</h2>
                             <p class="sec-desc">Pick a built-in palette or import <code>*.json</code> themes.</p>
                         </div>
-                        <div class="sec-actions">
+                        <div class="sec-actions geek-only">
                             <input type="file" id="fileImportTheme" accept="application/json,text/plain" multiple style="display: none;">
                             <button type="button" class="action-btn" id="btnImportTheme">Import .json</button>
                             <button type="button" class="action-btn" id="btnExportTheme">Export .json</button>
+                            <button type="button" class="action-btn" id="btnExportFullTheme">Export Full Pack</button>
                             <button type="button" class="action-btn desktop-only-inline" id="btnOpenThemesDir">Open themes/</button>
                         </div>
                     </div>
 
-                    <div class="set-row">
+                    <div class="set-row geek-only">
                         <div class="set-meta">
                             <div class="set-label">Custom color palette</div>
                             <div class="set-hint">Override color tokens visually and export as standalone theme JSON.</div>
@@ -131,7 +137,7 @@ __FNX_SETTINGS_CSS__
                         </div>
                     </div>
 
-                    <div class="palette-studio" id="paletteStudio">
+                    <div class="palette-studio geek-only" id="paletteStudio">
                         <div class="set-block-head">
                             <div>
                                 <div class="set-label">Visual Color Designer</div>
@@ -140,17 +146,44 @@ __FNX_SETTINGS_CSS__
                             <div class="sec-actions">
                                 <input type="text" id="inputNewThemeName" class="text-input" placeholder="Theme name (e.g. Solarized)" style="width: 185px;">
                                 <button type="button" class="action-btn" id="btnSaveAsTheme">Save theme .json</button>
+                                <button type="button" class="action-btn" id="btnSaveFullThemePack">Save Full Pack</button>
                             </div>
                         </div>
                         <div class="color-tokens-grid" id="colorTokensGrid"></div>
                     </div>
 
+                    <div class="set-row">
+                        <div class="set-meta">
+                            <div class="set-label" id="lblThemeAutoMode">Auto day / night theme switching</div>
+                            <div class="set-hint" id="hintThemeAutoMode">Manually pick a theme, follow OS light/dark mode, or switch automatically on a daily schedule.</div>
+                        </div>
+                        <div class="set-ctrl" style="flex-wrap: wrap; gap: 6px; justify-content: flex-end;">
+                            <select id="selThemeScheduleMode" class="select-input" style="width: 132px;" aria-label="Auto theme mode">
+                                <option value="manual">Manual</option>
+                                <option value="system">Follow OS</option>
+                                <option value="schedule">Day / Night Schedule</option>
+                            </select>
+                            <select id="selThemeLightId" class="select-input" style="width: 112px; display: none;" aria-label="Day theme"></select>
+                            <select id="selThemeDarkId" class="select-input" style="width: 112px; display: none;" aria-label="Night theme"></select>
+                            <input type="number" id="inpThemeDayStart" class="text-input mono" min="0" max="23" value="7" style="width: 58px; display: none;" title="Day start hour (0-23)">
+                            <input type="number" id="inpThemeNightStart" class="text-input mono" min="0" max="23" value="19" style="width: 58px; display: none;" title="Night start hour (0-23)">
+                        </div>
+                    </div>
+
                     <div class="set-block">
                         <div class="set-block-head">
                             <div class="set-label">Themes</div>
-                            <button type="button" class="themes-dir-link" id="btnCopyThemesDir" title="Click to copy themes path"><code id="themesDirLabel">themes/</code></button>
+                            <button type="button" class="themes-dir-link geek-only" id="btnCopyThemesDir" title="Click to copy themes path"><code id="themesDirLabel">themes/</code></button>
                         </div>
                         <div class="theme-grid" id="themeGrid"></div>
+                    </div>
+
+                    <div class="standard-only-banner" id="bannerPowerAppearance">
+                        <div class="standard-only-banner-text">
+                            <div class="standard-only-banner-title" id="bannerPowerAppTitle">Want deeper visual customization?</div>
+                            <div class="standard-only-banner-desc" id="bannerPowerAppDesc">Unlock custom color tokens, fonts, vertical sidebar, glass blur, theme packs, and userChrome CSS.</div>
+                        </div>
+                        <button type="button" class="action-btn compact" id="btnUnlockPowerAppearance">Switch to Power mode →</button>
                     </div>
                 </section>
 
@@ -193,7 +226,7 @@ __FNX_SETTINGS_CSS__
                         </div>
                     </div>
 
-                    <div class="set-row align-top">
+                    <div class="set-row align-top geek-only">
                         <div class="set-meta">
                             <div class="set-label">User-Agent</div>
                             <div class="set-hint">Switch between System (recommended for daily use), Desktop, Mobile, or custom UA with synced Client Hints.</div>
@@ -261,7 +294,7 @@ __FNX_SETTINGS_CSS__
                         </div>
                     </div>
 
-                    <div class="set-row desktop-only-sec">
+                    <div class="set-row desktop-only-sec geek-only">
                         <div class="set-meta">
                             <div class="set-label">Window architecture</div>
                             <div class="set-hint">Multi-window (default) supports independent windows &amp; isolated InPrivate windows; Single-window keeps everything in one window.</div>
@@ -340,13 +373,69 @@ __FNX_SETTINGS_CSS__
                         </div>
                     </div>
 
-                    <div class="set-row">
+                    <div class="set-row align-top">
                         <div class="set-meta">
-                            <div class="set-label">Restore tabs &amp; scroll position</div>
-                            <div class="set-hint">Reopens previous tabs and restores scroll depth on launch.</div>
+                            <div class="set-label" id="lblStartupMode">Startup behavior &amp; fixed startup pages</div>
+                            <div class="set-hint" id="hintStartupMode">Choose whether launch restores previous tabs, opens a clean Start Page, or opens a custom set of URLs.</div>
                         </div>
-                        <div class="set-ctrl">
-                            <button type="button" id="btnRestoreToggle" class="fnx-switch on" role="switch" aria-checked="true" aria-label="Restore session"></button>
+                        <div class="set-ctrl-col" style="max-width: 360px; width: 100%;">
+                            <select id="selStartupMode" class="select-input" style="width: 100%;" aria-label="Startup behavior">
+                                <option value="restore">Restore previous session (default)</option>
+                                <option value="newtab">Open clean Start Page</option>
+                                <option value="urls">Open custom startup URLs</option>
+                            </select>
+                            <textarea id="inpStartupUrls" class="json-editor" style="min-height: 68px; display: none;" spellcheck="false" placeholder="https://github.com&#10;https://mail.google.com"></textarea>
+                        </div>
+                    </div>
+
+                    <div class="set-row align-top desktop-only-sec geek-only">
+                        <div class="set-meta">
+                            <div class="set-label" id="lblTabBehavior">Tab open position, close focus &amp; double-click</div>
+                            <div class="set-hint" id="hintTabBehavior">Fine-tune where new tabs open, which tab activates on close, double-click action, wheel switching, and hover cards.</div>
+                        </div>
+                        <div class="set-ctrl-col" style="max-width: 380px; width: 100%;">
+                            <div style="display: flex; flex-wrap: wrap; gap: 6px; width: 100%;">
+                                <select id="selNewTabPos" class="select-input" style="flex: 1; min-width: 118px;" aria-label="New tab position">
+                                    <option value="end">New tab: End</option>
+                                    <option value="after_active">New tab: After active</option>
+                                </select>
+                                <select id="selCloseTabFocus" class="select-input" style="flex: 1; min-width: 118px;" aria-label="Close tab focus">
+                                    <option value="right">Close focus: Right</option>
+                                    <option value="left">Close focus: Left</option>
+                                    <option value="mru">Close focus: Last active</option>
+                                </select>
+                                <select id="selTabDblClick" class="select-input" style="flex: 1; min-width: 118px;" aria-label="Double-click tab action">
+                                    <option value="none">Dbl-click: Off</option>
+                                    <option value="close">Dbl-click: Close</option>
+                                    <option value="reload">Dbl-click: Reload</option>
+                                    <option value="duplicate">Dbl-click: Duplicate</option>
+                                    <option value="pin">Dbl-click: Pin</option>
+                                    <option value="mute">Dbl-click: Mute</option>
+                                </select>
+                            </div>
+                            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                <span class="switch-status" id="lblWheelTabs">Wheel switch</span>
+                                <button type="button" id="btnWheelSwitchTabsToggle" class="fnx-switch" role="switch" aria-checked="false" aria-label="Wheel switch tabs"></button>
+                                <span class="switch-status" id="lblHoverCard" style="margin-left: 6px;">Hover preview</span>
+                                <button type="button" id="btnTabHoverPreviewToggle" class="fnx-switch on" role="switch" aria-checked="true" aria-label="Tab hover preview"></button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="set-row geek-only">
+                        <div class="set-meta">
+                            <div class="set-label" id="lblAddrDisplay">Address bar display &amp; live suggestions</div>
+                            <div class="set-hint" id="hintAddrDisplay">Toggle full URL (https:// + www), remote search autocomplete, security icon, and shortcut badge.</div>
+                        </div>
+                        <div class="set-ctrl" style="flex-wrap: wrap; gap: 8px;">
+                            <span class="switch-status" id="lblFullUrl">Full URL</span>
+                            <button type="button" id="btnShowFullUrlToggle" class="fnx-switch" role="switch" aria-checked="false" aria-label="Show full URL"></button>
+                            <span class="switch-status" id="lblSearchSuggest">Suggestions</span>
+                            <button type="button" id="btnSearchSuggestToggle" class="fnx-switch on" role="switch" aria-checked="true" aria-label="Search suggestions"></button>
+                            <span class="switch-status" id="lblAddrLock">Lock</span>
+                            <button type="button" id="btnShowAddrLockToggle" class="fnx-switch on" role="switch" aria-checked="true" aria-label="Show address lock"></button>
+                            <span class="switch-status" id="lblAddrHint">Hint</span>
+                            <button type="button" id="btnShowAddrHintToggle" class="fnx-switch on" role="switch" aria-checked="true" aria-label="Show address hint"></button>
                         </div>
                     </div>
 
@@ -360,7 +449,7 @@ __FNX_SETTINGS_CSS__
                         </div>
                     </div>
 
-                    <div class="set-row desktop-only-sec">
+                    <div class="set-row desktop-only-sec geek-only">
                         <div class="set-meta">
                             <div class="set-label">Developer Tools open mode (F12)</div>
                             <div class="set-hint">Choose whether pressing F12 or Inspect opens the built-in in-window Developer Drawer or a separate native WebView2 DevTools window.</div>
@@ -373,7 +462,7 @@ __FNX_SETTINGS_CSS__
                         </div>
                     </div>
 
-                    <div class="set-row" style="border-bottom: none;">
+                    <div class="set-row geek-only" style="border-bottom: none;">
                         <div class="set-meta">
                             <div class="set-label">Allow Console JS Eval &amp; Native DevTools</div>
                             <div class="set-hint">Enables executing expressions in DevDrawer Console REPL and opening native F12 DevTools in release builds. Keep off when browsing untrusted sites.</div>
@@ -397,7 +486,7 @@ __FNX_SETTINGS_CSS__
                             </div>
                         </div>
                     </div>
-                    <div class="set-block" style="border-top: 1px solid var(--fnx-hairline); margin-top: 8px; padding-top: 12px;">
+                    <div class="set-block geek-only" style="border-top: 1px solid var(--fnx-hairline); margin-top: 8px; padding-top: 12px;">
                         <div class="set-block-head">
                             <div>
                                 <div class="set-label" id="lblWorkspaces">Workspace snapshots</div>
@@ -411,7 +500,99 @@ __FNX_SETTINGS_CSS__
                                 <button type="button" class="action-btn compact" id="btnSaveWorkspace">Save current tabs</button>
                             </div>
                         </div>
-                    </div>                </section>
+                    </div>
+
+                    <div class="set-group-title geek-only" id="grpPowerWorkflows">Custom Gestures, Selection Actions &amp; Command Chains</div>
+                    <div class="set-block desktop-only-sec geek-only">
+                        <div class="set-block-head">
+                            <div>
+                                <div class="set-label" id="lblCustomGestures">Custom mouse gestures (right-click drag)</div>
+                                <div class="set-hint" id="hintCustomGestures">Remap any directional gesture or pick a custom gesture indicator accent color &amp; stroke width.</div>
+                            </div>
+                            <div class="sec-actions">
+                                <input type="color" id="inpGestureColor" value="#818cf8" title="Gesture accent color" style="width: 30px; height: 26px; padding: 2px; border-radius: var(--r-sm); border: 1px solid var(--fnx-border); background: var(--fnx-surface); cursor: pointer;">
+                                <input type="number" id="inpGestureWidth" class="text-input mono" min="1" max="8" value="3" style="width: 56px;" title="Border emphasis">
+                                <button type="button" class="action-btn compact" id="btnResetGestures">Reset</button>
+                            </div>
+                        </div>
+                        <div class="rc-table">
+                            <div class="rc-rows" id="gesturesTable"></div>
+                        </div>
+                    </div>
+
+                    <div class="set-block geek-only">
+                        <div class="set-block-head">
+                            <div>
+                                <div class="set-label" id="lblSelectionActions">Custom text-selection buttons &amp; context menu items</div>
+                                <div class="set-hint" id="hintSelectionActions">Add custom <code>{selection}</code> URL buttons to the selection floating bar and toggle built-in right-click menu items.</div>
+                            </div>
+                        </div>
+                        <div class="preset-row" style="justify-content: flex-start; margin-bottom: 8px;" id="ctxMenuVisibilityChips">
+                            <button type="button" class="preset-chip" data-ctx-item="translate">Translate</button>
+                            <button type="button" class="preset-chip" data-ctx-item="search">Search</button>
+                            <button type="button" class="preset-chip" data-ctx-item="open_link">Open Link</button>
+                            <button type="button" class="preset-chip" data-ctx-item="copy">Copy</button>
+                            <button type="button" class="preset-chip" data-ctx-item="block_element">Block Element</button>
+                        </div>
+                        <div class="rc-table">
+                            <div class="rc-rows" id="selectionActionsTable"></div>
+                            <div class="rc-add-row" style="flex-wrap: wrap;">
+                                <input type="text" id="inpSelActLabel" class="text-input" placeholder="Button label (e.g. DeepL)" style="max-width: 150px;">
+                                <input type="text" id="inpSelActUrl" class="text-input mono" placeholder="https://www.deepl.com/translator#auto/zh/{selection}" style="flex: 1; min-width: 220px;">
+                                <button type="button" class="action-btn compact" id="btnAddSelAct">+ Add</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="set-block geek-only">
+                        <div class="set-block-head">
+                            <div>
+                                <div class="set-label" id="lblWebPanels">Side Panel custom Web Panels &amp; dock side</div>
+                                <div class="set-hint" id="hintWebPanels">Pin any website (e.g. ChatGPT, DeepL, docs) inside the Side Panel (Alt+S) and choose left or right docking.</div>
+                            </div>
+                            <select id="selSidePanelSide" class="select-input" style="width: 126px;" aria-label="Side panel side">
+                                <option value="right">Dock Right</option>
+                                <option value="left">Dock Left</option>
+                            </select>
+                        </div>
+                        <div class="rc-table">
+                            <div class="rc-rows" id="webPanelsTable"></div>
+                            <div class="rc-add-row" style="flex-wrap: wrap;">
+                                <input type="text" id="inpWebPanelLabel" class="text-input" placeholder="Panel name (e.g. DeepL)" style="max-width: 150px;">
+                                <input type="text" id="inpWebPanelUrl" class="text-input mono" placeholder="https://www.deepl.com/translator" style="flex: 1; min-width: 200px;">
+                                <button type="button" class="action-btn compact" id="btnAddWebPanel">+ Pin Panel</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="set-block geek-only" style="border-bottom: none;">
+                        <div class="set-block-head">
+                            <div>
+                                <div class="set-label" id="lblCommandChains">Command Chains (one-click macros in Ctrl+K)</div>
+                                <div class="set-hint" id="hintCommandChains">Combine multiple actions into a single named macro accessible from the Command Palette.</div>
+                            </div>
+                            <button type="button" class="action-btn compact" id="btnAddSampleChain">+ Zen Reading Chain</button>
+                        </div>
+                        <div class="rc-table">
+                            <div class="rc-rows" id="commandChainsTable"></div>
+                            <div class="rc-add-row" style="flex-wrap: wrap;">
+                                <input type="text" id="inpChainName" class="text-input" placeholder="Macro name (e.g. Focus Mode)" style="max-width: 170px;">
+                                <select id="selChainStep1" class="select-input" style="width: 150px;"></select>
+                                <select id="selChainStep2" class="select-input" style="width: 150px;"></select>
+                                <select id="selChainStep3" class="select-input" style="width: 150px;"></select>
+                                <button type="button" class="action-btn compact" id="btnAddChain">+ Save Chain</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="standard-only-banner" id="bannerPowerGeneral">
+                        <div class="standard-only-banner-text">
+                            <div class="standard-only-banner-title" id="bannerPowerGenTitle">Need power-user controls?</div>
+                            <div class="standard-only-banner-desc" id="bannerPowerGenDesc">Unlock tab rules, User-Agent spoofing, custom mouse gestures, command chains, Web Panels, and DevTools.</div>
+                        </div>
+                        <button type="button" class="action-btn compact" id="btnUnlockPowerGeneral">Switch to Power mode →</button>
+                    </div>
+                </section>
 
                 <!-- 2B. Performance & RAM Tuner -->
                 <section class="sec-block" id="sec-performance">
@@ -664,7 +845,7 @@ __FNX_SETTINGS_CSS__
                         </div>
                     </div>
 
-                    <div class="set-block">
+                    <div class="set-block geek-only">
                         <div class="set-block-head">
                             <div>
                                 <div class="set-label">!Bang triggers</div>
@@ -719,7 +900,7 @@ __FNX_SETTINGS_CSS__
                             <h2 class="sec-title">Adblock shield</h2>
                             <p class="sec-desc">Core network ad &amp; tracker interception synced to <code>adblock.json</code> (independent of Built-in Extensions).</p>
                         </div>
-                        <div class="sec-actions">
+                        <div class="sec-actions geek-only">
                             <input type="file" id="fileImportAdblock" accept="application/json,text/plain" style="display: none;">
                             <button type="button" class="action-btn" id="btnImportAdblock">Import .json</button>
                             <button type="button" class="action-btn" id="btnExportAdblock">Export .json</button>
@@ -1653,6 +1834,194 @@ __FNX_SETTINGS_CSS__
                                     <input type="number" id="qsNtBlur" class="text-input mono" min="0" max="24" step="1" value="0" style="width: 68px;">
                                 </div>
                             </div>
+                        </div>
+
+                        <div class="set-group-title" id="grpGlobalDesignTokens">Global UI Design Tokens (Fonts · Radii · Glass · Controls)</div>
+                        <div class="set-row align-top">
+                            <div class="set-meta">
+                                <div class="set-label" id="lblUiFonts">Browser UI font families</div>
+                                <div class="set-hint" id="hintUiFonts">Customize interface sans &amp; monospace fonts across topbar, tabs, menus, and all internal pages. Leave blank for system default.</div>
+                            </div>
+                            <div class="set-ctrl set-ctrl-col" style="max-width: 380px; width: 100%;">
+                                <div style="display: flex; gap: 6px; width: 100%;">
+                                    <select id="qsUiFontSansPreset" class="select-input" style="flex: 1;" aria-label="Browser UI font preset">
+                                        <option value="">System Default (Inter / Segoe UI)</option>
+                                        <option value="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif">Clean CJK Sans</option>
+                                        <option value="'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', sans-serif">HarmonyOS / MiSans</option>
+                                        <option value="'LXGW WenKai', 'Noto Serif SC', Georgia, serif">Editorial / WenKai</option>
+                                        <option value="'JetBrains Mono', 'Cascadia Code', Consolas, monospace">Terminal Mono UI</option>
+                                        <option value="__custom__">Custom font stack...</option>
+                                    </select>
+                                    <button type="button" class="action-btn compact desktop-only-inline" id="btnOpenFontsDir">Open fonts/</button>
+                                    <button type="button" class="action-btn compact" id="btnResetDesignTokens">Reset tokens</button>
+                                </div>
+                                <input type="text" id="qsUiFontSans" class="text-input mono" spellcheck="false" placeholder="Sans font (e.g. 'Inter', 'Microsoft YaHei', sans-serif)" style="width: 100%;">
+                                <input type="text" id="qsUiFontMono" class="text-input mono" spellcheck="false" placeholder="Mono font (e.g. 'JetBrains Mono', 'Cascadia Code', monospace)" style="width: 100%;">
+                            </div>
+                        </div>
+                        <div class="set-row">
+                            <div class="set-meta">
+                                <div class="set-label" id="lblRadiusScale">Global corner radius scale</div>
+                                <div class="set-hint" id="hintRadiusScale">0.0x sharp brutalist · 1.0x studio default · 1.8x pill curves across HUD &amp; internal pages.</div>
+                            </div>
+                            <div class="set-ctrl" style="gap: 10px;">
+                                <input type="range" id="qsRadiusScale" min="0" max="2" step="0.1" value="1" style="width: 140px; accent-color: var(--fnx-accent);">
+                                <span class="ext-mem-tag" id="qsRadiusScaleVal">1.0x</span>
+                            </div>
+                        </div>
+                        <div class="set-row">
+                            <div class="set-meta">
+                                <div class="set-label" id="lblFontScale">Interface text size scale</div>
+                                <div class="set-hint" id="hintFontScale">Uniformly scale typography across tabs, menus, Start Page, and Settings (85% – 125%).</div>
+                            </div>
+                            <div class="set-ctrl" style="gap: 10px;">
+                                <input type="range" id="qsFontScale" min="0.85" max="1.25" step="0.05" value="1" style="width: 140px; accent-color: var(--fnx-accent);">
+                                <span class="ext-mem-tag" id="qsFontScaleVal">100%</span>
+                            </div>
+                        </div>
+                        <div class="set-row">
+                            <div class="set-meta">
+                                <div class="set-label" id="lblGlassMaterial">Frosted glass blur &amp; surface opacity</div>
+                                <div class="set-hint" id="hintGlassMaterial">Apply translucent backdrop blur to topbar, bottom dock, menus, and popovers.</div>
+                            </div>
+                            <div class="set-ctrl" style="flex-wrap: wrap; gap: 10px;">
+                                <input type="range" id="qsGlassBlur" min="0" max="28" step="2" value="0" style="width: 105px; accent-color: var(--fnx-accent);" title="Blur px">
+                                <span class="ext-mem-tag" id="qsGlassBlurVal">0px</span>
+                                <input type="range" id="qsSurfaceOpacity" min="55" max="100" step="5" value="100" style="width: 105px; accent-color: var(--fnx-accent);" title="Surface opacity %">
+                                <span class="ext-mem-tag" id="qsSurfaceOpacityVal">100%</span>
+                            </div>
+                        </div>
+                        <div class="set-row desktop-only-sec">
+                            <div class="set-meta">
+                                <div class="set-label" id="lblWinControlsStyle">Window control buttons &amp; InPrivate accent</div>
+                                <div class="set-hint" id="hintWinControlsStyle">Switch between Windows, macOS traffic lights, or minimal controls, left/right placement, plus custom InPrivate tint.</div>
+                            </div>
+                            <div class="set-ctrl" style="flex-wrap: wrap; gap: 8px;">
+                                <div class="seg-group" id="qsWinCtrlGroup">
+                                    <button type="button" class="seg-btn active" data-wctrl="windows">Windows</button>
+                                    <button type="button" class="seg-btn" data-wctrl="macos">macOS Dots</button>
+                                    <button type="button" class="seg-btn" data-wctrl="minimal">Minimal</button>
+                                </div>
+                                <div class="seg-group" id="qsWinCtrlPosGroup">
+                                    <button type="button" class="seg-btn active" data-wpos="right">Right</button>
+                                    <button type="button" class="seg-btn" data-wpos="left">Left</button>
+                                </div>
+                                <input type="color" id="qsIncogAccent" value="#8b5cf6" title="InPrivate accent color" style="width: 32px; height: 28px; padding: 2px; border-radius: var(--r-sm); border: 1px solid var(--fnx-border); background: var(--fnx-surface); cursor: pointer;">
+                            </div>
+                        </div>
+                        <div class="set-row desktop-only-sec">
+                            <div class="set-meta">
+                                <div class="set-label" id="lblLayoutFreedom">Docking, auto-expand sidebar &amp; auto-hide topbar</div>
+                                <div class="set-hint" id="hintLayoutFreedom">Dock topbar top/bottom, dock vertical tabs left/right, collapse vertical tabs to an Arc-style hover rail, or auto-hide topbar.</div>
+                            </div>
+                            <div class="set-ctrl" style="flex-wrap: wrap; gap: 8px;">
+                                <select id="qsDockPos" class="select-input" style="width: 112px;" aria-label="Topbar dock position">
+                                    <option value="top">Dock Top</option>
+                                    <option value="bottom">Dock Bottom</option>
+                                </select>
+                                <select id="qsVertSide" class="select-input" style="width: 118px;" aria-label="Vertical sidebar side">
+                                    <option value="left">Sidebar Left</option>
+                                    <option value="right">Sidebar Right</option>
+                                </select>
+                                <span class="switch-status" id="lblVertAutoExpand">Hover Rail</span>
+                                <button type="button" id="qsVertAutoExpandToggle" class="fnx-switch" role="switch" aria-checked="false" aria-label="Auto-expand vertical sidebar"></button>
+                                <span class="switch-status" id="lblTopbarAutoHide">Auto-Hide</span>
+                                <button type="button" id="qsTopbarAutoHideToggle" class="fnx-switch" role="switch" aria-checked="false" aria-label="Auto-hide desktop topbar"></button>
+                            </div>
+                        </div>
+                        <div class="set-row">
+                            <div class="set-meta">
+                                <div class="set-label" id="lblIconAndBrand">Icon stroke style, Win11 native backdrop &amp; brand name</div>
+                                <div class="set-hint" id="hintIconAndBrand">Customize SVG icon weight, enable Windows 11 Mica/Acrylic window material, or rename browser branding.</div>
+                            </div>
+                            <div class="set-ctrl" style="flex-wrap: wrap; gap: 8px;">
+                                <div class="seg-group" id="qsIconStyleGroup">
+                                    <button type="button" class="seg-btn" data-istyle="thin">Thin</button>
+                                    <button type="button" class="seg-btn active" data-istyle="regular">Regular</button>
+                                    <button type="button" class="seg-btn" data-istyle="bold">Bold</button>
+                                    <button type="button" class="seg-btn" data-istyle="rounded">Round</button>
+                                </div>
+                                <select id="qsBackdropSel" class="select-input desktop-only-inline" style="width: 122px;" aria-label="Windows 11 backdrop">
+                                    <option value="none">Backdrop: Off</option>
+                                    <option value="mica">Win11 Mica</option>
+                                    <option value="acrylic">Win11 Acrylic</option>
+                                    <option value="tabbed">Mica Tabbed</option>
+                                </select>
+                                <input type="text" id="qsBrandName" class="text-input" maxlength="32" placeholder="Brand (Fynexo)" style="width: 128px;">
+                            </div>
+                        </div>
+                        <div class="set-row">
+                            <div class="set-meta">
+                                <div class="set-label" id="lblScrollbarAndAnim">Global scrollbar style &amp; UI animation speed</div>
+                                <div class="set-hint" id="hintScrollbarAndAnim">Switch web/UI scrollbars to system default, thin accent, or hidden, and control transition speed (0x instant – 1.5x smooth).</div>
+                            </div>
+                            <div class="set-ctrl" style="flex-wrap: wrap; gap: 8px;">
+                                <select id="qsScrollbarStyle" class="select-input" style="width: 132px;" aria-label="Scrollbar style">
+                                    <option value="default">Scrollbar: Default</option>
+                                    <option value="thin">Scrollbar: Thin</option>
+                                    <option value="hidden">Scrollbar: Hidden</option>
+                                </select>
+                                <select id="qsAnimSpeed" class="select-input" style="width: 132px;" aria-label="Animation speed">
+                                    <option value="0">Motion: 0x Instant</option>
+                                    <option value="0.5">Motion: 0.5x Fast</option>
+                                    <option value="1">Motion: 1.0x Normal</option>
+                                    <option value="1.5">Motion: 1.5x Relaxed</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="set-row align-top">
+                            <div class="set-meta">
+                                <div class="set-label" id="lblReaderStudio">Reader Mode typography &amp; paper theme</div>
+                                <div class="set-hint" id="hintReaderStudio">Customize Reader Mode paper tint, font family, size (14–28px), line height, and column width.</div>
+                            </div>
+                            <div class="set-ctrl-col" style="max-width: 380px; width: 100%;">
+                                <div style="display: flex; flex-wrap: wrap; gap: 6px; width: 100%;">
+                                    <select id="qsReaderTheme" class="select-input" style="flex: 1;" aria-label="Reader theme">
+                                        <option value="auto">Theme: Auto</option>
+                                        <option value="paper">Theme: Paper</option>
+                                        <option value="sepia">Theme: Sepia</option>
+                                        <option value="dark">Theme: Dark</option>
+                                    </select>
+                                    <select id="qsReaderFont" class="select-input" style="flex: 1;" aria-label="Reader font">
+                                        <option value="sans">Font: Sans</option>
+                                        <option value="serif">Font: Serif</option>
+                                        <option value="mono">Font: Mono</option>
+                                    </select>
+                                </div>
+                                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11.5px; color: var(--fnx-muted);">
+                                    <span>px</span>
+                                    <input type="number" id="qsReaderSize" class="text-input mono" min="14" max="28" value="18" style="width: 60px;">
+                                    <span>LH</span>
+                                    <input type="number" id="qsReaderLineHeight" class="text-input mono" min="1.35" max="2.3" step="0.05" value="1.75" style="width: 66px;">
+                                    <span>W</span>
+                                    <input type="number" id="qsReaderWidth" class="text-input mono" min="520" max="1040" step="20" value="720" style="width: 72px;">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="set-group-title" id="grpFullCssStudio">Full CSS Studio (Unrestricted userChrome.css &amp; userPages.css)</div>
+                        <div class="set-block" style="border-bottom: none;">
+                            <div class="set-block-head" style="margin-bottom: 8px;">
+                                <div>
+                                    <div class="set-label" id="lblChromeCss">Browser Chrome CSS (<code>tokens.chrome_css</code>)</div>
+                                    <div class="set-hint" id="hintChromeCss">Injected at the end of the HUD Shadow DOM. Supports any selector, <code>:hover</code>, <code>::after</code>, <code>@keyframes</code>, tabs, menus, and toolbars.</div>
+                                </div>
+                                <div class="sec-actions">
+                                    <button type="button" class="action-btn compact" id="btnClearFullCss">Clear CSS</button>
+                                    <button type="button" class="action-btn compact" id="btnApplyFullCss">Apply CSS</button>
+                                </div>
+                            </div>
+                            <div class="preset-row" style="justify-content: flex-start; margin-bottom: 8px;" id="cssSnippetChips">
+                                <button type="button" class="preset-chip" data-css-snip="glow_tab">+ Glow Active Tab</button>
+                                <button type="button" class="preset-chip" data-css-snip="pill_addr">+ Pill Address Bar</button>
+                                <button type="button" class="preset-chip" data-css-snip="accent_line">+ Accent Top Hairline</button>
+                                <button type="button" class="preset-chip" data-css-snip="hide_tab_close">+ Minimal Tabs</button>
+                            </div>
+                            <textarea id="qsChromeCss" class="json-editor" style="min-height: 120px; margin-bottom: 12px;" spellcheck="false" placeholder="/* Example: .fnx-tab-item.active { box-shadow: 0 0 12px color-mix(in srgb, var(--fnx-accent) 45%, transparent); } */"></textarea>
+
+                            <div class="set-label" id="lblPagesCss" style="margin-bottom: 4px;">Internal Pages CSS (<code>tokens.pages_css</code>)</div>
+                            <div class="set-hint" id="hintPagesCss" style="margin-bottom: 6px;">Applies globally to Start Page, Settings, Bookmarks, History, and Downloads.</div>
+                            <textarea id="qsPagesCss" class="json-editor" style="min-height: 96px;" spellcheck="false" placeholder="/* Example: body { letter-spacing: 0.01em; } */"></textarea>
                         </div>
                     </div>
 

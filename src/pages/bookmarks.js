@@ -2,6 +2,7 @@
 
         const boot = __FNX_BOOT_JSON__ || {};
         let config = Object.assign({ language: 'zh' }, boot.config || {});
+        let styles = boot.styles || {};
         let activeTheme = boot.active_theme || {};
         let bookmarks = Array.isArray(boot.bookmarks) ? boot.bookmarks : [];
         let readingList = Array.isArray(boot.reading_list) ? boot.reading_list : [];
@@ -38,7 +39,8 @@
         }
 
         function applyTheme() {
-            const t = activeTheme || {};
+            const useCustom = !!(styles && styles.colors && styles.colors.use_custom_colors);
+            const t = useCustom ? (styles.colors || {}) : (activeTheme || {});
             const root = document.documentElement;
             const bg = t.bg || '#111218';
             const fg = t.fg || '#E6E9F2';
@@ -62,6 +64,7 @@
             root.style.setProperty('--bm-secondary', secondary);
             root.style.setProperty('--bm-hover', hover);
             root.style.setProperty('--bm-danger', danger);
+            if (typeof applyGlobalDesignTokens === 'function') applyGlobalDesignTokens(styles);
         }
 
         function formatHost(u) {
@@ -811,6 +814,7 @@
         window.__fynexo_on_settings_runtime__ = function (payload) {
             if (!payload) return;
             if (payload.config) config = Object.assign(config, payload.config);
+            if (payload.styles) styles = payload.styles;
             if (payload.active_theme) activeTheme = payload.active_theme;
             if (Array.isArray(payload.bookmarks)) bookmarks = payload.bookmarks;
             if (Array.isArray(payload.reading_list)) readingList = payload.reading_list;

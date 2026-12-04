@@ -22,6 +22,32 @@ pub struct BangItem {
     pub url: String,
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SelectionActionItem {
+    pub id: String,
+    pub label: String,
+    /// HTTP(S) URL template containing `{selection}`, e.g. `https://www.deepl.com/translator#auto/zh/{selection}`
+    pub url_template: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct CommandChainItem {
+    pub id: String,
+    pub name: String,
+    /// Ordered list of action keys executed sequentially by Command Palette / shortcuts.
+    pub steps: Vec<String>,
+    /// When true, renders a one-click button for this chain in the desktop topbar.
+    #[serde(default)]
+    pub pinned_to_topbar: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct WebPanelItem {
+    pub id: String,
+    pub label: String,
+    pub url: String,
+}
+
 pub fn default_search_engines() -> Vec<SearchEngineItem> {
     vec![
         SearchEngineItem {
@@ -137,6 +163,50 @@ fn default_proxy_mode() -> String {
 
 fn default_download_threads() -> u8 {
     8
+}
+
+fn default_theme_schedule_mode() -> String {
+    "manual".to_string()
+}
+
+fn default_theme_light_id() -> String {
+    "light".to_string()
+}
+
+fn default_theme_dark_id() -> String {
+    "dark".to_string()
+}
+
+fn default_theme_day_start() -> u8 {
+    7
+}
+
+fn default_theme_night_start() -> u8 {
+    19
+}
+
+fn default_gesture_trail_width() -> u8 {
+    3
+}
+
+fn default_new_tab_position() -> String {
+    "end".to_string()
+}
+
+fn default_close_tab_focus() -> String {
+    "right".to_string()
+}
+
+fn default_tab_dblclick_action() -> String {
+    "none".to_string()
+}
+
+fn default_side_panel_side() -> String {
+    "right".to_string()
+}
+
+fn default_startup_mode() -> String {
+    "restore".to_string()
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -461,6 +531,65 @@ pub struct AppConfig {
     /// Existing installs without this field deserialize as `true`; fresh `Default` starts `false` to show the welcome wizard once.
     #[serde(default = "default_true")]
     pub onboarding_completed: bool,
+    /// Automatic day/night theme switching: `"manual"` | `"system"` | `"schedule"`.
+    #[serde(default = "default_theme_schedule_mode")]
+    pub theme_schedule_mode: String,
+    #[serde(default = "default_theme_light_id")]
+    pub theme_light_id: String,
+    #[serde(default = "default_theme_dark_id")]
+    pub theme_dark_id: String,
+    #[serde(default = "default_theme_day_start")]
+    pub theme_day_start: u8,
+    #[serde(default = "default_theme_night_start")]
+    pub theme_night_start: u8,
+    /// Custom mouse gesture direction -> action map (empty = built-in defaults).
+    #[serde(default)]
+    pub gesture_bindings: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub gesture_trail_color: String,
+    #[serde(default = "default_gesture_trail_width")]
+    pub gesture_trail_width: u8,
+    /// Custom `{selection}` quick buttons rendered in the text selection floating toolbar.
+    #[serde(default)]
+    pub selection_actions: Vec<SelectionActionItem>,
+    /// Context menu action keys hidden by the user.
+    #[serde(default)]
+    pub hidden_context_menu_items: Vec<String>,
+    /// User-authored multi-step Command Chains surfaced in `Ctrl+K` Command Palette.
+    #[serde(default)]
+    pub command_chains: Vec<CommandChainItem>,
+    /// Tab behavior: `"end"` (default) | `"after_active"`.
+    #[serde(default = "default_new_tab_position")]
+    pub new_tab_position: String,
+    /// Tab focus after closing active tab: `"right"` (default) | `"left"` | `"mru"`.
+    #[serde(default = "default_close_tab_focus")]
+    pub close_tab_focus: String,
+    /// Double-click tab action: `"none"` | `"close"` | `"reload"` | `"duplicate"` | `"pin"` | `"mute"`.
+    #[serde(default = "default_tab_dblclick_action")]
+    pub tab_dblclick_action: String,
+    #[serde(default)]
+    pub wheel_switch_tabs: bool,
+    #[serde(default = "default_true")]
+    pub tab_hover_preview: bool,
+    /// Address bar display preferences.
+    #[serde(default)]
+    pub show_full_url: bool,
+    #[serde(default = "default_true")]
+    pub search_suggestions_enabled: bool,
+    #[serde(default = "default_true")]
+    pub show_addr_lock: bool,
+    #[serde(default = "default_true")]
+    pub show_addr_hint: bool,
+    /// Side Panel custom web panels & dock side (`"right"` | `"left"`).
+    #[serde(default)]
+    pub web_panels: Vec<WebPanelItem>,
+    #[serde(default = "default_side_panel_side")]
+    pub side_panel_side: String,
+    /// Startup behavior: `"restore"` (default) | `"newtab"` | `"urls"`.
+    #[serde(default = "default_startup_mode")]
+    pub startup_mode: String,
+    #[serde(default)]
+    pub startup_urls: Vec<String>,
 }
 
 impl Default for AppConfig {
@@ -532,6 +661,30 @@ impl Default for AppConfig {
             search_engines: default_search_engines(),
             bangs: default_bangs(),
             onboarding_completed: false,
+            theme_schedule_mode: default_theme_schedule_mode(),
+            theme_light_id: default_theme_light_id(),
+            theme_dark_id: default_theme_dark_id(),
+            theme_day_start: default_theme_day_start(),
+            theme_night_start: default_theme_night_start(),
+            gesture_bindings: std::collections::BTreeMap::new(),
+            gesture_trail_color: String::new(),
+            gesture_trail_width: default_gesture_trail_width(),
+            selection_actions: Vec::new(),
+            hidden_context_menu_items: Vec::new(),
+            command_chains: Vec::new(),
+            new_tab_position: default_new_tab_position(),
+            close_tab_focus: default_close_tab_focus(),
+            tab_dblclick_action: default_tab_dblclick_action(),
+            wheel_switch_tabs: false,
+            tab_hover_preview: true,
+            show_full_url: false,
+            search_suggestions_enabled: true,
+            show_addr_lock: true,
+            show_addr_hint: true,
+            web_panels: Vec::new(),
+            side_panel_side: default_side_panel_side(),
+            startup_mode: default_startup_mode(),
+            startup_urls: Vec::new(),
         }
     }
 }
@@ -997,5 +1150,49 @@ mod tests {
         let explicit_false: AppConfig =
             serde_json::from_str(r#"{"onboarding_completed":false}"#).unwrap();
         assert!(!explicit_false.onboarding_completed);
+    }
+
+    #[test]
+    fn custom_gestures_selection_actions_and_command_chains_roundtrip() {
+        let mut cfg = AppConfig::default();
+        cfg.theme_schedule_mode = "schedule".to_string();
+        cfg.theme_day_start = 8;
+        cfg.theme_night_start = 20;
+        cfg.gesture_bindings
+            .insert("DR".to_string(), "boss_key".to_string());
+        cfg.selection_actions.push(SelectionActionItem {
+            id: "deepl".to_string(),
+            label: "DeepL".to_string(),
+            url_template: "https://www.deepl.com/translator#auto/zh/{selection}".to_string(),
+        });
+        cfg.hidden_context_menu_items.push("block_element".to_string());
+        cfg.command_chains.push(CommandChainItem {
+            id: "zen".to_string(),
+            name: "Zen".to_string(),
+            steps: vec!["toggle_reader".to_string(), "toggle_force_dark".to_string()],
+            pinned_to_topbar: true,
+        });
+        cfg.web_panels.push(WebPanelItem {
+            id: "wp1".to_string(),
+            label: "DeepL".to_string(),
+            url: "https://www.deepl.com".to_string(),
+        });
+        cfg.startup_mode = "urls".to_string();
+        cfg.startup_urls = vec!["https://github.com".to_string()];
+        let raw = serde_json::to_string(&cfg).unwrap();
+        let parsed: AppConfig = serde_json::from_str(&raw).unwrap();
+        assert_eq!(parsed.theme_schedule_mode, "schedule");
+        assert_eq!(
+            parsed.gesture_bindings.get("DR").map(String::as_str),
+            Some("boss_key")
+        );
+        assert_eq!(parsed.selection_actions.len(), 1);
+        assert_eq!(parsed.hidden_context_menu_items, vec!["block_element"]);
+        assert_eq!(parsed.command_chains.len(), 1);
+        assert_eq!(parsed.command_chains[0].steps.len(), 2);
+        assert!(parsed.command_chains[0].pinned_to_topbar);
+        assert_eq!(parsed.web_panels.len(), 1);
+        assert_eq!(parsed.startup_mode, "urls");
+        assert_eq!(parsed.startup_urls, vec!["https://github.com"]);
     }
 }

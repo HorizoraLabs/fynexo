@@ -33,6 +33,32 @@ fn maybe_font_response(
     host: &str,
     path: &str,
 ) -> Option<wry::http::Response<std::borrow::Cow<'static, [u8]>>> {
+    if path == "/user-fonts.css" || path == "user-fonts.css" {
+        let css = crate::config::build_user_fonts_css().into_bytes();
+        return Some(
+            wry::http::Response::builder()
+                .header("Content-Type", "text/css; charset=utf-8")
+                .header("X-Content-Type-Options", "nosniff")
+                .header("Cache-Control", "no-store")
+                .header("Access-Control-Allow-Origin", "*")
+                .body(std::borrow::Cow::Owned(css))
+                .unwrap_or_else(|_| wry::http::Response::new(std::borrow::Cow::Borrowed(&b""[..]))),
+        );
+    }
+    if let Some(raw_fname) = path.strip_prefix("/user-fonts/") {
+        let decoded = raw_fname.replace("%20", " ");
+        if let Some((bytes, mime)) = crate::config::read_user_font_bytes(&decoded) {
+            return Some(
+                wry::http::Response::builder()
+                    .header("Content-Type", mime)
+                    .header("X-Content-Type-Options", "nosniff")
+                    .header("Cache-Control", "public, max-age=86400")
+                    .header("Access-Control-Allow-Origin", "*")
+                    .body(std::borrow::Cow::Owned(bytes))
+                    .unwrap_or_else(|_| wry::http::Response::new(std::borrow::Cow::Borrowed(&b""[..]))),
+            );
+        }
+    }
     let name = super::security::resolve_internal_font_route(host, path)?;
     let bytes: &'static [u8] = match name {
         "inter-latin.woff2" => FONT_INTER_LATIN,

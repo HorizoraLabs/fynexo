@@ -488,6 +488,124 @@ pub fn register_default_browser_and_open_settings() -> Result<(), String> {
     Err("Default browser registration is currently supported on Windows.".to_string())
 }
 
+/// Apply Windows 11 native DWM system backdrop (`none` | `mica` | `acrylic` | `tabbed`)
+/// and immersive dark titlebar polarity to a borderless `tao::window::Window`.
+/// Gracefully no-ops on Windows 10 or non-Windows platforms.
+#[cfg(target_os = "windows")]
+pub fn apply_window_backdrop(window: &tao::window::Window, backdrop: &str, is_dark: bool) {
+    use tao::platform::windows::WindowExtWindows;
+    #[repr(C)]
+    struct Margins {
+        cx_left_width: i32,
+        cx_right_width: i32,
+        cy_top_height: i32,
+        cy_bottom_height: i32,
+    }
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: isize,
+            dw_attribute: u32,
+            pv_attribute: *const core::ffi::c_void,
+            cb_attribute: u32,
+        ) -> i32;
+        fn DwmExtendFrameIntoClientArea(hwnd: isize, p_mar_inset: *const Margins) -> i32;
+    }
+
+    const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
+    const DWMWA_SYSTEMBACKDROP_TYPE: u32 = 38;
+    const DWMSBT_NONE: i32 = 1;
+    const DWMSBT_MAINWINDOW: i32 = 2; // Mica
+    const DWMSBT_TRANSIENTWINDOW: i32 = 3; // Acrylic
+    const DWMSBT_TABBEDWINDOW: i32 = 4; // Mica Alt / Tabbed
+
+    let hwnd = window.hwnd();
+    let dark_val: i32 = if is_dark { 1 } else { 0 };
+    let backdrop_val: i32 = match backdrop.trim().to_ascii_lowercase().as_str() {
+        "mica" => DWMSBT_MAINWINDOW,
+        "acrylic" => DWMSBT_TRANSIENTWINDOW,
+        "tabbed" | "mica_alt" => DWMSBT_TABBEDWINDOW,
+        _ => DWMSBT_NONE,
+    };
+    let margins = if backdrop_val != DWMSBT_NONE {
+        Margins {
+            cx_left_width: -1,
+            cx_right_width: -1,
+            cy_top_height: -1,
+            cy_bottom_height: -1,
+        }
+    } else {
+        Margins {
+            cx_left_width: 0,
+            cx_right_width: 0,
+            cy_top_height: 0,
+            cy_bottom_height: 0,
+        }
+    };
+
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            (&dark_val as *const i32).cast(),
+            std::mem::size_of::<i32>() as u32,
+        );
+        let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_SYSTEMBACKDROP_TYPE,
+            (&backdrop_val as *const i32).cast(),
+            std::mem::size_of::<i32>() as u32,
+        );
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn apply_window_backdrop(_window: &tao::window::Window, _backdrop: &str, _is_dark: bool) {}
+
+/// Query Windows HKCU `AppsUseLightTheme` registry key (`true` when OS dark mode is active).
+#[cfg(target_os = "windows")]
+pub fn system_prefers_dark_mode() -> bool {
+    use windows::core::w;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
+    };
+    unsafe {
+        let mut hkey = HKEY::default();
+        let ok = RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
+            Some(0),
+            KEY_READ,
+            &mut hkey,
+        );
+        if ok.is_err() {
+            return true;
+        }
+        let mut data: u32 = 0;
+        let mut size: u32 = std::mem::size_of::<u32>() as u32;
+        let q = RegQueryValueExW(
+            hkey,
+            w!("AppsUseLightTheme"),
+            None,
+            None,
+            Some((&mut data as *mut u32).cast::<u8>()),
+            Some(&mut size),
+        );
+        let _ = RegCloseKey(hkey);
+        if q.is_ok() {
+            data == 0
+        } else {
+            true
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn system_prefers_dark_mode() -> bool {
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

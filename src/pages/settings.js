@@ -462,6 +462,7 @@
 
             const customCssEl = document.getElementById('__fynexo_settings_custom_css__');
             if (customCssEl) customCssEl.textContent = sp.custom_css || '';
+            if (typeof applyGlobalDesignTokens === 'function') applyGlobalDesignTokens(styles);
 
             setSwitchState('btnCustomColorsToggle', useCustom);
 
@@ -602,6 +603,13 @@
                 activeTag.className = 'theme-active-tag';
                 activeTag.textContent = isZh() ? '使用中' : 'Active';
                 nameWrap.appendChild(nm);
+                if (item.styles) {
+                    const packTag = document.createElement('span');
+                    packTag.className = 'ext-mem-tag';
+                    packTag.style.marginLeft = '4px';
+                    packTag.textContent = isZh() ? '整包' : 'Pack';
+                    nameWrap.appendChild(packTag);
+                }
                 nameWrap.appendChild(activeTag);
 
                 const rightWrap = document.createElement('span');
@@ -3041,12 +3049,24 @@
 
             const searchInp = document.getElementById('inputSettingsSearch');
             if (searchInp) {
-                searchInp.placeholder = zh
-                    ? '搜索设置、快捷键、UA...'
-                    : 'Search settings...';
+                searchInp.placeholder = zh ? '搜索设置...' : 'Search settings...';
             }
+            const isPowerTier = document.documentElement.dataset.settingsTier === 'power';
+            const btnTierStd = document.getElementById('btnTierStandard');
+            const btnTierPow = document.getElementById('btnTierPower');
+            if (btnTierStd) btnTierStd.textContent = zh ? '简洁' : 'Standard';
+            if (btnTierPow) btnTierPow.textContent = zh ? '极客' : 'Power';
+            setPlainRowI18n(document.getElementById('bannerPowerAppTitle'), '想要更深度的外观自定义？', 'Want deeper visual customization?');
+            setPlainRowI18n(document.getElementById('bannerPowerAppDesc'), '切换到极客模式可解锁自定义调色盘、字体、左侧竖排边栏、毛玻璃、主题包与 userChrome CSS。', 'Unlock custom color tokens, fonts, vertical sidebar, glass blur, theme packs, and userChrome CSS.');
+            setPlainRowI18n(document.getElementById('btnUnlockPowerAppearance'), '切换到极客模式 →', 'Switch to Power mode →');
+            setPlainRowI18n(document.getElementById('bannerPowerGenTitle'), '需要更丰富的极客控制？', 'Need power-user controls?');
+            setPlainRowI18n(document.getElementById('bannerPowerGenDesc'), '解锁标签行为策略、UA 伪装、自定义鼠标手势、命令链、侧边栏 Web Panels 与开发者工具。', 'Unlock tab rules, User-Agent spoofing, custom mouse gestures, command chains, Web Panels, and DevTools.');
+            setPlainRowI18n(document.getElementById('btnUnlockPowerGeneral'), '切换到极客模式 →', 'Switch to Power mode →');
             const footerEl = document.getElementById('sidebarFooterText');
-            if (footerEl) footerEl.textContent = zh ? 'Fynexo Studio 工作室 · v0.1.0' : 'Fynexo Studio · v0.1.0';
+            if (footerEl) {
+                const bn = String((styles && styles.tokens && styles.tokens.brand_name) || '').trim() || 'Fynexo';
+                footerEl.textContent = isPowerTier ? `${bn} Studio · v${appVersion}` : `${bn} · v${appVersion}`;
+            }
 
             const navGroups = document.querySelectorAll('.nav-group-label');
             const zhGroups = ['界面与外观', '日常浏览', '隐私与拦截'];
@@ -3058,17 +3078,35 @@
             Object.keys(SECTION_I18N).forEach((secId) => {
                 const info = SECTION_I18N[secId];
                 const navBtn = document.querySelector(`.nav-link[data-sec="${secId}"] span:not(.nav-pill-count):not(.nav-search-badge)`);
-                if (navBtn) navBtn.textContent = zh ? info.navZh : info.navEn;
+                if (navBtn) {
+                    if (secId === 'sec-search' && !isPowerTier) {
+                        navBtn.textContent = zh ? '搜索引擎' : 'Search';
+                    } else {
+                        navBtn.textContent = zh ? info.navZh : info.navEn;
+                    }
+                }
 
                 const secEl = document.getElementById(secId);
                 if (!secEl) return;
                 const titleEl = secEl.querySelector('.sec-title');
-                if (titleEl) titleEl.textContent = zh ? info.titleZh : info.titleEn;
+                if (titleEl) {
+                    if (secId === 'sec-search' && !isPowerTier) {
+                        titleEl.textContent = zh ? '搜索引擎' : 'Search';
+                    } else {
+                        titleEl.textContent = zh ? info.titleZh : info.titleEn;
+                    }
+                }
 
                 const descEl = secEl.querySelector('.sec-desc');
                 if (descEl) {
                     if (secId === 'sec-styles' && descEl.firstChild && descEl.firstChild.nodeType === 3) {
                         descEl.firstChild.textContent = zh ? info.prefixZh : info.prefixEn;
+                    } else if (!isPowerTier && secId === 'sec-appearance') {
+                        setRichI18nText(descEl, '挑选喜欢的界面主题，或设置跟随系统日夜自动切换。', 'Pick a theme palette or follow your system light and dark mode.', zh);
+                    } else if (!isPowerTier && secId === 'sec-general') {
+                        setRichI18nText(descEl, '管理界面语言、启动页、字体缩放、下载位置与网页翻译。', 'Manage language, startup page, zoom, downloads, and translation.', zh);
+                    } else if (!isPowerTier && secId === 'sec-search') {
+                        setRichI18nText(descEl, '选择或添加你常用的默认搜索引擎。', 'Choose or add your preferred default search engine.', zh);
                     } else if (info.descZh && info.descEn && descEl.id !== 'shortcutsHint') {
                         setRichI18nText(descEl, info.descZh, info.descEn, zh);
                     }
@@ -3098,7 +3136,6 @@
                 ['inputHomepage', '新标签起始页网址', 'New tab homepage', '打开新标签页时默认加载的页面地址'],
                 ['uaModeGroup', '浏览器身份标识 (User-Agent)', 'User-Agent', '实时切换系统默认（日常推荐）、桌面 Chrome、手机或自定义 UA，并同步伪装 Client Hints 指纹'],
                 ['btnZoomOut', '默认网页缩放比例', 'Default page zoom', '所有浏览标签页的基础缩放大小'],
-                ['btnRestoreToggle', '重启恢复上次标签与滚动位置', 'Restore tabs & scroll position', '重新启动浏览器时自动恢复上次未关闭的网页及浏览位置'],
                 ['btnConfirmCloseToggle', '关闭窗口前弹出确认提示（防误触）', 'Confirm before closing window', '点击窗口关闭按钮或按 Alt+F4 时弹出小型确认框，避免误关浏览器窗口（可在弹窗内勾选不再提示）'],
                 ['devtoolsModeGroup', '开发者工具打开方式 (F12)', 'Developer Tools open mode (F12)', '选择按 F12 或“检查元素”时，在当前窗口底部内嵌打开 DevDrawer，还是弹出原生 WebView2 独立新窗口'],
                 ['btnAllowPageEvalToggle', '允许控制台 JS 执行与原生 DevTools', 'Allow Console JS Eval & Native DevTools', '开启后可在 DevDrawer 控制台执行交互式 JS 表达式，并在 Release 构建中打开 F12 原生开发者工具（默认关闭以防恶意脚本滥用）'],
@@ -3140,8 +3177,10 @@
             // Appearance section buttons, Palette Studio & Themes
             setPlainRowI18n(document.getElementById('btnImportTheme'), '导入 .json', 'Import .json');
             setPlainRowI18n(document.getElementById('btnExportTheme'), '导出 .json', 'Export .json');
+            setPlainRowI18n(document.getElementById('btnExportFullTheme'), '导出完整主题包', 'Export Full Pack');
             setPlainRowI18n(document.getElementById('btnOpenThemesDir'), '打开 themes/', 'Open themes/');
-            setPlainRowI18n(document.getElementById('btnSaveAsTheme'), '保存主题 .json', 'Save theme .json');
+            setPlainRowI18n(document.getElementById('btnSaveAsTheme'), '保存配色 .json', 'Save theme .json');
+            setPlainRowI18n(document.getElementById('btnSaveFullThemePack'), '保存完整主题包', 'Save Full Pack');
             const newThemeInp = document.getElementById('inputNewThemeName');
             if (newThemeInp) newThemeInp.placeholder = zh ? '主题名称（例如 Solarized）' : 'Theme name (e.g. Solarized)';
             const palStudioHead = document.querySelector('#paletteStudio .set-block-head');
@@ -3503,7 +3542,6 @@
                     ? `Blocks 65+ built-in ad/telemetry domains plus custom rules (${blockedAds} blocked this session).`
                     : 'Network ad & tracker interception is currently paused.');
 
-            setSwitchState('btnRestoreToggle', config.restore_session !== false);
             setSwitchState('btnConfirmCloseToggle', config.confirm_window_close !== false);
             const dtMode = String(config.devtools_mode || 'docked').toLowerCase() === 'window' ? 'window' : 'docked';
             document.querySelectorAll('#devtoolsModeGroup .seg-btn').forEach((b) => {
@@ -3534,6 +3572,225 @@
             setSwitchState('qsBtnCopyToggle', tb.show_copy_btn !== false);
             setSwitchState('qsBtnStarToggle', tb.show_star_btn !== false);
             setSwitchState('qsBtnShieldToggle', tb.show_shield_btn !== false);
+
+            // Sync Global UI Design Tokens & Full CSS Studio
+            const tk = (styles && styles.tokens) || {};
+            const uiSansPreset = document.getElementById('qsUiFontSansPreset');
+            const uiSansInp = document.getElementById('qsUiFontSans');
+            const uiMonoInp = document.getElementById('qsUiFontMono');
+            const curSans = String(tk.font_sans || '').trim();
+            if (uiSansPreset) {
+                const matchOpt = Array.from(uiSansPreset.options).find((o) => o.value === curSans);
+                uiSansPreset.value = matchOpt ? curSans : (curSans ? '__custom__' : '');
+            }
+            if (uiSansInp) setInputIfNotFocused('qsUiFontSans', curSans);
+            if (uiMonoInp) setInputIfNotFocused('qsUiFontMono', String(tk.font_mono || '').trim());
+
+            const rVal = Number.isFinite(Number(tk.radius_scale)) ? Math.max(0, Math.min(2, Number(tk.radius_scale))) : 1;
+            const rSlider = document.getElementById('qsRadiusScale');
+            const rLbl = document.getElementById('qsRadiusScaleVal');
+            if (rSlider && document.activeElement !== rSlider) rSlider.value = String(rVal);
+            if (rLbl) rLbl.textContent = rVal.toFixed(1) + 'x';
+
+            const fVal = Number.isFinite(Number(tk.font_size_scale)) ? Math.max(0.85, Math.min(1.25, Number(tk.font_size_scale))) : 1;
+            const fSlider = document.getElementById('qsFontScale');
+            const fLbl = document.getElementById('qsFontScaleVal');
+            if (fSlider && document.activeElement !== fSlider) fSlider.value = String(fVal);
+            if (fLbl) fLbl.textContent = Math.round(fVal * 100) + '%';
+
+            const gBlur = Number.isFinite(Number(tk.glass_blur)) ? Math.max(0, Math.min(28, Math.round(Number(tk.glass_blur)))) : 0;
+            const gSlider = document.getElementById('qsGlassBlur');
+            const gLbl = document.getElementById('qsGlassBlurVal');
+            if (gSlider && document.activeElement !== gSlider) gSlider.value = String(gBlur);
+            if (gLbl) gLbl.textContent = gBlur + 'px';
+
+            const sOp = Number.isFinite(Number(tk.surface_opacity)) ? Math.max(55, Math.min(100, Math.round(Number(tk.surface_opacity)))) : 100;
+            const sSlider = document.getElementById('qsSurfaceOpacity');
+            const sLbl = document.getElementById('qsSurfaceOpacityVal');
+            if (sSlider && document.activeElement !== sSlider) sSlider.value = String(sOp);
+            if (sLbl) sLbl.textContent = sOp + '%';
+
+            const curWctrl = String(tk.window_controls_style || 'windows').toLowerCase();
+            document.querySelectorAll('#qsWinCtrlGroup .seg-btn').forEach((b) => {
+                b.classList.toggle('active', b.dataset.wctrl === curWctrl);
+            });
+            const curWpos = String(tk.window_controls_position || 'right').toLowerCase();
+            document.querySelectorAll('#qsWinCtrlPosGroup .seg-btn').forEach((b) => {
+                b.classList.toggle('active', b.dataset.wpos === curWpos);
+            });
+            const curIconSt = String(tk.icon_style || 'regular').toLowerCase();
+            document.querySelectorAll('#qsIconStyleGroup .seg-btn').forEach((b) => {
+                b.classList.toggle('active', b.dataset.istyle === curIconSt);
+            });
+            const bdSel = document.getElementById('qsBackdropSel');
+            if (bdSel) bdSel.value = ['mica', 'acrylic', 'tabbed'].includes(String(tk.window_backdrop || '').toLowerCase()) ? String(tk.window_backdrop).toLowerCase() : 'none';
+            setInputIfNotFocused('qsBrandName', String(tk.brand_name || ''));
+            const sbSel = document.getElementById('qsScrollbarStyle');
+            if (sbSel) sbSel.value = ['thin', 'hidden'].includes(String(tk.scrollbar_style || '').toLowerCase()) ? String(tk.scrollbar_style).toLowerCase() : 'default';
+            const animSel = document.getElementById('qsAnimSpeed');
+            if (animSel) {
+                const aspd = Number.isFinite(Number(tk.animation_speed)) ? Number(tk.animation_speed) : 1;
+                animSel.value = aspd === 0 ? '0' : aspd <= 0.6 ? '0.5' : aspd >= 1.3 ? '1.5' : '1';
+            }
+            const rd = (styles && styles.reader) || {};
+            const rdTh = document.getElementById('qsReaderTheme');
+            if (rdTh) rdTh.value = ['paper', 'sepia', 'dark'].includes(String(rd.theme || '').toLowerCase()) ? String(rd.theme).toLowerCase() : 'auto';
+            const rdFf = document.getElementById('qsReaderFont');
+            if (rdFf) rdFf.value = ['serif', 'mono'].includes(String(rd.font_family || '').toLowerCase()) ? String(rd.font_family).toLowerCase() : 'sans';
+            setInputIfNotFocused('qsReaderSize', String(rd.font_size || 18));
+            setInputIfNotFocused('qsReaderLineHeight', String(rd.line_height || 1.75));
+            setInputIfNotFocused('qsReaderWidth', String(rd.max_width || 720));
+
+            // Sync Tab Behavior, Address Bar Display & Startup Mode
+            const selStartup = document.getElementById('selStartupMode');
+            const inpStartupUrls = document.getElementById('inpStartupUrls');
+            const rawStartMode = String(config.startup_mode || '').toLowerCase();
+            const curStartMode = (rawStartMode === 'newtab' || rawStartMode === 'urls')
+                ? rawStartMode
+                : (config.restore_session === false ? 'newtab' : 'restore');
+            if (selStartup) selStartup.value = curStartMode;
+            if (inpStartupUrls) {
+                inpStartupUrls.style.display = curStartMode === 'urls' ? 'block' : 'none';
+                if (document.activeElement !== inpStartupUrls) {
+                    inpStartupUrls.value = (Array.isArray(config.startup_urls) ? config.startup_urls : []).join('\n');
+                }
+            }
+            const selNtPos = document.getElementById('selNewTabPos');
+            if (selNtPos) selNtPos.value = config.new_tab_position === 'after_active' ? 'after_active' : 'end';
+            const selCloseFoc = document.getElementById('selCloseTabFocus');
+            if (selCloseFoc) selCloseFoc.value = ['left', 'mru'].includes(String(config.close_tab_focus || '').toLowerCase()) ? String(config.close_tab_focus).toLowerCase() : 'right';
+            const selDbl = document.getElementById('selTabDblClick');
+            if (selDbl) selDbl.value = ['close', 'reload', 'duplicate', 'pin', 'mute'].includes(String(config.tab_dblclick_action || '').toLowerCase()) ? String(config.tab_dblclick_action).toLowerCase() : 'none';
+            setSwitchState('btnWheelSwitchTabsToggle', !!config.wheel_switch_tabs);
+            setSwitchState('btnTabHoverPreviewToggle', config.tab_hover_preview !== false);
+            setSwitchState('btnShowFullUrlToggle', !!config.show_full_url);
+            setSwitchState('btnSearchSuggestToggle', config.search_suggestions_enabled !== false);
+            setSwitchState('btnShowAddrLockToggle', config.show_addr_lock !== false);
+            setSwitchState('btnShowAddrHintToggle', config.show_addr_hint !== false);
+            const selSpSide = document.getElementById('selSidePanelSide');
+            if (selSpSide) selSpSide.value = String(config.side_panel_side || 'right').toLowerCase() === 'left' ? 'left' : 'right';
+            const dockSel = document.getElementById('qsDockPos');
+            if (dockSel) dockSel.value = String(tb.dock_position || 'top').toLowerCase() === 'bottom' ? 'bottom' : 'top';
+            const vertSideSel = document.getElementById('qsVertSide');
+            if (vertSideSel) vertSideSel.value = String(tb.vertical_side || 'left').toLowerCase() === 'right' ? 'right' : 'left';
+            setSwitchState('qsVertAutoExpandToggle', !!tb.vertical_auto_expand);
+            setSwitchState('qsTopbarAutoHideToggle', !!tb.auto_hide);
+
+            // Sync Auto Day/Night Theme selector
+            const autoModeSel = document.getElementById('selThemeScheduleMode');
+            const lightSel = document.getElementById('selThemeLightId');
+            const darkSel = document.getElementById('selThemeDarkId');
+            const dayInp = document.getElementById('inpThemeDayStart');
+            const nightInp = document.getElementById('inpThemeNightStart');
+            const curAutoMode = ['system', 'schedule'].includes(String(config.theme_schedule_mode || '').toLowerCase())
+                ? String(config.theme_schedule_mode).toLowerCase()
+                : 'manual';
+            if (autoModeSel) autoModeSel.value = curAutoMode;
+            const fillThemeOpts = (sel, curId) => {
+                if (!sel) return;
+                sel.textContent = '';
+                (themes || []).forEach((th) => {
+                    const opt = document.createElement('option');
+                    opt.value = th.id;
+                    opt.textContent = th.name || th.id;
+                    sel.appendChild(opt);
+                });
+                sel.value = curId;
+            };
+            fillThemeOpts(lightSel, config.theme_light_id || 'light');
+            fillThemeOpts(darkSel, config.theme_dark_id || 'dark');
+            if (lightSel) lightSel.style.display = curAutoMode !== 'manual' ? '' : 'none';
+            if (darkSel) darkSel.style.display = curAutoMode !== 'manual' ? '' : 'none';
+            if (dayInp) {
+                dayInp.style.display = curAutoMode === 'schedule' ? '' : 'none';
+                if (document.activeElement !== dayInp) dayInp.value = String(config.theme_day_start ?? 7);
+            }
+            if (nightInp) {
+                nightInp.style.display = curAutoMode === 'schedule' ? '' : 'none';
+                if (document.activeElement !== nightInp) nightInp.value = String(config.theme_night_start ?? 19);
+            }
+            if (typeof renderPowerWorkflowsStudio === 'function') renderPowerWorkflowsStudio();
+            const incogPick = document.getElementById('qsIncogAccent');
+            if (incogPick && document.activeElement !== incogPick) {
+                incogPick.value = /^#[0-9a-f]{6}$/i.test(String(tk.incognito_accent || '')) ? tk.incognito_accent : '#8b5cf6';
+            }
+            const chromeCssEl = document.getElementById('qsChromeCss');
+            if (chromeCssEl && document.activeElement !== chromeCssEl) chromeCssEl.value = String(tk.chrome_css || '');
+            const pagesCssEl = document.getElementById('qsPagesCss');
+            if (pagesCssEl && document.activeElement !== pagesCssEl) pagesCssEl.value = String(tk.pages_css || '');
+
+            // Bilingual labels for Global Design Tokens & Full CSS Studio
+            const zhTokens = isZh();
+            setPlainRowI18n(document.getElementById('grpGlobalDesignTokens'), '全局 UI 设计变量（字体 · 圆角 · 毛玻璃 · 窗口按钮）', 'Global UI Design Tokens (Fonts · Radii · Glass · Controls)');
+            setPlainRowI18n(document.getElementById('lblUiFonts'), '浏览器界面字体家族', 'Browser UI font families');
+            setPlainRowI18n(document.getElementById('hintUiFonts'), '自定义顶栏、标签、菜单与所有内置页的正文/等宽字体；留空则保持默认布局字体。', 'Customize interface sans & monospace fonts across topbar, tabs, menus, and all internal pages. Leave blank for system default.');
+            setPlainRowI18n(document.getElementById('btnResetDesignTokens'), '重置变量', 'Reset tokens');
+            setPlainRowI18n(document.getElementById('lblRadiusScale'), '全局圆角缩放倍率', 'Global corner radius scale');
+            setPlainRowI18n(document.getElementById('hintRadiusScale'), '0.0x 极简直角 · 1.0x 默认比例 · 1.8x 圆润胶囊风格，全局同步 HUD 与内置页。', '0.0x sharp brutalist · 1.0x studio default · 1.8x pill curves across HUD & internal pages.');
+            setPlainRowI18n(document.getElementById('lblFontScale'), '界面字号整体缩放', 'Interface text size scale');
+            setPlainRowI18n(document.getElementById('hintFontScale'), '统一缩放标签栏、菜单、起始页与设置页的字体大小（85% – 125%）。', 'Uniformly scale typography across tabs, menus, Start Page, and Settings (85% – 125%).');
+            setPlainRowI18n(document.getElementById('lblGlassMaterial'), '全局毛玻璃模糊与透明度', 'Frosted glass blur & surface opacity');
+            setPlainRowI18n(document.getElementById('hintGlassMaterial'), '为顶栏、底栏、命令框、右键菜单与弹窗开启半透明背景模糊效果。', 'Apply translucent backdrop blur to topbar, bottom dock, menus, and popovers.');
+            setPlainRowI18n(document.getElementById('lblWinControlsStyle'), '窗口控制按钮风格与无痕强调色', 'Window control buttons & InPrivate accent');
+            setPlainRowI18n(document.getElementById('hintWinControlsStyle'), '自由切换 Windows、macOS 红黄绿圆点或极简按钮风格，并自定义无痕模式主色。', 'Switch between Windows, macOS traffic lights, or minimal controls, plus custom InPrivate tint.');
+            setPlainRowI18n(document.getElementById('grpFullCssStudio'), '完全自由 CSS 工作台（userChrome.css & userPages.css）', 'Full CSS Studio (Unrestricted userChrome.css & userPages.css)');
+            setRichI18nText(document.getElementById('lblChromeCss'), '浏览器壳全局 CSS (`tokens.chrome_css`)', 'Browser Chrome CSS (`tokens.chrome_css`)', zhTokens);
+            setRichI18nText(document.getElementById('hintChromeCss'), '直接注入 HUD Shadow DOM 末尾，支持任意选择器、`:hover`、`::after`、`@keyframes` 动画，可完全重写标签、菜单、工具栏与按钮样式。', 'Injected at the end of the HUD Shadow DOM. Supports any selector, `:hover`, `::after`, `@keyframes`, tabs, menus, and toolbars.', zhTokens);
+            setRichI18nText(document.getElementById('lblPagesCss'), '全部内置页全局 CSS (`tokens.pages_css`)', 'Internal Pages CSS (`tokens.pages_css`)', zhTokens);
+            setPlainRowI18n(document.getElementById('hintPagesCss'), '同时作用于起始页、设置页、书签页、历史记录与下载管理。', 'Applies globally to Start Page, Settings, Bookmarks, History, and Downloads.');
+            setPlainRowI18n(document.getElementById('btnApplyFullCss'), '应用 CSS', 'Apply CSS');
+            setPlainRowI18n(document.getElementById('btnClearFullCss'), '清空 CSS', 'Clear CSS');
+            setPlainRowI18n(document.getElementById('btnOpenFontsDir'), '打开 fonts/', 'Open fonts/');
+            setPlainRowI18n(document.getElementById('lblThemeAutoMode'), '自动日夜 / 跟随系统切换主题', 'Auto day / night theme switching');
+            setPlainRowI18n(document.getElementById('hintThemeAutoMode'), '可手动选主题、自动跟随操作系统深浅色，或按早晚时间段自动切换两套主题。', 'Manually pick a theme, follow OS light/dark mode, or switch automatically on a daily schedule.');
+            setPlainRowI18n(document.getElementById('lblLayoutFreedom'), '停靠方位、边栏自动展开与顶栏自动隐藏', 'Docking, auto-expand sidebar & auto-hide topbar');
+            setPlainRowI18n(document.getElementById('hintLayoutFreedom'), '支持顶栏置顶/置底、垂直边栏靠左/靠右、Arc 风格窄图标悬停展开以及顶栏贴边自动隐藏。', 'Dock topbar top/bottom, dock vertical tabs left/right, collapse vertical tabs to an Arc-style hover rail, or auto-hide topbar.');
+            setPlainRowI18n(document.getElementById('lblIconAndBrand'), '图标线条风格、Win11 原生材质与品牌名', 'Icon stroke style, Win11 native backdrop & brand name');
+            setPlainRowI18n(document.getElementById('hintIconAndBrand'), '切换全局 SVG 图标粗细、开启 Windows 11 原生 Mica/Acrylic 窗口透底，或自定义浏览器品牌名。', 'Customize SVG icon weight, enable Windows 11 Mica/Acrylic window material, or rename browser branding.');
+            setPlainRowI18n(document.getElementById('grpPowerWorkflows'), '自定义鼠标手势、划词按钮与命令链宏', 'Custom Gestures, Selection Actions & Command Chains');
+            setPlainRowI18n(document.getElementById('lblCustomGestures'), '自定义右键鼠标手势映射', 'Custom mouse gestures (right-click drag)');
+            setPlainRowI18n(document.getElementById('hintCustomGestures'), '为任意方向轨迹重新绑定动作，并自定义手势提示框颜色与边框强调粗细。', 'Remap any directional gesture or pick a custom gesture indicator accent color & stroke width.');
+            setPlainRowI18n(document.getElementById('lblSelectionActions'), '自定义划词快捷按钮与右键菜单项', 'Custom text-selection buttons & context menu items');
+            setRichI18nText(document.getElementById('hintSelectionActions'), '使用 `{selection}` 网址模板为划词浮窗添加自定义按钮（如 DeepL / ChatGPT / GitHub），并自由开关内置右键菜单项。', 'Add custom `{selection}` URL buttons to the selection floating bar and toggle built-in right-click menu items.', zhTokens);
+            setPlainRowI18n(document.getElementById('lblCommandChains'), '命令链 / 一键宏（Ctrl+K 命令面板）', 'Command Chains (one-click macros in Ctrl+K)');
+            setPlainRowI18n(document.getElementById('hintCommandChains'), '将多个浏览器动作串联成一条命名命令，按 Ctrl+K 即可一键执行整套工作流。', 'Combine multiple actions into a single named macro accessible from the Command Palette.');
+            setPlainRowI18n(document.getElementById('btnAddSampleChain'), '+ 专注阅读命令链', '+ Zen Reading Chain');
+            applySelectOptionsI18n('selThemeScheduleMode', { manual: '手动选择', system: '跟随系统深浅', schedule: '定时日夜切换' }, { manual: 'Manual', system: 'Follow OS', schedule: 'Day / Night Schedule' }, zhTokens);
+            applySelectOptionsI18n('qsDockPos', { top: '顶栏置顶', bottom: '顶栏置底' }, { top: 'Dock Top', bottom: 'Dock Bottom' }, zhTokens);
+            applySelectOptionsI18n('qsVertSide', { left: '边栏靠左', right: '边栏靠右' }, { left: 'Sidebar Left', right: 'Sidebar Right' }, zhTokens);
+            setPlainRowI18n(document.getElementById('lblStartupMode'), '启动行为与固定启动页组', 'Startup behavior & fixed startup pages');
+            setPlainRowI18n(document.getElementById('hintStartupMode'), '选择启动时恢复上次会话、打开干净起始页，或自动打开一组固定网址（每行一个）。', 'Choose whether launch restores previous tabs, opens a clean Start Page, or opens a custom set of URLs.');
+            setPlainRowI18n(document.getElementById('lblTabBehavior'), '标签页打开位置、关闭落点与双击动作', 'Tab open position, close focus & double-click');
+            setPlainRowI18n(document.getElementById('hintTabBehavior'), '自由定义新标签出现位置、关闭后聚焦逻辑、双击动作、滚轮切标签与悬停预览。', 'Fine-tune where new tabs open, which tab activates on close, double-click action, wheel switching, and hover cards.');
+            setPlainRowI18n(document.getElementById('lblAddrDisplay'), '地址栏显示风格与在线搜索建议', 'Address bar display & live suggestions');
+            setPlainRowI18n(document.getElementById('hintAddrDisplay'), '控制是否显示完整 URL、在线搜索联想、安全锁图标及快捷键提示角标。', 'Toggle full URL (https:// + www), remote search autocomplete, security icon, and shortcut badge.');
+            setPlainRowI18n(document.getElementById('lblWebPanels'), '侧边栏自定义 Web Panels 与停靠侧', 'Side Panel custom Web Panels & dock side');
+            setPlainRowI18n(document.getElementById('hintWebPanels'), '把任意常用网页（如 ChatGPT / DeepL / 文档）固定到侧边栏（Alt+S）并选择靠左或靠右弹出。', 'Pin any website (e.g. ChatGPT, DeepL, docs) inside the Side Panel (Alt+S) and choose left or right docking.');
+            setPlainRowI18n(document.getElementById('lblScrollbarAndAnim'), '全局滚动条外观与界面动效速度', 'Global scrollbar style & UI animation speed');
+            setPlainRowI18n(document.getElementById('hintScrollbarAndAnim'), '将全站及界面滚动条切换为系统默认、极细现代或隐藏，并调节过渡动画速率。', 'Switch web/UI scrollbars to system default, thin accent, or hidden, and control transition speed (0x instant – 1.5x smooth).');
+            setPlainRowI18n(document.getElementById('lblReaderStudio'), '阅读模式排版与纸张主题', 'Reader Mode typography & paper theme');
+            setPlainRowI18n(document.getElementById('hintReaderStudio'), '自定义阅读模式背景纸张色、字体类型、字号、行高与正文栏宽。', 'Customize Reader Mode paper tint, font family, size (14–28px), line height, and column width.');
+            applySelectOptionsI18n('selStartupMode', { restore: '恢复上次会话（默认）', newtab: '打开空白起始页', urls: '打开指定一组网址' }, { restore: 'Restore previous session (default)', newtab: 'Open clean Start Page', urls: 'Open custom startup URLs' }, zhTokens);
+            applySelectOptionsI18n('selNewTabPos', { end: '新标签：末尾', after_active: '新标签：当前右侧' }, { end: 'New tab: End', after_active: 'New tab: After active' }, zhTokens);
+            applySelectOptionsI18n('selCloseTabFocus', { right: '关闭聚焦：右侧', left: '关闭聚焦：左侧', mru: '关闭聚焦：上次激活' }, { right: 'Close focus: Right', left: 'Close focus: Left', mru: 'Close focus: Last active' }, zhTokens);
+            applySelectOptionsI18n('selTabDblClick', { none: '双击标签：无', close: '双击标签：关闭', reload: '双击标签：刷新', duplicate: '双击标签：复制', pin: '双击标签：固定', mute: '双击标签：静音' }, { none: 'Dbl-click: Off', close: 'Dbl-click: Close', reload: 'Dbl-click: Reload', duplicate: 'Dbl-click: Duplicate', pin: 'Dbl-click: Pin', mute: 'Dbl-click: Mute' }, zhTokens);
+            applySelectOptionsI18n('selSidePanelSide', { right: '右侧弹出', left: '左侧弹出' }, { right: 'Dock Right', left: 'Dock Left' }, zhTokens);
+            applySelectOptionsI18n('qsScrollbarStyle', { default: '滚动条：默认', thin: '滚动条：极细', hidden: '滚动条：隐藏' }, { default: 'Scrollbar: Default', thin: 'Scrollbar: Thin', hidden: 'Scrollbar: Hidden' }, zhTokens);
+            applySelectOptionsI18n('qsAnimSpeed', { '0': '动效：0x 瞬切', '0.5': '动效：0.5x 疾速', '1': '动效：1.0x 标准', '1.5': '动效：1.5x 舒缓' }, { '0': 'Motion: 0x Instant', '0.5': 'Motion: 0.5x Fast', '1': 'Motion: 1.0x Normal', '1.5': 'Motion: 1.5x Relaxed' }, zhTokens);
+            applySelectOptionsI18n('qsReaderTheme', { auto: '纸张：跟随主题', paper: '纸张：纯白', sepia: '纸张：暖黄护眼', dark: '纸张：暗夜' }, { auto: 'Theme: Auto', paper: 'Theme: Paper', sepia: 'Theme: Sepia', dark: 'Theme: Dark' }, zhTokens);
+            applySelectOptionsI18n('qsReaderFont', { sans: '字体：无衬线', serif: '字体：衬线体', mono: '字体：等宽' }, { sans: 'Font: Sans', serif: 'Font: Serif', mono: 'Font: Mono' }, zhTokens);
+            setPlainRowI18n(document.getElementById('lblWheelTabs'), '滚轮切标签', 'Wheel switch');
+            setPlainRowI18n(document.getElementById('lblHoverCard'), '悬停预览', 'Hover preview');
+            setPlainRowI18n(document.getElementById('lblFullUrl'), '完整网址', 'Full URL');
+            setPlainRowI18n(document.getElementById('lblSearchSuggest'), '搜索联想', 'Suggestions');
+            setPlainRowI18n(document.getElementById('lblAddrLock'), '安全锁', 'Lock');
+            setPlainRowI18n(document.getElementById('lblAddrHint'), '角标提示', 'Hint');
+            const brandSideEl = document.getElementById('sidebarFooterText');
+            if (brandSideEl) {
+                const bn = String((styles && styles.tokens && styles.tokens.brand_name) || '').trim() || 'Fynexo';
+                const isPow = document.documentElement.dataset.settingsTier === 'power';
+                brandSideEl.textContent = isPow ? `${bn} Studio · v${appVersion}` : `${bn} · v${appVersion}`;
+            }
             setSwitchState('qsBtnDlToggle', tb.show_downloads_btn !== false);
 
             if (styles.address_bar) {
@@ -3624,6 +3881,10 @@
 
         bindJsonFilePicker('btnImportTheme', 'fileImportTheme', 'IMPORT_THEME_JSON');
         document.getElementById('btnExportTheme').onclick = () => sendIpc({ type: 'EXPORT_THEME', id: config.theme });
+        const btnExportFullTheme = document.getElementById('btnExportFullTheme');
+        if (btnExportFullTheme) {
+            btnExportFullTheme.onclick = () => sendIpc({ type: 'EXPORT_THEME', id: config.theme, include_styles: true });
+        }
         document.getElementById('btnOpenThemesDir').onclick = () => sendIpc({ type: 'OPEN_THEMES_DIR' });
         document.getElementById('btnCopyThemesDir').onclick = () => {
             if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
@@ -3654,15 +3915,26 @@
                 : (isZh() ? '已恢复使用主题预设配色' : 'Using JSON theme preset'));
         };
 
-        document.getElementById('btnSaveAsTheme').onclick = () => {
+        const saveThemePackAction = (includeFullStyles) => {
             const rawName = document.getElementById('inputNewThemeName').value.trim() || 'My Studio Theme';
             const slug = rawName.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-|-$/g, '') || 'custom-theme';
             const presetObj = {
                 id: slug,
                 name: rawName,
-                description: 'Created in Fynexo Visual Palette Designer',
+                description: includeFullStyles
+                    ? 'Full Theme Pack (Colors + Fonts + Tokens + CSS)'
+                    : 'Created in Fynexo Visual Palette Designer',
                 colors: styles.colors || resolveThemePalette()
             };
+            if (includeFullStyles) {
+                presetObj.styles = {
+                    tokens: styles.tokens || {},
+                    topbar: styles.topbar || {},
+                    tabs: styles.tabs || {},
+                    address_bar: styles.address_bar || {},
+                    newtab: styles.newtab || {}
+                };
+            }
             sendIpc({
                 type: 'IMPORT_THEME_JSON',
                 json: JSON.stringify(presetObj, null, 2),
@@ -3670,6 +3942,11 @@
             });
             document.getElementById('inputNewThemeName').value = '';
         };
+        document.getElementById('btnSaveAsTheme').onclick = () => saveThemePackAction(false);
+        const btnSaveFullPack = document.getElementById('btnSaveFullThemePack');
+        if (btnSaveFullPack) {
+            btnSaveFullPack.onclick = () => saveThemePackAction(true);
+        }
 
         document.getElementById('btnAddEngine').onclick = () => {
             const zh = isZh();
@@ -4562,13 +4839,6 @@
                 ? (isZh() ? '已切换为单窗口模式' : 'Switched to Single-Window mode')
                 : (isZh() ? '已切换为多窗口模式（默认）' : 'Switched to Multi-Window mode'));
         };
-        document.getElementById('btnRestoreToggle').onclick = () => {
-            config.restore_session = !(config.restore_session !== false);
-            syncFormControls();
-            saveConfig(config.restore_session
-                ? (isZh() ? '已开启重启自动恢复上次页面' : 'Session restore enabled')
-                : (isZh() ? '已关闭重启恢复会话' : 'Session restore disabled'));
-        };
         const btnConfirmCloseToggle = document.getElementById('btnConfirmCloseToggle');
         if (btnConfirmCloseToggle) {
             btnConfirmCloseToggle.onclick = () => {
@@ -5257,6 +5527,700 @@
                     : (zh ? '已切换为单行紧凑顶栏' : 'Switched to single-row compact bar');
             pushStyles(msg);
         };
+
+        // Global UI Design Tokens & Full CSS Studio handlers
+        const ensureTokens = () => {
+            styles.tokens = Object.assign({
+                font_sans: '',
+                font_mono: '',
+                font_size_scale: 1.0,
+                radius_scale: 1.0,
+                glass_blur: 0,
+                surface_opacity: 100,
+                window_controls_style: 'windows',
+                incognito_accent: '#8b5cf6',
+                chrome_css: '',
+                pages_css: ''
+            }, styles.tokens || {});
+            return styles.tokens;
+        };
+        const qsUiFontSansPreset = document.getElementById('qsUiFontSansPreset');
+        const qsUiFontSans = document.getElementById('qsUiFontSans');
+        const qsUiFontMono = document.getElementById('qsUiFontMono');
+        if (qsUiFontSansPreset) {
+            qsUiFontSansPreset.onchange = (e) => {
+                const v = e.target.value;
+                if (v === '__custom__') {
+                    if (qsUiFontSans) qsUiFontSans.focus();
+                    return;
+                }
+                ensureTokens().font_sans = v;
+                if (qsUiFontSans) qsUiFontSans.value = v;
+                pushStyles(isZh() ? '已更新浏览器界面字体' : 'Browser UI font updated');
+            };
+        }
+        if (qsUiFontSans) {
+            qsUiFontSans.onchange = (e) => {
+                ensureTokens().font_sans = e.target.value.trim();
+                pushStyles(isZh() ? '已更新界面正文字体' : 'UI sans font updated');
+            };
+        }
+        if (qsUiFontMono) {
+            qsUiFontMono.onchange = (e) => {
+                ensureTokens().font_mono = e.target.value.trim();
+                pushStyles(isZh() ? '已更新界面等宽字体' : 'UI monospace font updated');
+            };
+        }
+        const bindTokenRange = (id, lblId, key, fmt, msgZh, msgEn) => {
+            const el = document.getElementById(id);
+            const lbl = document.getElementById(lblId);
+            if (!el) return;
+            el.oninput = () => {
+                const val = Number(el.value);
+                ensureTokens()[key] = val;
+                if (lbl) lbl.textContent = fmt(val);
+                if (typeof applyGlobalDesignTokens === 'function') applyGlobalDesignTokens(styles);
+            };
+            el.onchange = () => {
+                const val = Number(el.value);
+                ensureTokens()[key] = val;
+                pushStyles(isZh() ? msgZh : msgEn);
+            };
+        };
+        bindTokenRange('qsRadiusScale', 'qsRadiusScaleVal', 'radius_scale', (v) => v.toFixed(1) + 'x', '已更新全局圆角比例', 'Global corner radius updated');
+        bindTokenRange('qsFontScale', 'qsFontScaleVal', 'font_size_scale', (v) => Math.round(v * 100) + '%', '已更新界面字号缩放', 'Interface text scale updated');
+        bindTokenRange('qsGlassBlur', 'qsGlassBlurVal', 'glass_blur', (v) => Math.round(v) + 'px', '已更新毛玻璃模糊强度', 'Glass blur updated');
+        bindTokenRange('qsSurfaceOpacity', 'qsSurfaceOpacityVal', 'surface_opacity', (v) => Math.round(v) + '%', '已更新界面面板透明度', 'Surface opacity updated');
+
+        document.querySelectorAll('#qsWinCtrlGroup .seg-btn').forEach((btn) => {
+            btn.onclick = () => {
+                ensureTokens().window_controls_style = btn.dataset.wctrl || 'windows';
+                document.querySelectorAll('#qsWinCtrlGroup .seg-btn').forEach((b) => {
+                    b.classList.toggle('active', b === btn);
+                });
+                pushStyles(isZh() ? '已切换窗口按钮风格' : 'Window controls style updated');
+            };
+        });
+        document.querySelectorAll('#qsWinCtrlPosGroup .seg-btn').forEach((btn) => {
+            btn.onclick = () => {
+                ensureTokens().window_controls_position = btn.dataset.wpos || 'right';
+                document.querySelectorAll('#qsWinCtrlPosGroup .seg-btn').forEach((b) => {
+                    b.classList.toggle('active', b === btn);
+                });
+                pushStyles(isZh() ? '已切换窗口按钮方位' : 'Window controls position updated');
+            };
+        });
+        document.querySelectorAll('#qsIconStyleGroup .seg-btn').forEach((btn) => {
+            btn.onclick = () => {
+                ensureTokens().icon_style = btn.dataset.istyle || 'regular';
+                document.querySelectorAll('#qsIconStyleGroup .seg-btn').forEach((b) => {
+                    b.classList.toggle('active', b === btn);
+                });
+                pushStyles(isZh() ? '已切换图标线条风格' : 'Icon stroke style updated');
+            };
+        });
+        const qsBackdropSel = document.getElementById('qsBackdropSel');
+        if (qsBackdropSel) {
+            qsBackdropSel.onchange = (e) => {
+                ensureTokens().window_backdrop = e.target.value || 'none';
+                pushStyles(isZh() ? '已更新 Windows 11 窗口材质' : 'Window backdrop updated');
+            };
+        }
+        const qsBrandName = document.getElementById('qsBrandName');
+        if (qsBrandName) {
+            qsBrandName.onchange = (e) => {
+                ensureTokens().brand_name = e.target.value.trim();
+                pushStyles(isZh() ? '已更新自定义品牌名称' : 'Custom brand name updated');
+            };
+        }
+        const btnOpenFontsDir = document.getElementById('btnOpenFontsDir');
+        if (btnOpenFontsDir) {
+            btnOpenFontsDir.onclick = () => sendIpc({ type: 'OPEN_FONTS_DIR' });
+        }
+        const qsDockPos = document.getElementById('qsDockPos');
+        if (qsDockPos) {
+            qsDockPos.onchange = (e) => {
+                styles.topbar = styles.topbar || {};
+                styles.topbar.dock_position = e.target.value === 'bottom' ? 'bottom' : 'top';
+                pushStyles(isZh() ? '已更新顶栏停靠位置' : 'Topbar dock position updated');
+            };
+        }
+        const qsVertSide = document.getElementById('qsVertSide');
+        if (qsVertSide) {
+            qsVertSide.onchange = (e) => {
+                styles.topbar = styles.topbar || {};
+                styles.topbar.vertical_side = e.target.value === 'right' ? 'right' : 'left';
+                pushStyles(isZh() ? '已更新垂直边栏停靠侧' : 'Vertical sidebar side updated');
+            };
+        }
+        const qsVertAutoExpandToggle = document.getElementById('qsVertAutoExpandToggle');
+        if (qsVertAutoExpandToggle) {
+            qsVertAutoExpandToggle.onclick = () => {
+                styles.topbar = styles.topbar || {};
+                styles.topbar.vertical_auto_expand = !styles.topbar.vertical_auto_expand;
+                pushStyles(isZh() ? '已更新垂直边栏悬停展开' : 'Vertical sidebar auto-expand updated');
+            };
+        }
+        const qsTopbarAutoHideToggle = document.getElementById('qsTopbarAutoHideToggle');
+        if (qsTopbarAutoHideToggle) {
+            qsTopbarAutoHideToggle.onclick = () => {
+                styles.topbar = styles.topbar || {};
+                styles.topbar.auto_hide = !styles.topbar.auto_hide;
+                pushStyles(isZh() ? '已更新顶栏自动隐藏' : 'Topbar auto-hide updated');
+            };
+        }
+
+        // Auto Day/Night Theme Switching handlers
+        const saveAutoThemeCfg = (msgZh, msgEn) => saveConfig(isZh() ? msgZh : msgEn);
+        const selThemeScheduleMode = document.getElementById('selThemeScheduleMode');
+        if (selThemeScheduleMode) {
+            selThemeScheduleMode.onchange = (e) => {
+                config.theme_schedule_mode = e.target.value || 'manual';
+                saveAutoThemeCfg('已更新自动主题切换策略', 'Auto theme mode updated');
+            };
+        }
+        const selThemeLightId = document.getElementById('selThemeLightId');
+        if (selThemeLightId) {
+            selThemeLightId.onchange = (e) => {
+                config.theme_light_id = e.target.value || 'light';
+                saveAutoThemeCfg('已更新日间主题', 'Day theme updated');
+            };
+        }
+        const selThemeDarkId = document.getElementById('selThemeDarkId');
+        if (selThemeDarkId) {
+            selThemeDarkId.onchange = (e) => {
+                config.theme_dark_id = e.target.value || 'dark';
+                saveAutoThemeCfg('已更新夜间主题', 'Night theme updated');
+            };
+        }
+        const inpThemeDayStart = document.getElementById('inpThemeDayStart');
+        if (inpThemeDayStart) {
+            inpThemeDayStart.onchange = (e) => {
+                config.theme_day_start = Math.max(0, Math.min(23, Number(e.target.value) || 7));
+                saveAutoThemeCfg('已更新日间开始时间', 'Day start hour updated');
+            };
+        }
+        const inpThemeNightStart = document.getElementById('inpThemeNightStart');
+        if (inpThemeNightStart) {
+            inpThemeNightStart.onchange = (e) => {
+                config.theme_night_start = Math.max(0, Math.min(23, Number(e.target.value) || 19));
+                saveAutoThemeCfg('已更新夜间开始时间', 'Night start hour updated');
+            };
+        }
+
+        // Custom Mouse Gestures, Selection Actions, Context Menu Filter, and Command Chains Studio
+        const GESTURE_SLOTS = [
+            ['L', '←', 'go_back'],
+            ['R', '→', 'go_forward'],
+            ['U', '↑', 'scroll_top'],
+            ['D', '↓', 'scroll_bottom'],
+            ['DR', '↓→', 'close_tab'],
+            ['DL', '↓←', 'reopen_closed_tab'],
+            ['UD', '↑↓', 'reload'],
+            ['UR', '↑→', 'next_tab'],
+            ['UL', '↑←', 'prev_tab'],
+        ];
+        const GESTURE_ACT_OPTS = [
+            ['go_back', '后退', 'Back'],
+            ['go_forward', '前进', 'Forward'],
+            ['scroll_top', '回到顶部', 'Scroll to top'],
+            ['scroll_bottom', '滚到底部', 'Scroll to bottom'],
+            ['close_tab', '关闭标签', 'Close tab'],
+            ['reopen_closed_tab', '恢复关闭标签', 'Reopen closed tab'],
+            ['reload', '刷新页面', 'Reload page'],
+            ['next_tab', '下一个标签', 'Next tab'],
+            ['prev_tab', '上一个标签', 'Previous tab'],
+            ['new_tab', '新建标签', 'New tab'],
+            ['new_incognito_window', '新建无痕窗口', 'New InPrivate window'],
+            ['toggle_force_dark', '切换智能夜间', 'Toggle Force Dark'],
+            ['toggle_split_view', '切换分屏浏览', 'Toggle Split View'],
+            ['boss_key', '一键老板键', 'Boss Key'],
+            ['none', '禁用此手势', 'Disabled'],
+        ];
+        const CHAIN_STEP_OPTS = [
+            ['', '-- 不执行 --', '-- None --'],
+            ['toggle_reader', '开关阅读模式', 'Toggle Reader Mode'],
+            ['toggle_force_dark', '开关智能夜间', 'Toggle Force Dark'],
+            ['toggle_topbar_autohide', '开关顶栏自动隐藏', 'Toggle Topbar Auto-Hide'],
+            ['toggle_split_view', '开关分屏浏览', 'Toggle Split View'],
+            ['toggle_side_panel', '开关侧边栏', 'Toggle Side Panel'],
+            ['toggle_incognito', '开关无痕模式', 'Toggle InPrivate'],
+            ['toggle_adblock', '开关广告拦截', 'Toggle Adblock'],
+            ['mute_tab', '静音当前标签', 'Mute Active Tab'],
+            ['close_other_tabs', '关闭其他标签', 'Close Other Tabs'],
+            ['new_tab', '新建标签页', 'New Tab'],
+            ['new_incognito_window', '新建无痕窗口', 'New InPrivate Window'],
+            ['capture_screenshot', '页面截图', 'Capture Screenshot'],
+            ['boss_key', '老板键速隐', 'Boss Key'],
+        ];
+
+        function renderPowerWorkflowsStudio() {
+            const zh = isZh();
+            // 1. Gestures Table
+            const gTable = document.getElementById('gesturesTable');
+            if (gTable) {
+                gTable.textContent = '';
+                const bindings = (config.gesture_bindings && typeof config.gesture_bindings === 'object') ? config.gesture_bindings : {};
+                GESTURE_SLOTS.forEach(([seq, arrows, defAct]) => {
+                    const row = document.createElement('div');
+                    row.className = 'rc-row';
+                    const left = document.createElement('div');
+                    left.style.cssText = 'display:flex;align-items:center;gap:8px;';
+                    const badge = document.createElement('span');
+                    badge.className = 'rc-badge';
+                    badge.textContent = `${arrows} (${seq})`;
+                    left.appendChild(badge);
+                    const sel = document.createElement('select');
+                    sel.className = 'select-input';
+                    sel.style.width = '180px';
+                    GESTURE_ACT_OPTS.forEach(([k, lZh, lEn]) => {
+                        const opt = document.createElement('option');
+                        opt.value = k;
+                        opt.textContent = zh ? lZh : lEn;
+                        sel.appendChild(opt);
+                    });
+                    sel.value = Object.prototype.hasOwnProperty.call(bindings, seq) ? bindings[seq] : defAct;
+                    sel.onchange = () => {
+                        config.gesture_bindings = Object.assign({}, config.gesture_bindings || {});
+                        config.gesture_bindings[seq] = sel.value;
+                        saveConfig(zh ? `已更新手势 ${arrows}` : `Updated gesture ${seq}`);
+                    };
+                    row.appendChild(left);
+                    row.appendChild(sel);
+                    gTable.appendChild(row);
+                });
+            }
+            const gCol = document.getElementById('inpGestureColor');
+            if (gCol && document.activeElement !== gCol) {
+                gCol.value = /^#[0-9a-f]{6}$/i.test(String(config.gesture_trail_color || '')) ? config.gesture_trail_color : '#818cf8';
+            }
+            const gWid = document.getElementById('inpGestureWidth');
+            if (gWid && document.activeElement !== gWid) {
+                gWid.value = String(config.gesture_trail_width || 3);
+            }
+
+            // 2. Context Menu Visibility Chips
+            const hiddenList = Array.isArray(config.hidden_context_menu_items) ? config.hidden_context_menu_items : [];
+            const ctxLabels = {
+                translate: zh ? '翻译' : 'Translate',
+                search: zh ? '搜索' : 'Search',
+                open_link: zh ? '打开链接' : 'Open Link',
+                copy: zh ? '复制' : 'Copy',
+                block_element: zh ? '屏蔽页面元素' : 'Block Element',
+            };
+            document.querySelectorAll('#ctxMenuVisibilityChips [data-ctx-item]').forEach((chip) => {
+                const key = chip.getAttribute('data-ctx-item');
+                const shown = !hiddenList.includes(key);
+                chip.textContent = (shown ? '+ ' : '- ') + (ctxLabels[key] || key);
+                chip.classList.toggle('active', shown);
+                chip.style.opacity = shown ? '1' : '0.52';
+            });
+
+            // 3. Selection Actions Table
+            const saTable = document.getElementById('selectionActionsTable');
+            if (saTable) {
+                saTable.textContent = '';
+                const list = Array.isArray(config.selection_actions) ? config.selection_actions : [];
+                if (!list.length) {
+                    const empty = document.createElement('div');
+                    empty.className = 'rc-row';
+                    empty.style.color = 'var(--fnx-muted)';
+                    empty.textContent = zh ? '暂无自定义划词按钮 — 可在下方添加 DeepL、ChatGPT、GitHub 等 {selection} 模板。' : 'No custom selection buttons yet — add DeepL, ChatGPT, or GitHub templates below.';
+                    saTable.appendChild(empty);
+                } else {
+                    list.forEach((act, idx) => {
+                        const row = document.createElement('div');
+                        row.className = 'rc-row';
+                        const info = document.createElement('div');
+                        info.style.cssText = 'display:flex;flex-direction:column;gap:2px;min-width:0;flex:1;';
+                        const t = document.createElement('span');
+                        t.style.fontWeight = '600';
+                        t.textContent = act.label;
+                        const u = document.createElement('span');
+                        u.style.cssText = 'font-size:11px;color:var(--fnx-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+                        u.textContent = act.url_template;
+                        info.appendChild(t);
+                        info.appendChild(u);
+                        const del = document.createElement('button');
+                        del.type = 'button';
+                        del.className = 'action-btn compact';
+                        del.textContent = zh ? '删除' : 'Remove';
+                        del.onclick = () => {
+                            config.selection_actions = list.filter((_, i) => i !== idx);
+                            renderPowerWorkflowsStudio();
+                            saveConfig(zh ? '已移除自定义划词按钮' : 'Selection action removed');
+                        };
+                        row.appendChild(info);
+                        row.appendChild(del);
+                        saTable.appendChild(row);
+                    });
+                }
+            }
+
+            // 4. Command Chains Table & Step Selectors
+            ['selChainStep1', 'selChainStep2', 'selChainStep3'].forEach((sid, sIdx) => {
+                const sEl = document.getElementById(sid);
+                if (!sEl) return;
+                const prev = sEl.value;
+                sEl.textContent = '';
+                CHAIN_STEP_OPTS.forEach(([k, lZh, lEn]) => {
+                    const opt = document.createElement('option');
+                    opt.value = k;
+                    opt.textContent = zh ? lZh : lEn;
+                    sEl.appendChild(opt);
+                });
+                if (prev) sEl.value = prev;
+                else if (sIdx === 0) sEl.value = 'toggle_reader';
+            });
+            const chTable = document.getElementById('commandChainsTable');
+            if (chTable) {
+                chTable.textContent = '';
+                const chains = Array.isArray(config.command_chains) ? config.command_chains : [];
+                if (!chains.length) {
+                    const empty = document.createElement('div');
+                    empty.className = 'rc-row';
+                    empty.style.color = 'var(--fnx-muted)';
+                    empty.textContent = zh ? '暂无命令链 — 创建后可按 Ctrl+K 一键触发组合动作。' : 'No command chains yet — create a multi-step macro to run from Ctrl+K.';
+                    chTable.appendChild(empty);
+                } else {
+                    chains.forEach((ch, idx) => {
+                        const row = document.createElement('div');
+                        row.className = 'rc-row';
+                        const info = document.createElement('div');
+                        info.style.cssText = 'display:flex;flex-direction:column;gap:2px;min-width:0;flex:1;';
+                        const nm = document.createElement('span');
+                        nm.style.fontWeight = '600';
+                        nm.textContent = ch.name;
+                        const st = document.createElement('span');
+                        st.style.cssText = 'font-size:11px;color:var(--fnx-muted);';
+                        st.textContent = (ch.steps || []).join(' → ');
+                        info.appendChild(nm);
+                        info.appendChild(st);
+                        const actsWrap = document.createElement('div');
+                        actsWrap.style.cssText = 'display:inline-flex;align-items:center;gap:6px;flex-shrink:0;';
+                        const pinBtn = document.createElement('button');
+                        pinBtn.type = 'button';
+                        pinBtn.className = 'action-btn compact';
+                        pinBtn.textContent = ch.pinned_to_topbar ? (zh ? '已钉顶栏' : 'Pinned') : (zh ? '钉到顶栏' : 'Pin topbar');
+                        pinBtn.onclick = () => {
+                            chains[idx] = Object.assign({}, ch, { pinned_to_topbar: !ch.pinned_to_topbar });
+                            config.command_chains = chains.slice();
+                            renderPowerWorkflowsStudio();
+                            saveConfig(zh ? '已更新顶栏命令按钮' : 'Topbar pinned chain updated');
+                        };
+                        const del = document.createElement('button');
+                        del.type = 'button';
+                        del.className = 'action-btn compact';
+                        del.textContent = zh ? '删除' : 'Remove';
+                        del.onclick = () => {
+                            config.command_chains = chains.filter((_, i) => i !== idx);
+                            renderPowerWorkflowsStudio();
+                            saveConfig(zh ? '已删除命令链' : 'Command chain removed');
+                        };
+                        actsWrap.appendChild(pinBtn);
+                        actsWrap.appendChild(del);
+                        row.appendChild(info);
+                        row.appendChild(actsWrap);
+                        chTable.appendChild(row);
+                    });
+                }
+            }
+
+            // 5. Side Panel Custom Web Panels Table
+            const wpTable = document.getElementById('webPanelsTable');
+            if (wpTable) {
+                wpTable.textContent = '';
+                const panels = Array.isArray(config.web_panels) ? config.web_panels : [];
+                if (!panels.length) {
+                    const empty = document.createElement('div');
+                    empty.className = 'rc-row';
+                    empty.style.color = 'var(--fnx-muted)';
+                    empty.textContent = zh ? '暂无固定 Web 面板 — 添加后可在侧边栏 (Alt+S) 一键切换。' : 'No pinned web panels yet — add URLs to switch in one click inside Side Panel (Alt+S).';
+                    wpTable.appendChild(empty);
+                } else {
+                    panels.forEach((wp, idx) => {
+                        const row = document.createElement('div');
+                        row.className = 'rc-row';
+                        const info = document.createElement('div');
+                        info.style.cssText = 'display:flex;flex-direction:column;gap:2px;min-width:0;flex:1;';
+                        const nm = document.createElement('span');
+                        nm.style.fontWeight = '600';
+                        nm.textContent = wp.label;
+                        const u = document.createElement('span');
+                        u.style.cssText = 'font-size:11px;color:var(--fnx-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+                        u.textContent = wp.url;
+                        info.appendChild(nm);
+                        info.appendChild(u);
+                        const del = document.createElement('button');
+                        del.type = 'button';
+                        del.className = 'action-btn compact';
+                        del.textContent = zh ? '删除' : 'Remove';
+                        del.onclick = () => {
+                            config.web_panels = panels.filter((_, i) => i !== idx);
+                            renderPowerWorkflowsStudio();
+                            saveConfig(zh ? '已移除侧边栏 Web 面板' : 'Web panel removed');
+                        };
+                        row.appendChild(info);
+                        row.appendChild(del);
+                        wpTable.appendChild(row);
+                    });
+                }
+            }
+        }
+
+        const inpGestureColor = document.getElementById('inpGestureColor');
+        if (inpGestureColor) {
+            inpGestureColor.onchange = (e) => {
+                config.gesture_trail_color = e.target.value;
+                saveConfig(isZh() ? '已更新手势提示颜色' : 'Gesture indicator color updated');
+            };
+        }
+        const inpGestureWidth = document.getElementById('inpGestureWidth');
+        if (inpGestureWidth) {
+            inpGestureWidth.onchange = (e) => {
+                config.gesture_trail_width = Math.max(1, Math.min(8, Number(e.target.value) || 3));
+                saveConfig(isZh() ? '已更新手势边框粗细' : 'Gesture border emphasis updated');
+            };
+        }
+        const btnResetGestures = document.getElementById('btnResetGestures');
+        if (btnResetGestures) {
+            btnResetGestures.onclick = () => {
+                config.gesture_bindings = {};
+                config.gesture_trail_color = '';
+                config.gesture_trail_width = 3;
+                renderPowerWorkflowsStudio();
+                saveConfig(isZh() ? '已恢复默认鼠标手势' : 'Mouse gestures reset to defaults');
+            };
+        }
+        document.querySelectorAll('#ctxMenuVisibilityChips [data-ctx-item]').forEach((chip) => {
+            chip.onclick = () => {
+                const key = chip.getAttribute('data-ctx-item');
+                const cur = Array.isArray(config.hidden_context_menu_items) ? config.hidden_context_menu_items.slice() : [];
+                const idx = cur.indexOf(key);
+                if (idx >= 0) cur.splice(idx, 1);
+                else cur.push(key);
+                config.hidden_context_menu_items = cur;
+                renderPowerWorkflowsStudio();
+                saveConfig(isZh() ? '已更新右键菜单显示项' : 'Context menu visibility updated');
+            };
+        });
+        const btnAddSelAct = document.getElementById('btnAddSelAct');
+        if (btnAddSelAct) {
+            btnAddSelAct.onclick = () => {
+                const zh = isZh();
+                const lblEl = document.getElementById('inpSelActLabel');
+                const urlEl = document.getElementById('inpSelActUrl');
+                const label = (lblEl && lblEl.value || '').trim();
+                const tpl = (urlEl && urlEl.value || '').trim();
+                if (!label || !/^https?:\/\//i.test(tpl)) {
+                    showToast(zh ? '请输入按钮名称与 http(s):// 模板网址' : 'Enter a label and http(s):// URL template');
+                    return;
+                }
+                const list = Array.isArray(config.selection_actions) ? config.selection_actions.slice() : [];
+                list.push({ id: 'sa-' + Date.now(), label: label.slice(0, 24), url_template: tpl });
+                config.selection_actions = list;
+                if (lblEl) lblEl.value = '';
+                if (urlEl) urlEl.value = '';
+                renderPowerWorkflowsStudio();
+                saveConfig(zh ? '已添加划词快捷按钮' : 'Selection action added');
+            };
+        }
+        const btnAddChain = document.getElementById('btnAddChain');
+        if (btnAddChain) {
+            btnAddChain.onclick = () => {
+                const zh = isZh();
+                const nmEl = document.getElementById('inpChainName');
+                const name = (nmEl && nmEl.value || '').trim();
+                const steps = ['selChainStep1', 'selChainStep2', 'selChainStep3']
+                    .map((id) => (document.getElementById(id) && document.getElementById(id).value) || '')
+                    .filter(Boolean);
+                if (!name || !steps.length) {
+                    showToast(zh ? '请输入命令链名称并至少选择一个动作' : 'Enter a chain name and at least one step');
+                    return;
+                }
+                const list = Array.isArray(config.command_chains) ? config.command_chains.slice() : [];
+                list.push({ id: 'ch-' + Date.now(), name: name.slice(0, 32), steps });
+                config.command_chains = list;
+                if (nmEl) nmEl.value = '';
+                renderPowerWorkflowsStudio();
+                saveConfig(zh ? `已创建命令链「${name}」` : `Command chain "${name}" saved`);
+            };
+        }
+        const btnAddSampleChain = document.getElementById('btnAddSampleChain');
+        if (btnAddSampleChain) {
+            btnAddSampleChain.onclick = () => {
+                const zh = isZh();
+                const list = Array.isArray(config.command_chains) ? config.command_chains.slice() : [];
+                list.push({
+                    id: 'ch-zen-' + Date.now(),
+                    name: zh ? '沉浸阅读模式' : 'Zen Reading Mode',
+                    steps: ['toggle_reader', 'toggle_force_dark', 'toggle_topbar_autohide'],
+                    pinned_to_topbar: false,
+                });
+                config.command_chains = list;
+                renderPowerWorkflowsStudio();
+                saveConfig(zh ? '已添加「沉浸阅读模式」命令链（按 Ctrl+K 调用）' : 'Added "Zen Reading Mode" chain (run via Ctrl+K)');
+            };
+        }
+
+        // Startup Mode, Tab Behavior, Address Bar Display, Side Panel, Scrollbar/Motion & Reader Studio handlers
+        const bindSelCfg = (id, key, msgZh, msgEn) => {
+            const el = document.getElementById(id);
+            if (el) el.onchange = (e) => { config[key] = e.target.value; saveConfig(isZh() ? msgZh : msgEn); };
+        };
+        const bindBoolCfg = (id, key, msgZh, msgEn) => {
+            const el = document.getElementById(id);
+            if (el) el.onclick = () => { config[key] = !(config[key] === undefined ? true : config[key]); saveConfig(isZh() ? msgZh : msgEn); };
+        };
+        const selStartupModeEl = document.getElementById('selStartupMode');
+        if (selStartupModeEl) {
+            selStartupModeEl.onchange = (e) => {
+                const v = e.target.value;
+                config.startup_mode = v;
+                config.restore_session = v === 'restore';
+                syncFormControls();
+                saveConfig(isZh() ? '已更新启动行为' : 'Startup behavior updated');
+            };
+        }
+        const inpStartupUrlsEl = document.getElementById('inpStartupUrls');
+        if (inpStartupUrlsEl) {
+            inpStartupUrlsEl.onchange = () => {
+                config.startup_urls = inpStartupUrlsEl.value.split(/[\r\n,]+/).map((s) => s.trim()).filter(Boolean).slice(0, 10);
+                saveConfig(isZh() ? '已保存固定启动页组' : 'Startup URLs saved');
+            };
+        }
+        bindSelCfg('selNewTabPos', 'new_tab_position', '已更新新标签打开位置', 'New tab position updated');
+        bindSelCfg('selCloseTabFocus', 'close_tab_focus', '已更新关闭标签后焦点策略', 'Close tab focus updated');
+        bindSelCfg('selTabDblClick', 'tab_dblclick_action', '已更新双击标签动作', 'Tab double-click action updated');
+        const btnWheelEl = document.getElementById('btnWheelSwitchTabsToggle');
+        if (btnWheelEl) btnWheelEl.onclick = () => { config.wheel_switch_tabs = !config.wheel_switch_tabs; saveConfig(isZh() ? '已更新滚轮切换标签' : 'Wheel tab switching updated'); };
+        bindBoolCfg('btnTabHoverPreviewToggle', 'tab_hover_preview', '已更新标签悬停预览', 'Tab hover preview updated');
+        const btnFullUrlEl = document.getElementById('btnShowFullUrlToggle');
+        if (btnFullUrlEl) btnFullUrlEl.onclick = () => { config.show_full_url = !config.show_full_url; saveConfig(isZh() ? '已切换完整网址显示' : 'Full URL display updated'); };
+        bindBoolCfg('btnSearchSuggestToggle', 'search_suggestions_enabled', '已更新在线搜索建议', 'Search suggestions updated');
+        bindBoolCfg('btnShowAddrLockToggle', 'show_addr_lock', '已更新地址栏安全锁图标', 'Address lock icon updated');
+        bindBoolCfg('btnShowAddrHintToggle', 'show_addr_hint', '已更新地址栏快捷键提示', 'Address hint badge updated');
+        bindSelCfg('selSidePanelSide', 'side_panel_side', '已更新侧边栏停靠侧', 'Side Panel dock side updated');
+        const btnAddWebPanelEl = document.getElementById('btnAddWebPanel');
+        if (btnAddWebPanelEl) {
+            btnAddWebPanelEl.onclick = () => {
+                const zh = isZh();
+                const lEl = document.getElementById('inpWebPanelLabel');
+                const uEl = document.getElementById('inpWebPanelUrl');
+                const label = (lEl && lEl.value || '').trim();
+                const rawUrl = (uEl && uEl.value || '').trim();
+                const url = /^https?:\/\//i.test(rawUrl) ? rawUrl : (rawUrl ? 'https://' + rawUrl : '');
+                if (!label || !/^https?:\/\//i.test(url)) {
+                    showToast(zh ? '请输入面板名称与有效网址' : 'Enter panel name and valid URL');
+                    return;
+                }
+                const list = Array.isArray(config.web_panels) ? config.web_panels.slice() : [];
+                list.push({ id: 'wp-' + Date.now(), label: label.slice(0, 20), url });
+                config.web_panels = list;
+                if (lEl) lEl.value = '';
+                if (uEl) uEl.value = '';
+                renderPowerWorkflowsStudio();
+                saveConfig(zh ? `已固定侧边栏面板「${label}」` : `Pinned Web Panel "${label}"`);
+            };
+        }
+        const qsSbEl = document.getElementById('qsScrollbarStyle');
+        if (qsSbEl) {
+            qsSbEl.onchange = (e) => {
+                ensureTokens().scrollbar_style = e.target.value || 'default';
+                pushStyles(isZh() ? '已更新全局滚动条风格' : 'Scrollbar style updated');
+            };
+        }
+        const qsAnimEl = document.getElementById('qsAnimSpeed');
+        if (qsAnimEl) {
+            qsAnimEl.onchange = (e) => {
+                ensureTokens().animation_speed = Number(e.target.value);
+                pushStyles(isZh() ? '已更新界面动效速度' : 'Animation speed updated');
+            };
+        }
+        const ensureReader = () => {
+            styles.reader = Object.assign({ theme: 'auto', font_family: 'sans', font_size: 18, line_height: 1.75, max_width: 720 }, styles.reader || {});
+            return styles.reader;
+        };
+        [
+            ['qsReaderTheme', 'theme', false],
+            ['qsReaderFont', 'font_family', false],
+            ['qsReaderSize', 'font_size', true],
+            ['qsReaderLineHeight', 'line_height', true],
+            ['qsReaderWidth', 'max_width', true],
+        ].forEach(([id, key, isNum]) => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.onchange = (e) => {
+                ensureReader()[key] = isNum ? Number(e.target.value) : e.target.value;
+                pushStyles(isZh() ? '已更新阅读模式排版' : 'Reader Mode typography updated');
+            };
+        });
+        const qsIncogAccent = document.getElementById('qsIncogAccent');
+        if (qsIncogAccent) {
+            qsIncogAccent.onchange = (e) => {
+                ensureTokens().incognito_accent = e.target.value;
+                pushStyles(isZh() ? '已更新无痕模式强调色' : 'InPrivate accent color updated');
+            };
+        }
+        const btnResetDesignTokens = document.getElementById('btnResetDesignTokens');
+        if (btnResetDesignTokens) {
+            btnResetDesignTokens.onclick = () => {
+                styles.tokens = {
+                    font_sans: '',
+                    font_mono: '',
+                    font_size_scale: 1.0,
+                    radius_scale: 1.0,
+                    glass_blur: 0,
+                    surface_opacity: 100,
+                    window_controls_style: 'windows',
+                    incognito_accent: '#8b5cf6',
+                    chrome_css: '',
+                    pages_css: ''
+                };
+                pushStyles(isZh() ? '已恢复默认 UI 设计变量' : 'UI design tokens reset to defaults');
+            };
+        }
+        const CSS_SNIPPETS = {
+            glow_tab: '.fnx-tab-item.active {\n  box-shadow: 0 0 12px color-mix(in srgb, var(--fnx-accent) 42%, transparent);\n  border-color: color-mix(in srgb, var(--fnx-accent) 60%, transparent);\n}',
+            pill_addr: '#__fynexo_addr_slot__ {\n  border-radius: 999px !important;\n}',
+            accent_line: '#__fynexo_topbar__ {\n  box-shadow: inset 0 2px 0 var(--fnx-accent);\n}',
+            hide_tab_close: '.fnx-tab-item:not(:hover) .fnx-tab-close {\n  opacity: 0 !important;\n}'
+        };
+        document.querySelectorAll('#cssSnippetChips [data-css-snip]').forEach((chip) => {
+            chip.onclick = () => {
+                const ta = document.getElementById('qsChromeCss');
+                const snip = CSS_SNIPPETS[chip.dataset.cssSnip];
+                if (!ta || !snip) return;
+                const prev = ta.value.trim();
+                ta.value = prev ? (prev + '\n\n' + snip) : snip;
+                ensureTokens().chrome_css = ta.value;
+                pushStyles(isZh() ? '已插入并应用 CSS 片段' : 'CSS snippet applied');
+            };
+        });
+        const btnApplyFullCss = document.getElementById('btnApplyFullCss');
+        if (btnApplyFullCss) {
+            btnApplyFullCss.onclick = () => {
+                const tkObj = ensureTokens();
+                const cEl = document.getElementById('qsChromeCss');
+                const pEl = document.getElementById('qsPagesCss');
+                tkObj.chrome_css = cEl ? cEl.value : '';
+                tkObj.pages_css = pEl ? pEl.value : '';
+                pushStyles(isZh() ? '已应用全局自定义 CSS' : 'Global custom CSS applied');
+            };
+        }
+        const btnClearFullCss = document.getElementById('btnClearFullCss');
+        if (btnClearFullCss) {
+            btnClearFullCss.onclick = () => {
+                const tkObj = ensureTokens();
+                tkObj.chrome_css = '';
+                tkObj.pages_css = '';
+                const cEl = document.getElementById('qsChromeCss');
+                const pEl = document.getElementById('qsPagesCss');
+                if (cEl) cEl.value = '';
+                if (pEl) pEl.value = '';
+                pushStyles(isZh() ? '已清空全局自定义 CSS' : 'Global custom CSS cleared');
+            };
+        }
         document.getElementById('qsBookmarksBar').onchange = (e) => {
             styles.topbar = styles.topbar || {};
             styles.topbar.bookmarks_bar = e.target.value;
@@ -5609,7 +6573,6 @@
             'btnAskDownloadToggle': 'download save as dialog ask prompt 下载 另存为 询问 弹窗',
             'selTranslateProvider': 'translate google bing youdao 翻译 网页翻译',
             'btnSetDefaultBrowser': 'default browser windows version update upgrade onboarding guide 默认浏览器 版本 更新 升级 欢迎向导',
-            'btnRestoreToggle': 'restore session tabs scroll 恢复 标签 滚动 会话',
             'btnConfirmCloseToggle': 'confirm close window exit prompt dialog accidental 关闭 防误触 确认 弹窗 退出',
             'devtoolsModeGroup': 'devtools f12 docked in-window separate drawer 开发者工具 内嵌 独立窗口 面板',
             'btnAllowPageEvalToggle': 'devtools f12 console eval js 开发者工具 控制台 调试',
@@ -5633,6 +6596,23 @@
             'qsTopbarLayout': 'topbar layout deck compact vertical bookmarks bar 顶栏 双层 单行 竖排 书签栏',
             'qsNtWallpaper': 'wallpaper background image gradient blur dim 壁纸 背景 渐变 模糊',
             'qsNtClockToggle': 'clock 24h time 时钟 时间',
+            'qsUiFontSansPreset': 'ui font family typography sans mono 字体 界面字体 等宽',
+            'qsRadiusScale': 'corner radius sharp pill round 圆角 弧度 胶囊 直角',
+            'qsGlassBlur': 'glass blur acrylic translucent opacity 毛玻璃 透明 模糊',
+            'qsWinCtrlGroup': 'window controls macos traffic lights incognito accent left right 窗口按钮 红绿灯 无痕颜色 左 右',
+            'qsDockPos': 'dock bottom top vertical sidebar auto expand hover rail auto hide 停靠 底部 边栏 悬停 自动隐藏',
+            'qsIconStyleGroup': 'icon stroke thin bold mica acrylic backdrop brand name 图标 材质 云母 亚克力 品牌名',
+            'selThemeScheduleMode': 'auto theme system schedule day night 自动主题 日夜 跟随系统',
+            'gesturesTable': 'mouse gesture right click remap trail color 鼠标手势 右键 轨迹',
+            'selectionActionsTable': 'selection popup action context menu deepl chatgpt 划词 右键菜单 快捷按钮',
+            'commandChainsTable': 'command chain macro automation ctrl+k pin topbar 命令链 宏 自动化 顶栏按钮',
+            'selStartupMode': 'startup session restore urls launch 启动页 恢复会话 固定网址',
+            'selNewTabPos': 'tab position close focus mru double click wheel hover 标签位置 关闭焦点 双击 滚轮',
+            'btnShowFullUrlToggle': 'address bar full url suggestions lock hint 地址栏 完整网址 搜索建议',
+            'webPanelsTable': 'side panel web panel dock left right 侧边栏 固定网页',
+            'qsScrollbarStyle': 'scrollbar thin hidden animation speed motion 滚动条 动效速度',
+            'qsReaderTheme': 'reader mode sepia paper serif font size width 阅读模式 护眼 衬线 字号 栏宽',
+            'qsChromeCss': 'userchrome custom css stylesheet override 自定义样式 全局css 皮肤 主题包',
         };
 
         let isSettingsSearchActive = false;
@@ -5714,6 +6694,7 @@
 
         function clearSearchHighlightsAndVisibility() {
             isSettingsSearchActive = false;
+            delete document.documentElement.dataset.settingsSearch;
             viewBlocks.forEach((sec) => {
                 sec.querySelectorAll('.set-row, .set-block, .set-group-title, .perf-ram-hero, .perf-presets-grid, .mode-cards-stack, .mode-card, #builtinExtensionsList, #keybindsGrid, #builtinKeybindsGrid, #builtinExtensionsList > *, #keybindsGrid > *, #builtinKeybindsGrid > *').forEach((el) => {
                     el.style.display = '';
@@ -5742,6 +6723,7 @@
             }
 
             isSettingsSearchActive = true;
+            document.documentElement.dataset.settingsSearch = 'active';
             const isMobilePlat = document.documentElement.dataset.fnxPlatform === 'mobile';
             const tokens = q.split(/\s+/).filter(Boolean);
             let totalMatches = 0;
@@ -5934,6 +6916,51 @@
             }
         });
 
+        function setSettingsTier(tier, silent) {
+            const next = tier === 'power' ? 'power' : 'standard';
+            document.documentElement.dataset.settingsTier = next;
+            try { localStorage.setItem('fynexo_settings_tier', next); } catch (_) {}
+            const btnStd = document.getElementById('btnTierStandard');
+            const btnPow = document.getElementById('btnTierPower');
+            if (btnStd) {
+                btnStd.classList.toggle('active', next === 'standard');
+                btnStd.setAttribute('aria-selected', next === 'standard' ? 'true' : 'false');
+            }
+            if (btnPow) {
+                btnPow.classList.toggle('active', next === 'power');
+                btnPow.setAttribute('aria-selected', next === 'power' ? 'true' : 'false');
+            }
+            if (next === 'standard') {
+                const activeNav = navLinks.find((l) => l.classList.contains('active'));
+                if (activeNav && activeNav.classList.contains('geek-only')) {
+                    switchSettingsView('sec-appearance', true);
+                }
+            }
+            applySettingsLocalization();
+            if (!silent) {
+                showToast(next === 'power'
+                    ? (isZh() ? '已切换到极客模式（全部高级自定义已展开）' : 'Switched to Power mode (all advanced controls unlocked)')
+                    : (isZh() ? '已切换到简洁模式（仅显示常用设置）' : 'Switched to Standard mode (everyday settings)'));
+            }
+        }
+
+        const btnTierStdEl = document.getElementById('btnTierStandard');
+        const btnTierPowEl = document.getElementById('btnTierPower');
+        if (btnTierStdEl) btnTierStdEl.onclick = () => setSettingsTier('standard', false);
+        if (btnTierPowEl) btnTierPowEl.onclick = () => setSettingsTier('power', false);
+        const btnUnlockAppEl = document.getElementById('btnUnlockPowerAppearance');
+        const btnUnlockGenEl = document.getElementById('btnUnlockPowerGeneral');
+        if (btnUnlockAppEl) btnUnlockAppEl.onclick = () => setSettingsTier('power', false);
+        if (btnUnlockGenEl) btnUnlockGenEl.onclick = () => setSettingsTier('power', false);
+
+        (() => {
+            let savedTier = 'standard';
+            try {
+                if (localStorage.getItem('fynexo_settings_tier') === 'power') savedTier = 'power';
+            } catch (_) {}
+            setSettingsTier(savedTier, true);
+        })();
+
         function switchSettingsView(secId, updateHash, keepSearch) {
             if (!keepSearch && settingsSearchInp && settingsSearchInp.value) {
                 const targetDuringSearch = viewBlocks.find((v) => v.id === secId);
@@ -5948,6 +6975,10 @@
             }
             const target = viewBlocks.find((v) => v.id === secId) || viewBlocks[0];
             if (!target) return;
+            const targetLink = navLinks.find((l) => l.dataset.sec === target.id);
+            if (targetLink && targetLink.classList.contains('geek-only') && document.documentElement.dataset.settingsTier !== 'power') {
+                setSettingsTier('power', true);
+            }
             viewBlocks.forEach(v => v.classList.toggle('active', v === target));
             navLinks.forEach(l => l.classList.toggle('active', l.dataset.sec === target.id));
             const activeLink = navLinks.find(l => l.dataset.sec === target.id);

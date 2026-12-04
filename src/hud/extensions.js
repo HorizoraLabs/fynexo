@@ -638,108 +638,46 @@
             mouseGesturesActive = true;
 
             const ARROWS = { L: '←', R: '→', U: '↑', D: '↓' };
-            const GESTURE_MAP = {
-               L: {
-                  label: 'Back',
-                  run: () => requestHistoryNav('back'),
-               },
-               R: {
-                  label: 'Forward',
-                  run: () => requestHistoryNav('forward'),
-               },
-               U: {
-                  label: 'Scroll to top',
-                  run: () => {
-                     try {
-                        if (document.body) {
-                           document.body.scrollTo({ top: 0, behavior: 'smooth' });
-                        }
-                        if (document.documentElement) {
-                           document.documentElement.scrollTo({ top: 0, behavior: 'smooth' });
-                        }
-                        window.scrollTo({ top: 0, behavior: 'smooth' });
-                     } catch (_) {
-                        if (document.body) document.body.scrollTop = 0;
-                        window.scrollTo(0, 0);
-                     }
-                  },
-               },
-               D: {
-                  label: 'Scroll to bottom',
-                  run: () => {
-                     const targetY = Math.max(
-                        document.body ? document.body.scrollHeight : 0,
-                        document.documentElement
-                           ? document.documentElement.scrollHeight
-                           : 0,
-                     );
-                     try {
-                        if (document.body) {
-                           document.body.scrollTo({ top: targetY, behavior: 'smooth' });
-                        }
-                        if (document.documentElement) {
-                           document.documentElement.scrollTo({ top: targetY, behavior: 'smooth' });
-                        }
-                        window.scrollTo({ top: targetY, behavior: 'smooth' });
-                     } catch (_) {
-                        if (document.body) document.body.scrollTop = targetY;
-                        window.scrollTo(0, targetY);
-                     }
-                  },
-               },
-               DR: {
-                  label: 'Close tab',
-                  run: () => {
-                     if (tabState.active_id) {
-                        sendIpc({ type: 'CLOSE_TAB', id: tabState.active_id });
-                     }
-                  },
-               },
-               DL: {
-                  label: 'Reopen closed tab',
-                  run: () => {
-                     if (typeof triggerProgress === 'function') triggerProgress();
-                     sendIpc({ type: 'REOPEN_CLOSED_TAB' });
-                  },
-               },
-               UD: {
-                  label: 'Reload page',
-                  run: () => {
-                     if (typeof triggerProgress === 'function') triggerProgress();
-                     sendIpc({ type: 'RELOAD' });
-                  },
-               },
-               UR: {
-                  label: 'Next tab',
-                  run: () => {
-                     if (tabState.tabs && tabState.tabs.length > 1) {
-                        const idx = tabState.tabs.findIndex(
-                           (t) => t.id === tabState.active_id,
-                        );
-                        const nextIdx = (idx + 1) % tabState.tabs.length;
-                        flushScrollSync();
-                        if (typeof triggerProgress === 'function') triggerProgress();
-                        sendIpc({ type: 'SWITCH_TAB', id: tabState.tabs[nextIdx].id });
-                     }
-                  },
-               },
-               UL: {
-                  label: 'Previous tab',
-                  run: () => {
-                     if (tabState.tabs && tabState.tabs.length > 1) {
-                        const idx = tabState.tabs.findIndex(
-                           (t) => t.id === tabState.active_id,
-                        );
-                        const prevIdx =
-                           (idx - 1 + tabState.tabs.length) %
-                           tabState.tabs.length;
-                        flushScrollSync();
-                        if (typeof triggerProgress === 'function') triggerProgress();
-                        sendIpc({ type: 'SWITCH_TAB', id: tabState.tabs[prevIdx].id });
-                     }
-                  },
-               },
+            const scrollToY = (y) => {
+               try {
+                  if (document.body) document.body.scrollTo({ top: y, behavior: 'smooth' });
+                  if (document.documentElement) document.documentElement.scrollTo({ top: y, behavior: 'smooth' });
+                  window.scrollTo({ top: y, behavior: 'smooth' });
+               } catch (_) {
+                  if (document.body) document.body.scrollTop = y;
+                  window.scrollTo(0, y);
+               }
             };
+            const switchRelTab = (delta) => {
+               if (!tabState.tabs || tabState.tabs.length < 2) return;
+               const i = tabState.tabs.findIndex((t) => t.id === tabState.active_id);
+               const n = (i + delta + tabState.tabs.length) % tabState.tabs.length;
+               flushScrollSync();
+               if (typeof triggerProgress === 'function') triggerProgress();
+               sendIpc({ type: 'SWITCH_TAB', id: tabState.tabs[n].id });
+            };
+            const GESTURE_ACTIONS = {
+               go_back: { label: 'Back', labelZh: '后退', run: () => requestHistoryNav('back') },
+               go_forward: { label: 'Forward', labelZh: '前进', run: () => requestHistoryNav('forward') },
+               scroll_top: { label: 'Scroll to top', labelZh: '回到顶部', run: () => scrollToY(0) },
+               scroll_bottom: { label: 'Scroll to bottom', labelZh: '滚到底部', run: () => scrollToY(Math.max(document.body ? document.body.scrollHeight : 0, document.documentElement ? document.documentElement.scrollHeight : 0)) },
+               close_tab: { label: 'Close tab', labelZh: '关闭标签', run: () => { if (tabState.active_id) sendIpc({ type: 'CLOSE_TAB', id: tabState.active_id }); } },
+               reopen_closed_tab: { label: 'Reopen closed tab', labelZh: '恢复关闭的标签', run: () => { if (typeof triggerProgress === 'function') triggerProgress(); sendIpc({ type: 'REOPEN_CLOSED_TAB' }); } },
+               reload: { label: 'Reload page', labelZh: '刷新页面', run: () => { if (typeof triggerProgress === 'function') triggerProgress(); sendIpc({ type: 'RELOAD' }); } },
+               next_tab: { label: 'Next tab', labelZh: '下一个标签', run: () => switchRelTab(1) },
+               prev_tab: { label: 'Previous tab', labelZh: '上一个标签', run: () => switchRelTab(-1) },
+               new_tab: { label: 'New tab', labelZh: '新建标签', run: () => sendIpc({ type: 'NEW_TAB', url: (config && config.homepage) || 'fynexo://newtab' }) },
+               new_incognito_window: { label: 'New InPrivate window', labelZh: '新建无痕窗口', run: () => sendIpc({ type: 'NEW_WINDOW', incognito: true, url: 'fynexo://newtab' }) },
+               boss_key: { label: 'Boss key', labelZh: '老板键', run: () => sendIpc({ type: 'BOSS_KEY_TOGGLE' }) },
+               toggle_force_dark: { label: 'Toggle Force Dark', labelZh: '切换智能夜间', run: () => sendIpc({ type: 'HUD_ACTION', action: 'toggle_force_dark' }) },
+               toggle_split_view: { label: 'Toggle Split View', labelZh: '切换分屏浏览', run: () => sendIpc({ type: 'HUD_ACTION', action: 'toggle_split_view' }) },
+            };
+            const DEFAULT_GESTURE_BINDINGS = { L: 'go_back', R: 'go_forward', U: 'scroll_top', D: 'scroll_bottom', DR: 'close_tab', DL: 'reopen_closed_tab', UD: 'reload', UR: 'next_tab', UL: 'prev_tab' };
+            function resolveGestureAction(seq) {
+               const custom = (config && config.gesture_bindings && typeof config.gesture_bindings === 'object') ? config.gesture_bindings : {};
+               const actKey = Object.prototype.hasOwnProperty.call(custom, seq) ? String(custom[seq] || '').trim() : DEFAULT_GESTURE_BINDINGS[seq];
+               return actKey && actKey !== 'none' ? (GESTURE_ACTIONS[actKey] || null) : null;
+            }
 
             let tracking = false;
             let lastX = 0;
@@ -787,9 +725,22 @@
                for (let i = 0; i < path.length; i++) {
                   arrows += ARROWS[path[i]] || '';
                }
-               const match = GESTURE_MAP[path];
+               const match = resolveGestureAction(path);
+               const trailCol = /^#[0-9a-f]{6}$/i.test(String((config && config.gesture_trail_color) || '').trim())
+                  ? String(config.gesture_trail_color).trim()
+                  : '';
+               const trailW = Math.max(1, Math.min(8, Number(config && config.gesture_trail_width) || 3));
+               if (trailCol) {
+                  arrowSpan.style.color = trailCol;
+                  el.style.borderColor = trailCol;
+               } else {
+                  arrowSpan.style.color = 'var(--fnx-accent)';
+                  el.style.borderColor = 'var(--fnx-border-hover)';
+               }
+               el.style.borderWidth = Math.max(1, Math.min(3, Math.round(trailW / 2))) + 'px';
                arrowSpan.textContent = arrows;
-               labelSpan.textContent = match ? match.label : 'Cancel';
+               const zh = typeof isZh === 'function' ? isZh() : false;
+               labelSpan.textContent = match ? (zh ? (match.labelZh || match.label) : match.label) : (zh ? '取消' : 'Cancel');
                el.style.display = 'flex';
             }
 
@@ -844,7 +795,7 @@
                hideHud();
                if (drawn) {
                   suppressCtxUntil = Date.now() + 450;
-                  const match = GESTURE_MAP[drawn];
+                  const match = resolveGestureAction(drawn);
                   if (match && typeof match.run === 'function') {
                      try {
                         match.run();

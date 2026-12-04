@@ -2,6 +2,7 @@
 
         const boot = __FNX_BOOT_JSON__ || {};
         let config = Object.assign({ language: 'zh', search_engine: 'google', search_engines: DEFAULT_ENGINES }, boot.config || {});
+        let styles = boot.styles || {};
         let activeTheme = boot.active_theme || {};
         let bookmarks = Array.isArray(boot.bookmarks) ? boot.bookmarks : [];
         let historyItems = Array.isArray(boot.history) ? boot.history : [];
@@ -40,7 +41,8 @@
         }
 
         function applyTheme() {
-            const t = activeTheme || {};
+            const useCustom = !!(styles && styles.colors && styles.colors.use_custom_colors);
+            const t = useCustom ? (styles.colors || {}) : (activeTheme || {});
             const root = document.documentElement;
             const bg = t.bg || '#111218';
             const fg = t.fg || '#E6E9F2';
@@ -64,6 +66,7 @@
             root.style.setProperty('--ht-secondary', secondary);
             root.style.setProperty('--ht-hover', hover);
             root.style.setProperty('--ht-danger', danger);
+            if (typeof applyGlobalDesignTokens === 'function') applyGlobalDesignTokens(styles);
         }
 
         function normalizeUrlKey(raw) {
@@ -728,6 +731,7 @@
         window.__fynexo_on_settings_runtime__ = function (payload) {
             if (!payload) return;
             if (payload.config) config = Object.assign(config, payload.config);
+            if (payload.styles) styles = payload.styles;
             if (payload.active_theme) activeTheme = payload.active_theme;
             if (Array.isArray(payload.bookmarks)) bookmarks = payload.bookmarks;
             if (Array.isArray(payload.history)) historyItems = payload.history;

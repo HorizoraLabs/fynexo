@@ -30,7 +30,7 @@ __FNX_NEWTAB_CSS__
                 <div class="nt-search-wrap">
                     <div class="nt-search-box" id="ntSearchBox">
                         <button type="button" class="nt-engine-btn" id="ntEngineBtn" aria-haspopup="listbox" aria-expanded="false" title="Choose search engine">Google</button>
-                        <input type="text" id="ntSearchInput" class="nt-search-input" autocomplete="off" spellcheck="false" autocapitalize="off" enterkeyhint="go" placeholder="Search Google, >cmd, math, !gh / !yt, or enter URL...">
+                        <input type="text" id="ntSearchInput" class="nt-search-input" autocomplete="off" spellcheck="false" autocapitalize="off" enterkeyhint="go" placeholder="Search Google or enter a web address...">
                         <button type="button" class="nt-clear-btn" id="ntClearBtn" title="Clear">
                             <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" fill="currentColor" fill-opacity="0.18"/><path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
                         </button>
@@ -75,6 +75,55 @@ __FNX_NEWTAB_CSS__
                 </div>
 
                 <div class="bm-grid" id="bmGrid"></div>
+            </section>
+
+            <section class="nt-widgets-grid" id="ntWidgetsSection" style="display: none;">
+                <div class="nt-widget-card" id="ntWidgetNotes" style="display: none;">
+                    <div class="nt-widget-head">
+                        <span class="nt-widget-title" id="ntWidgetNotesTitle">Quick Notes</span>
+                        <span class="nt-widget-meta" id="ntNotesSavedTag">Saved</span>
+                    </div>
+                    <textarea id="ntNotesInput" class="nt-notes-area" spellcheck="false" placeholder="Jot down quick notes, links, or to-dos..."></textarea>
+                </div>
+
+                <div class="nt-widget-card" id="ntWidgetPomodoro" style="display: none;">
+                    <div class="nt-widget-head">
+                        <span class="nt-widget-title" id="ntWidgetPomoTitle">Focus Timer</span>
+                        <div class="nt-widget-pills">
+                            <button type="button" class="nt-mini-btn" data-pomo-min="25">25m</button>
+                            <button type="button" class="nt-mini-btn" data-pomo-min="15">15m</button>
+                            <button type="button" class="nt-mini-btn" data-pomo-min="5">5m</button>
+                        </div>
+                    </div>
+                    <div class="nt-pomo-body">
+                        <div class="nt-pomo-clock" id="ntPomoTime">25:00</div>
+                        <div class="nt-pomo-actions">
+                            <button type="button" class="nt-save-btn" id="ntPomoStartBtn">Start</button>
+                            <button type="button" class="nt-mini-btn" id="ntPomoResetBtn">Reset</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="nt-widget-card" id="ntWidgetStats" style="display: none;">
+                    <div class="nt-widget-head">
+                        <span class="nt-widget-title" id="ntWidgetStatsTitle">Session Shield</span>
+                        <button type="button" class="nt-mini-btn" id="ntStatStudioBtn">Studio →</button>
+                    </div>
+                    <div class="nt-stat-grid">
+                        <div class="nt-stat-item">
+                            <span class="nt-stat-val" id="ntStatAds">0</span>
+                            <span class="nt-stat-lbl" id="ntStatAdsLbl">Ads Blocked</span>
+                        </div>
+                        <div class="nt-stat-item">
+                            <span class="nt-stat-val" id="ntStatBm">0</span>
+                            <span class="nt-stat-lbl" id="ntStatBmLbl">Shortcuts</span>
+                        </div>
+                        <div class="nt-stat-item">
+                            <span class="nt-stat-val" id="ntStatTheme">dark</span>
+                            <span class="nt-stat-lbl" id="ntStatThemeLbl">Theme</span>
+                        </div>
+                    </div>
+                </div>
             </section>
 
             <section class="nt-section" id="histSection" style="display: none;">
@@ -135,6 +184,25 @@ __FNX_NEWTAB_CSS__
                     <button type="button" class="nt-cust-chip" id="ntModGreeting">Greeting</button>
                     <button type="button" class="nt-cust-chip" id="ntModShortcuts">Shortcuts</button>
                     <button type="button" class="nt-cust-chip" id="ntModHistory">Recent</button>
+                    <button type="button" class="nt-cust-chip" id="ntModNotes">Notes</button>
+                    <button type="button" class="nt-cust-chip" id="ntModPomodoro">Timer</button>
+                    <button type="button" class="nt-cust-chip" id="ntModStats">Shield</button>
+                </div>
+            </div>
+            <div class="nt-cust-row">
+                <span class="nt-cust-label" id="ntCustAlignLabel">Alignment</span>
+                <div class="nt-cust-chips">
+                    <button type="button" class="nt-cust-chip" data-nt-align="top">Top</button>
+                    <button type="button" class="nt-cust-chip" data-nt-align="center">Center</button>
+                    <button type="button" class="nt-cust-chip" data-nt-align="bottom">Bottom</button>
+                </div>
+            </div>
+            <div class="nt-cust-row">
+                <span class="nt-cust-label" id="ntCustIconStyleLabel">Tile Icons</span>
+                <div class="nt-cust-chips">
+                    <button type="button" class="nt-cust-chip" data-nt-istyle="favicon">Favicon</button>
+                    <button type="button" class="nt-cust-chip" data-nt-istyle="monogram">Monogram</button>
+                    <button type="button" class="nt-cust-chip" data-nt-istyle="minimal">Minimal</button>
                 </div>
             </div>
         </div>

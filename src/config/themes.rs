@@ -74,6 +74,65 @@ impl Default for ThemeColors {
     }
 }
 
+/// Optional full-skin overrides bundled inside a `themes/*.json` pack.
+/// Color-only themes leave `styles: None` so user layout and typography stay untouched.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct ThemeStyleBundle {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<super::styles::GlobalDesignTokens>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topbar: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tabs: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address_bar: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub newtab: Option<serde_json::Value>,
+}
+
+fn merge_json_object(base: &mut serde_json::Value, patch: &serde_json::Value) {
+    if let (Some(b), Some(p)) = (base.as_object_mut(), patch.as_object()) {
+        for (k, v) in p {
+            if let Some(existing) = b.get_mut(k) {
+                if existing.is_object() && v.is_object() {
+                    merge_json_object(existing, v);
+                    continue;
+                }
+            }
+            b.insert(k.clone(), v.clone());
+        }
+    }
+}
+
+impl ThemeStyleBundle {
+    pub fn apply_to(&self, target: &mut super::styles::ComponentStyles) {
+        if let Some(ref t) = self.tokens {
+            target.tokens = t.clone();
+        }
+        if let Ok(mut target_val) = serde_json::to_value(&*target) {
+            if let Some(obj) = target_val.as_object_mut() {
+                for (key, patch_opt) in [
+                    ("topbar", &self.topbar),
+                    ("tabs", &self.tabs),
+                    ("address_bar", &self.address_bar),
+                    ("newtab", &self.newtab),
+                ] {
+                    if let Some(patch) = patch_opt {
+                        if let Some(base_entry) = obj.get_mut(key) {
+                            merge_json_object(base_entry, patch);
+                        }
+                    }
+                }
+            }
+            if let Ok(merged) = serde_json::from_value::<super::styles::ComponentStyles>(target_val) {
+                *target = merged;
+            }
+        }
+        target.sanitize();
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct ThemePreset {
@@ -86,6 +145,8 @@ pub struct ThemePreset {
     #[serde(default)]
     pub builtin: bool,
     pub colors: ThemeColors,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub styles: Option<ThemeStyleBundle>,
 }
 
 impl Default for ThemePreset {
@@ -97,6 +158,7 @@ impl Default for ThemePreset {
             description: "Graphite studio deck & luminous iris".to_string(),
             builtin: true,
             colors: ThemeColors::default(),
+            styles: None,
         }
     }
 }
@@ -126,6 +188,7 @@ pub fn builtin_theme_presets() -> Vec<ThemePreset> {
                 tab_active: "#f7f7f9".to_string(),
                 tab_inactive: "transparent".to_string(),
             },
+            styles: None,
         },
         ThemePreset {
             id: "oled".to_string(),
@@ -149,6 +212,7 @@ pub fn builtin_theme_presets() -> Vec<ThemePreset> {
                 tab_active: "#1c1c20".to_string(),
                 tab_inactive: "transparent".to_string(),
             },
+            styles: None,
         },
         ThemePreset {
             id: "nord".to_string(),
@@ -172,6 +236,7 @@ pub fn builtin_theme_presets() -> Vec<ThemePreset> {
                 tab_active: "#2b303c".to_string(),
                 tab_inactive: "transparent".to_string(),
             },
+            styles: None,
         },
         ThemePreset {
             id: "matrix".to_string(),
@@ -195,6 +260,7 @@ pub fn builtin_theme_presets() -> Vec<ThemePreset> {
                 tab_active: "#1e2923".to_string(),
                 tab_inactive: "transparent".to_string(),
             },
+            styles: None,
         },
     ]
 }
@@ -282,6 +348,15 @@ impl ThemePreset {
         let builtin = matches!(id.as_str(), "dark" | "light" | "oled" | "nord" | "matrix")
             && obj.get("builtin").and_then(|v| v.as_bool()).unwrap_or(false);
 
+        let mut styles_bundle: Option<ThemeStyleBundle> = obj
+            .get("styles")
+            .and_then(|v| serde_json::from_value::<ThemeStyleBundle>(v.clone()).ok());
+        if let Some(ref mut sb) = styles_bundle {
+            if let Some(ref mut tok) = sb.tokens {
+                tok.sanitize();
+            }
+        }
+
         Ok(ThemePreset {
             id,
             name,
@@ -289,6 +364,7 @@ impl ThemePreset {
             description,
             builtin,
             colors,
+            styles: styles_bundle,
         })
     }
 }
@@ -683,5 +759,44 @@ mod tests {
         let mut cjk = dark.colors.clone();
         cjk.bg = "深色".to_string(); // 6 UTF-8 bytes, non-ASCII — must never panic
         assert!(cjk.is_dark());
+    }
+
+    #[test]
+    fn full_theme_pack_parses_and_merges_tokens_without_clobbering_layout_defaults() {
+        let raw = r##"{
+            "id": "zen-glass",
+            "name": "Zen Glass",
+            "colors": { "bg": "#10141c", "accent": "#38bdf8" },
+            "styles": {
+                "tokens": {
+                    "font_sans": "'LXGW WenKai', sans-serif",
+                    "radius_scale": 1.6,
+                    "glass_blur": 14,
+                    "surface_opacity": 80,
+                    "window_controls_style": "macos",
+                    "incognito_accent": "#ec4899",
+                    "chrome_css": ".fnx-tab-item.active { font-weight: 700; }",
+                    "pages_css": "body { letter-spacing: 0.02em; }"
+                },
+                "newtab": {
+                    "background_image": "linear-gradient(135deg, #0f172a, #1e1b4b)"
+                }
+            }
+        }"##;
+        let preset = ThemePreset::parse_flexible(raw, None).expect("parse pack");
+        let bundle = preset.styles.expect("styles bundle present");
+        let mut st = super::super::styles::ComponentStyles::default();
+        let orig_layout = st.topbar.layout.clone();
+        bundle.apply_to(&mut st);
+        assert_eq!(st.topbar.layout, orig_layout);
+        assert_eq!(st.tokens.font_sans, "'LXGW WenKai', sans-serif");
+        assert_eq!(st.tokens.radius_scale, 1.6);
+        assert_eq!(st.tokens.glass_blur, 14);
+        assert_eq!(st.tokens.surface_opacity, 80);
+        assert_eq!(st.tokens.window_controls_style, "macos");
+        assert_eq!(st.tokens.incognito_accent, "#ec4899");
+        assert!(st.tokens.chrome_css.contains(".fnx-tab-item.active"));
+        assert!(st.tokens.pages_css.contains("letter-spacing"));
+        assert!(st.newtab.background_image.starts_with("linear-gradient"));
     }
 }

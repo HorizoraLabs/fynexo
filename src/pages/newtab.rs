@@ -10,8 +10,9 @@ const PAGE_JS: &str = include_str!("newtab.js");
 
 fn assemble_template() -> String {
     let shared_prelude = format!(
-        "{}\n{}\n{}",
+        "{}\n{}\n{}\n{}",
         crate::hud::defaults::defaults_script(),
+        crate::hud::defaults::internal_pages_tokens_script(),
         include_str!("../hud/i18n.js"),
         include_str!("../hud/icons.js")
     );

@@ -8,8 +8,9 @@ const PAGE_JS: &str = include_str!("downloads.js");
 
 fn assemble_template() -> String {
     let shared_prelude = format!(
-        "{}\n{}",
+        "{}\n{}\n{}",
         crate::hud::defaults::defaults_script(),
+        crate::hud::defaults::internal_pages_tokens_script(),
         include_str!("../hud/i18n.js"),
     );
     let combined_css = format!("{}\n{}\n{}", FONTS_CSS, TOKENS_CSS, PAGE_CSS);

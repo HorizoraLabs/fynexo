@@ -75,6 +75,9 @@ pub struct TabManager {
     incognito: bool,
     persist_session: bool,
     filter_nsfw_session: bool,
+    new_tab_position: String,
+    close_tab_focus: String,
+    tab_mru: Vec<usize>,
 }
 
 fn normalize_group_color(raw: &str) -> String {
@@ -149,6 +152,9 @@ impl TabManager {
             incognito,
             persist_session: true,
             filter_nsfw_session: true,
+            new_tab_position: "end".to_string(),
+            close_tab_focus: "right".to_string(),
+            tab_mru: vec![1],
         }
     }
 
@@ -179,6 +185,9 @@ impl TabManager {
                                 incognito,
                                 persist_session: true,
                                 filter_nsfw_session: true,
+                                new_tab_position: "end".to_string(),
+                                close_tab_focus: "right".to_string(),
+                                tab_mru: vec![state.active_id],
                             };
                             mgr.prune_empty_groups();
                             return mgr;
@@ -208,6 +217,28 @@ impl TabManager {
         if self.filter_nsfw_session != enabled {
             self.filter_nsfw_session = enabled;
             self.save();
+        }
+    }
+
+    pub fn set_tab_behavior(&mut self, new_pos: &str, close_focus: &str) {
+        self.new_tab_position = if new_pos.trim().eq_ignore_ascii_case("after_active") {
+            "after_active".to_string()
+        } else {
+            "end".to_string()
+        };
+        self.close_tab_focus = match close_focus.trim().to_ascii_lowercase().as_str() {
+            "left" => "left".to_string(),
+            "mru" => "mru".to_string(),
+            _ => "right".to_string(),
+        };
+    }
+
+    fn touch_mru(&mut self, id: usize) {
+        self.tab_mru.retain(|&x| x != id);
+        self.tab_mru.push(id);
+        if self.tab_mru.len() > 64 {
+            let excess = self.tab_mru.len() - 64;
+            self.tab_mru.drain(0..excess);
         }
     }
 
@@ -493,8 +524,19 @@ impl TabManager {
             private_ephemeral: false,
         };
         if activate {
-            self.tabs.push(item);
+            if self.new_tab_position == "after_active" {
+                let insert_pos = self
+                    .tabs
+                    .iter()
+                    .position(|t| t.id == self.active_id)
+                    .map(|idx| idx + 1)
+                    .unwrap_or(self.tabs.len());
+                self.tabs.insert(insert_pos, item);
+            } else {
+                self.tabs.push(item);
+            }
             self.active_id = id;
+            self.touch_mru(id);
         } else {
             let insert_pos = self
                 .tabs
@@ -557,6 +599,7 @@ impl TabManager {
                 t.is_active = t.id == id;
             }
             self.active_id = id;
+            self.touch_mru(id);
             self.save();
             Some(self.active_url())
         } else {
@@ -758,18 +801,37 @@ impl TabManager {
         let was_active = self.active_id == id;
         let pos = self.tabs.iter().position(|t| t.id == id);
         self.tabs.retain(|t| t.id != id);
+        self.tab_mru.retain(|&x| x != id);
         self.prune_empty_groups();
 
         let res = if was_active {
-            let next_idx = match pos {
-                Some(idx) if idx < self.tabs.len() => idx,
-                Some(_) if !self.tabs.is_empty() => self.tabs.len() - 1,
-                _ => 0,
+            let next_idx = if self.close_tab_focus == "mru" {
+                self.tab_mru
+                    .iter()
+                    .rev()
+                    .find_map(|&mid| self.tabs.iter().position(|t| t.id == mid))
+                    .unwrap_or_else(|| match pos {
+                        Some(idx) if idx < self.tabs.len() => idx,
+                        _ => self.tabs.len() - 1,
+                    })
+            } else if self.close_tab_focus == "left" {
+                match pos {
+                    Some(idx) if idx > 0 => (idx - 1).min(self.tabs.len() - 1),
+                    _ => 0,
+                }
+            } else {
+                match pos {
+                    Some(idx) if idx < self.tabs.len() => idx,
+                    _ => self.tabs.len() - 1,
+                }
             };
             if let Some(next) = self.tabs.get_mut(next_idx) {
                 next.is_active = true;
                 self.active_id = next.id;
-                Some(next.url.clone())
+                let nid = next.id;
+                let nurl = next.url.clone();
+                self.touch_mru(nid);
+                Some(nurl)
             } else {
                 None
             }
@@ -1140,5 +1202,30 @@ mod tests {
         // Closing ephemeral tab does NOT push it onto Ctrl+Shift+T closed stack
         m.close_tab(priv_id, HOME, false).unwrap();
         assert!(m.reopen_closed_tab().is_none());
+    }
+
+    #[test]
+    fn custom_tab_open_position_and_close_focus_strategies_work() {
+        let mut m = mgr_with(&["https://a.com", "https://b.com", "https://c.com"]);
+        let id_a = m.tabs[0].id;
+        let id_b = m.tabs[1].id;
+        let id_c = m.tabs[2].id;
+
+        // Open new active tab directly after active tab
+        m.set_tab_behavior("after_active", "left");
+        m.switch_tab(id_a);
+        let (id_d, _) = m.new_tab("https://d.com");
+        assert_eq!(m.tabs[1].id, id_d);
+
+        // Closing active tab with "left" focus activates left neighbour (id_a)
+        m.close_tab(id_d, HOME, false).unwrap();
+        assert_eq!(m.active_id, id_a);
+
+        // MRU close focus returns to the previously visited tab (id_c -> id_b -> close id_b -> id_c)
+        m.set_tab_behavior("end", "mru");
+        m.switch_tab(id_c);
+        m.switch_tab(id_b);
+        m.close_tab(id_b, HOME, false).unwrap();
+        assert_eq!(m.active_id, id_c);
     }
 }

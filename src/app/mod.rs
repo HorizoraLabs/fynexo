@@ -296,11 +296,39 @@ fn spawn_browser_window(
     let effective_incog = global_incog || incognito_window;
     let init_target = start_url.unwrap_or_else(|| homepage.clone());
 
+    let (startup_mode, startup_urls, new_tab_pos, close_tab_focus) = {
+        let st = app_state.lock_safe();
+        (
+            st.config.startup_mode.clone(),
+            st.config.startup_urls.clone(),
+            st.config.new_tab_position.clone(),
+            st.config.close_tab_focus.clone(),
+        )
+    };
     let mut tm = if restore_primary {
-        TabManager::load_or_new(&init_target, restore_session, effective_incog)
+        let mode_lc = startup_mode.trim().to_ascii_lowercase();
+        let valid_startup: Vec<String> = startup_urls
+            .iter()
+            .map(|u| u.trim())
+            .filter(|u| !u.is_empty() && security::is_safe_navigation_target(u))
+            .take(10)
+            .map(url::normalize_logical_url)
+            .collect();
+        if mode_lc == "urls" && !valid_startup.is_empty() {
+            let mut m = TabManager::new(&valid_startup[0], effective_incog);
+            for extra in valid_startup.iter().skip(1) {
+                let _ = m.new_tab_with_focus(extra, false);
+            }
+            m
+        } else if mode_lc == "newtab" {
+            TabManager::new(&init_target, effective_incog)
+        } else {
+            TabManager::load_or_new(&init_target, restore_session, effective_incog)
+        }
     } else {
         TabManager::new(&init_target, effective_incog)
     };
+    tm.set_tab_behavior(&new_tab_pos, &close_tab_focus);
     tm.set_filter_nsfw_session(filter_nsfw_session);
     tm.set_persist_session(restore_primary && !incognito_window);
     let tab_manager = Arc::new(Mutex::new(tm));
@@ -341,11 +369,16 @@ fn spawn_browser_window(
     };
     adblock::set_active_page_url(&active_logical);
 
-    let init_inset = {
+    let (init_inset, init_backdrop, init_dark) = {
         let mut st = app_state.lock_safe();
         let _ = st.reload_if_changed();
-        estimate_initial_inset(&st, &active_logical, false)
+        (
+            estimate_initial_inset(&st, &active_logical, false),
+            st.styles.tokens.window_backdrop.clone(),
+            st.prefers_dark_color_scheme(),
+        )
     };
+    os_integration::apply_window_backdrop(&window, &init_backdrop, init_dark);
     let win_size = window.inner_size();
     let sf = window.scale_factor().max(0.1);
     let init_content_bounds = compute_content_bounds(win_size.width, win_size.height, sf, init_inset);
@@ -969,18 +1002,36 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 }
             }
             Event::UserEvent(UserEvent::SyncConfig) => {
-                let (sync_prefer_dark, filter_nsfw_session) = {
+                let (sync_prefer_dark, filter_nsfw_session, sync_backdrop, sync_nt_pos, sync_close_focus) = {
                     let st = state_for_event.lock_safe();
-                    (st.prefers_dark_color_scheme(), st.config.filter_nsfw_session)
+                    (
+                        st.prefers_dark_color_scheme(),
+                        st.config.filter_nsfw_session,
+                        st.styles.tokens.window_backdrop.clone(),
+                        st.config.new_tab_position.clone(),
+                        st.config.close_tab_focus.clone(),
+                    )
                 };
                 #[cfg(not(target_os = "windows"))]
-                let _ = sync_prefer_dark;
+                let _ = (sync_prefer_dark, &sync_backdrop);
                 for bw in windows.values_mut() {
-                    bw.tab_manager
-                        .lock_safe()
-                        .set_filter_nsfw_session(filter_nsfw_session);
+                    {
+                        let mut tm = bw.tab_manager.lock_safe();
+                        tm.set_filter_nsfw_session(filter_nsfw_session);
+                        tm.set_tab_behavior(&sync_nt_pos, &sync_close_focus);
+                    }
                     #[cfg(target_os = "windows")]
-                    crate::adblock::apply_windows_color_scheme(&bw.hud_webview, sync_prefer_dark);
+                    {
+                        os_integration::apply_window_backdrop(
+                            &bw.window,
+                            &sync_backdrop,
+                            sync_prefer_dark,
+                        );
+                        crate::adblock::apply_windows_color_scheme(
+                            &bw.hud_webview,
+                            sync_prefer_dark,
+                        );
+                    }
                     let live_ids = bw.pool.live_ids();
                     let tab_urls: Vec<(usize, String)> = {
                         let tm = bw.tab_manager.lock_safe();
