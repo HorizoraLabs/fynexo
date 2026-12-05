@@ -42,12 +42,13 @@ pub struct AppState {
     pub sync_dirty_since: Option<Instant>,
     pub sync_in_flight: bool,
     pub adblock_sub_boot_checked: bool,
+    pub shield_pin_unlocked_until: Option<Instant>,
 }
 
 impl AppState {
     pub fn load() -> Self {
         let config = AppConfig::load();
-        adblock::set_enabled(config.adblock);
+        adblock::sync_policy_from_config(&config);
         let styles = ComponentStyles::load();
         let themes = load_all_themes();
         let userdata = UserData::load();
@@ -101,7 +102,30 @@ impl AppState {
             sync_dirty_since: None,
             sync_in_flight: false,
             adblock_sub_boot_checked: false,
+            shield_pin_unlocked_until: None,
         }
+    }
+
+    pub fn is_shield_pin_set(&self) -> bool {
+        !self.config.shield_pin_hash.trim().is_empty()
+    }
+
+    pub fn is_shield_pin_unlocked(&self) -> bool {
+        self.shield_pin_unlocked_until
+            .is_some_and(|until| Instant::now() < until)
+    }
+
+    /// True when a Shield PIN is configured and the 5-minute unlock session is NOT active.
+    pub fn is_shield_pin_locked(&self) -> bool {
+        self.is_shield_pin_set() && !self.is_shield_pin_unlocked()
+    }
+
+    pub fn unlock_shield_pin_for(&mut self, dur: Duration) {
+        self.shield_pin_unlocked_until = Some(Instant::now() + dur);
+    }
+
+    pub fn lock_shield_pin_now(&mut self) {
+        self.shield_pin_unlocked_until = None;
     }
 
     /// Upsert a download item with live progress metrics.
@@ -376,7 +400,7 @@ impl AppState {
 
         if cur_cfg_mtime != self.config_mtime {
             self.config = AppConfig::load();
-            adblock::set_enabled(self.config.adblock);
+            adblock::sync_policy_from_config(&self.config);
             self.config_mtime = cur_cfg_mtime;
             changed = true;
         }
@@ -421,7 +445,7 @@ impl AppState {
 
     pub fn force_reload(&mut self) {
         self.config = AppConfig::load();
-        adblock::set_enabled(self.config.adblock);
+        adblock::sync_policy_from_config(&self.config);
         self.styles = ComponentStyles::load();
         self.themes = load_all_themes();
         self.userdata = UserData::load();
@@ -445,8 +469,10 @@ impl AppState {
     }
 
     pub fn payload(&self) -> RuntimePayload {
+        let mut cfg = self.config.clone();
+        cfg.shield_pin_hash.clear();
         RuntimePayload {
-            config: self.config.clone(),
+            config: cfg,
             styles: self.styles.clone(),
             active_theme: self.resolve_active_theme(),
             themes: self.themes.clone(),
@@ -474,6 +500,8 @@ impl AppState {
             active_profile_id: self.active_profile_id.clone(),
             app_version: env!("CARGO_PKG_VERSION").to_string(),
             vault_count: self.vault.entries.len(),
+            shield_pin_set: self.is_shield_pin_set(),
+            shield_pin_unlocked: self.is_shield_pin_unlocked(),
         }
     }
 
@@ -516,6 +544,8 @@ impl AppState {
             active_profile_id: &self.active_profile_id,
             shared_tabs: &self.userdata.shared_tabs,
             reading_list: &self.userdata.reading_list,
+            adblock_whitelist: &self.adblock.whitelisted_domains,
+            site_blacklist: &self.adblock.site_blacklist,
         };
         serde_json::to_string(&slim)
     }
@@ -544,6 +574,7 @@ impl AppState {
             scrollbar_style: &self.styles.tokens.scrollbar_style,
             animation_speed: self.styles.tokens.animation_speed,
             adblock_whitelist: &self.adblock.whitelisted_domains,
+            popup_allowed: &self.adblock.popup_allowed_domains,
             tabs,
         };
         serde_json::to_string(&slim)
@@ -558,8 +589,9 @@ impl AppState {
         let history_slice = &self.userdata.history[..self.userdata.history.len().min(40)];
         let searches_slice =
             &self.userdata.recent_searches[..self.userdata.recent_searches.len().min(20)];
+        let safe_cfg = self.config.redacted_for_external();
         let slim = crate::config::NewTabBootPayload {
-            config: &self.config,
+            config: &safe_cfg,
             styles: &self.styles,
             active_theme,
             bookmarks: &self.userdata.bookmarks,
@@ -575,8 +607,9 @@ impl AppState {
         let active_theme = self
             .resolve_active_theme_ref()
             .unwrap_or_else(|| Self::default_theme_colors());
+        let safe_cfg = self.config.redacted_for_external();
         let slim = crate::config::HistoryBootPayload {
-            config: &self.config,
+            config: &safe_cfg,
             styles: &self.styles,
             active_theme,
             bookmarks: &self.userdata.bookmarks,
@@ -591,8 +624,9 @@ impl AppState {
         let active_theme = self
             .resolve_active_theme_ref()
             .unwrap_or_else(|| Self::default_theme_colors());
+        let safe_cfg = self.config.redacted_for_external();
         let slim = crate::config::BookmarksBootPayload {
-            config: &self.config,
+            config: &safe_cfg,
             styles: &self.styles,
             active_theme,
             bookmarks: &self.userdata.bookmarks,
@@ -610,8 +644,9 @@ impl AppState {
         let dir = crate::config::resolved_downloads_dir(&self.config.downloads_dir)
             .to_string_lossy()
             .to_string();
+        let safe_cfg = self.config.redacted_for_external();
         let slim = crate::config::DownloadsBootPayload {
-            config: &self.config,
+            config: &safe_cfg,
             styles: &self.styles,
             active_theme,
             downloads: &safe_dls,

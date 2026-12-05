@@ -192,14 +192,100 @@ pub fn get_process_tree_memory() -> MemorySnapshot {
 }
 
 #[cfg(target_os = "windows")]
-pub fn force_empty_working_set() -> f64 {
+pub fn force_empty_working_set_with_roots(extra_roots: &[u32]) -> f64 {
+    use std::collections::{HashMap, HashSet, VecDeque};
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
     use windows::Win32::System::ProcessStatus::EmptyWorkingSet;
-    use windows::Win32::System::Threading::GetCurrentProcess;
+    use windows::Win32::System::Threading::{
+        GetCurrentProcess, GetCurrentProcessId, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        PROCESS_SET_QUOTA,
+    };
+
     unsafe {
         let _ = EmptyWorkingSet(GetCurrentProcess());
     }
+
+    // Also trim child msedgewebview2.exe working sets belonging to our process tree.
+    let root_pid = unsafe { GetCurrentProcessId() };
+    let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+    let mut is_wv2: HashSet<u32> = HashSet::new();
+    unsafe {
+        if let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) {
+            let mut pe = PROCESSENTRY32W {
+                dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+                ..Default::default()
+            };
+            if Process32FirstW(snap, &mut pe).is_ok() {
+                loop {
+                    let pid = pe.th32ProcessID;
+                    let ppid = pe.th32ParentProcessID;
+                    children.entry(ppid).or_default().push(pid);
+                    let name_len = pe
+                        .szExeFile
+                        .iter()
+                        .position(|&c| c == 0)
+                        .unwrap_or(pe.szExeFile.len());
+                    let exe_name = String::from_utf16_lossy(&pe.szExeFile[..name_len]);
+                    if exe_name.eq_ignore_ascii_case("msedgewebview2.exe") {
+                        is_wv2.insert(pid);
+                    }
+                    if Process32NextW(snap, &mut pe).is_err() {
+                        break;
+                    }
+                }
+            }
+            let _ = CloseHandle(snap);
+        }
+    }
+
+    let mut visited: HashSet<u32> = HashSet::new();
+    let mut queue: VecDeque<u32> = VecDeque::new();
+    visited.insert(root_pid);
+    queue.push_back(root_pid);
+    for &pid in extra_roots {
+        if pid != 0 && visited.insert(pid) {
+            queue.push_back(pid);
+        }
+    }
+    while let Some(pid) = queue.pop_front() {
+        if let Some(kids) = children.get(&pid) {
+            for &kid in kids {
+                if visited.insert(kid) {
+                    queue.push_back(kid);
+                }
+            }
+        }
+        if pid == root_pid || !is_wv2.contains(&pid) {
+            continue;
+        }
+        unsafe {
+            if let Ok(handle) = OpenProcess(
+                PROCESS_SET_QUOTA | PROCESS_QUERY_LIMITED_INFORMATION,
+                false,
+                pid,
+            ) {
+                let _ = EmptyWorkingSet(handle);
+                let _ = CloseHandle(handle);
+            }
+        }
+    }
+
     let (ws, _) = get_current_process_memory_mb();
     ws
+}
+
+#[cfg(target_os = "windows")]
+pub fn force_empty_working_set() -> f64 {
+    force_empty_working_set_with_roots(&[])
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn force_empty_working_set_with_roots(_extra_roots: &[u32]) -> f64 {
+    0.0
 }
 
 #[cfg(not(target_os = "windows"))]

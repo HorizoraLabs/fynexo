@@ -90,6 +90,26 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 if !security::is_safe_navigation_target(&formatted_url) {
                     return true;
                 }
+                let formatted_url = if formatted_url.starts_with("http://")
+                    || formatted_url.starts_with("https://")
+                {
+                    let access = adblock::check_navigation_access(&formatted_url, false);
+                    if access.is_blocked() {
+                        adblock::record_block();
+                        let bhost = adblock::extract_host(&formatted_url)
+                            .unwrap_or("")
+                            .to_ascii_lowercase();
+                        crate::pages::build_blocked_url(
+                            access.reason_code(),
+                            &bhost,
+                            &formatted_url,
+                        )
+                    } else {
+                        formatted_url
+                    }
+                } else {
+                    formatted_url
+                };
                 let nav_url_with_frag = if formatted_url == "fynexo://settings"
                     || formatted_url == "fynexo://bookmarks"
                 {
@@ -707,6 +727,39 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     .find(|t| t.id == source_tab_id)
                     .map(|t| t.url.clone())
             });
+            // Live RTA / 18+ meta-tag enforcement for unknown adult sites under Moderate/Strict Content Filter
+            if nsfw_meta {
+                if let Some(ref cur_u) = effective_url_for_filter {
+                    if cur_u.starts_with("http://") || cur_u.starts_with("https://") {
+                        let access = adblock::check_navigation_access(cur_u, true);
+                        if access.is_blocked() {
+                            adblock::record_block();
+                            let bhost = adblock::extract_host(cur_u)
+                                .unwrap_or("")
+                                .to_ascii_lowercase();
+                            let blocked_url = crate::pages::build_blocked_url(
+                                access.reason_code(),
+                                &bhost,
+                                cur_u,
+                            );
+                            let mut tm = tab_manager.lock_safe();
+                            let target_tid = if source_tab_id == 0 {
+                                tm.active_id
+                            } else {
+                                source_tab_id
+                            };
+                            tm.update_tab_info(target_tid, None, Some(&blocked_url));
+                            drop(tm);
+                            let _ = proxy.send_event(UserEvent::Navigate {
+                                win_id: source_win_id,
+                                url: blocked_url,
+                            });
+                            let _ = proxy.send_event(UserEvent::SyncTabs(source_win_id));
+                            return true;
+                        }
+                    }
+                }
+            }
             let skip_private = {
                 let st = app_state.lock_safe();
                 effective_url_for_filter.as_deref().is_some_and(|u| {
@@ -1115,10 +1168,12 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 } else {
                     source_tab_id
                 };
+                let provider = app_state.lock_safe().config.translate_provider.clone();
                 super::super::translate::spawn_translate_batch(
                     source_win_id,
                     tid,
                     req_id,
+                    &provider,
                     target_lang,
                     items,
                     proxy.clone(),

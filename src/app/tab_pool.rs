@@ -256,6 +256,7 @@ impl TabPool {
             let _ = tv.webview.set_visible(true);
             self.secondary_visible_tab_id = Some(id);
             self.last_active_at.insert(id, Instant::now());
+            self.touch_lru(id);
         }
     }
 
@@ -275,6 +276,13 @@ impl TabPool {
         if let Some(vis) = self.visible_webview() {
             sync_webview_bounds_rect(vis, left_bounds);
         }
+        if let Some(pending_id) = self.pending_reveal_id() {
+            if Some(pending_id) != self.visible_tab_id {
+                if let Some(ptv) = self.live_webviews.get(&pending_id) {
+                    sync_webview_bounds_rect(&ptv.webview, left_bounds);
+                }
+            }
+        }
         if let Some(sid) = self.secondary_visible_tab_id {
             if Some(sid) != self.visible_tab_id {
                 if let Some(sec_tv) = self.live_webviews.get(&sid) {
@@ -282,6 +290,15 @@ impl TabPool {
                 }
             }
         }
+    }
+
+    #[cfg(target_os = "windows")]
+    pub fn secondary_visible_webview(&self) -> Option<&wry::WebView> {
+        let sid = self.secondary_visible_tab_id?;
+        if Some(sid) == self.visible_tab_id {
+            return None;
+        }
+        self.live_webviews.get(&sid).map(|tv| &tv.webview)
     }
 
     pub fn notify_parent_moved(&self) {
@@ -503,6 +520,8 @@ impl TabPool {
             if let Some(victim_id) = self.lru_order.remove(pos) {
                 self.last_active_at.remove(&victim_id);
                 self.runtime_hashes.remove(&victim_id);
+                self.adblock_gens.remove(&victim_id);
+                self.ua_hashes.remove(&victim_id);
                 if let Some(tv) = self.live_webviews.remove(&victim_id) {
                     self.recycle_or_drop(tv);
                     cached_normal -= 1;
@@ -549,7 +568,7 @@ impl TabPool {
                 }
                 if tabs
                     .iter()
-                    .any(|t| t.id == tid && (t.background_play || t.playing_audio))
+                    .any(|t| t.id == tid && (t.pinned || t.background_play || t.playing_audio))
                 {
                     return false;
                 }
@@ -678,6 +697,8 @@ impl TabPool {
         self.lru_order.clear();
         self.last_active_at.clear();
         self.runtime_hashes.clear();
+        self.adblock_gens.clear();
+        self.ua_hashes.clear();
         let drained: Vec<TabWebView> = self.live_webviews.drain().map(|(_, tv)| tv).collect();
         for tv in drained {
             self.recycle_or_drop(tv);
@@ -692,6 +713,8 @@ impl TabPool {
         self.lru_order.clear();
         self.last_active_at.clear();
         self.runtime_hashes.clear();
+        self.adblock_gens.clear();
+        self.ua_hashes.clear();
         self.live_webviews.clear();
         self.idle_webview = None;
     }
@@ -700,6 +723,8 @@ impl TabPool {
         self.lru_order.retain(|&x| x != tab_id);
         self.last_active_at.remove(&tab_id);
         self.runtime_hashes.remove(&tab_id);
+        self.adblock_gens.remove(&tab_id);
+        self.ua_hashes.remove(&tab_id);
         if self.visible_tab_id == Some(tab_id) {
             self.visible_tab_id = None;
         }

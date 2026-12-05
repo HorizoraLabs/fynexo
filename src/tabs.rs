@@ -47,6 +47,8 @@ pub struct WorkspaceSnapshot {
     pub tabs: Vec<TabItem>,
     pub active_id: usize,
     pub updated_at: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<TabGroup>,
 }
 
 #[derive(Clone, Debug)]
@@ -544,11 +546,12 @@ impl TabManager {
         };
         if activate {
             if self.new_tab_position == "after_active" {
+                let first_unpinned = self.tabs.iter().position(|t| !t.pinned).unwrap_or(self.tabs.len());
                 let insert_pos = self
                     .tabs
                     .iter()
                     .position(|t| t.id == self.active_id)
-                    .map(|idx| idx + 1)
+                    .map(|idx| (idx + 1).max(first_unpinned))
                     .unwrap_or(self.tabs.len());
                 self.tabs.insert(insert_pos, item);
             } else {
@@ -557,11 +560,12 @@ impl TabManager {
             self.active_id = id;
             self.touch_mru(id);
         } else {
+            let first_unpinned = self.tabs.iter().position(|t| !t.pinned).unwrap_or(self.tabs.len());
             let insert_pos = self
                 .tabs
                 .iter()
                 .position(|t| t.id == self.active_id)
-                .map(|idx| idx + 1)
+                .map(|idx| (idx + 1).max(first_unpinned))
                 .unwrap_or(self.tabs.len());
             self.tabs.insert(insert_pos, item);
         }
@@ -582,8 +586,14 @@ impl TabManager {
         if self.tabs[from_idx].pinned != self.tabs[to_idx].pinned {
             return false;
         }
-        let item = self.tabs.remove(from_idx);
+        let target_group = self.tabs[to_idx].group_id.clone();
+        let mut item = self.tabs.remove(from_idx);
+        // Keep tab groups visually contiguous when dragging across groups
+        if !item.pinned && item.group_id != target_group {
+            item.group_id = target_group;
+        }
         self.tabs.insert(to_idx, item);
+        self.prune_empty_groups();
         self.save();
         true
     }
@@ -685,6 +695,7 @@ impl TabManager {
             private_ephemeral: false,
         });
         self.active_id = id;
+        self.touch_mru(id);
         self.save();
         Some((entry.url, entry.scroll_y))
     }
@@ -711,8 +722,11 @@ impl TabManager {
             group_id: clone_item.group_id,
             private_ephemeral: clone_item.private_ephemeral,
         };
-        self.tabs.insert(pos + 1, new_tab);
+        let first_unpinned = self.tabs.iter().position(|t| !t.pinned).unwrap_or(self.tabs.len());
+        let insert_pos = (pos + 1).max(first_unpinned).min(self.tabs.len());
+        self.tabs.insert(insert_pos, new_tab);
         self.active_id = new_id;
+        self.touch_mru(new_id);
         self.save();
         Some((new_id, clone_item.url))
     }
@@ -782,6 +796,8 @@ impl TabManager {
             private_ephemeral: false,
         });
         self.active_id = id;
+        self.tab_mru.clear();
+        self.touch_mru(id);
         self.save();
         default_url.to_string()
     }
@@ -986,6 +1002,7 @@ impl TabManager {
                 tabs: snap_state.tabs,
                 active_id: snap_state.active_id,
                 updated_at: now,
+                groups: snap_state.groups,
             },
         );
         if let Ok(json) = serde_json::to_string_pretty(&list) {
@@ -1000,10 +1017,25 @@ impl TabManager {
             return None;
         }
         self.tabs = target.tabs;
+        self.groups = target.groups;
+        let valid_group_ids: std::collections::HashSet<&str> =
+            self.groups.iter().map(|g| g.id.as_str()).collect();
         for t in &mut self.tabs {
             t.playing_audio = false;
+            t.suspended = t.id != target.active_id;
+            t.is_active = t.id == target.active_id;
+            if !t.group_id.is_empty() && !valid_group_ids.contains(t.group_id.as_str()) {
+                t.group_id.clear();
+            }
         }
-        self.active_id = target.active_id;
+        self.active_id = if self.tabs.iter().any(|t| t.id == target.active_id) {
+            target.active_id
+        } else {
+            self.tabs[0].id
+        };
+        self.prune_empty_groups();
+        self.tab_mru.clear();
+        self.touch_mru(self.active_id);
         let max_id = self.tabs.iter().map(|t| t.id).max().unwrap_or(1);
         self.counter = max_id.max(self.counter);
         self.save();
@@ -1275,5 +1307,46 @@ mod tests {
         assert_eq!(m.active_id, m.tabs[0].id);
         assert!(m.tabs[0].is_active && !m.tabs[0].suspended);
         assert!(m.tabs[1..].iter().all(|t| !t.is_active && t.suspended));
+    }
+
+    #[test]
+    fn workspace_roundtrip_preserves_tab_groups_and_resets_suspended() {
+        let mut m = mgr_with(&["https://docs.rs", "https://crates.io"]);
+        let t2 = m.tabs[1].id;
+        let t3 = m.tabs[2].id;
+        let gid = m.create_tab_group(t2, "Rust", "blue").expect("group created");
+        assert!(m.set_tab_group(t3, Some(&gid)));
+        let ws = "__unit_test_ws_groups__";
+        TabManager::delete_workspace(ws);
+        m.save_workspace(ws);
+
+        m.close_all_tabs(HOME);
+        assert!(m.groups.is_empty());
+
+        assert!(m.load_workspace(ws).is_some());
+        assert_eq!(m.groups.len(), 1);
+        assert_eq!(m.groups[0].title, "Rust");
+        assert!(m.tabs.iter().filter(|t| t.group_id == gid).count() == 2);
+        assert!(m.tabs.iter().all(|t| t.is_active == (t.id == m.active_id)));
+        assert!(m.tabs.iter().all(|t| t.suspended == (t.id != m.active_id)));
+        let _ = TabManager::delete_workspace(ws);
+    }
+
+    #[test]
+    fn pinned_tabs_stay_at_front_on_new_and_duplicate() {
+        let mut m = mgr_with(&["https://a.com", "https://b.com"]);
+        let pin_id = m.tabs[1].id;
+        m.toggle_pin_tab(pin_id);
+        m.set_tab_behavior("after_active", "right");
+        m.switch_tab(pin_id);
+        let (new_id, _) = m.new_tab("https://c.com");
+        assert!(m.tabs[0].pinned);
+        assert_eq!(m.tabs[0].id, pin_id);
+        assert_eq!(m.tabs[1].id, new_id);
+
+        let (dup_id, _) = m.duplicate_tab(pin_id).expect("dup");
+        assert!(m.tabs[0].pinned);
+        assert_eq!(m.tabs[0].id, pin_id);
+        assert_eq!(m.tabs[1].id, dup_id);
     }
 }

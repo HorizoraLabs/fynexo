@@ -104,14 +104,57 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     serde_json::from_value::<AdblockConfig>(adb_val.clone())
                 {
                     new_adb.sanitize();
-                    new_adb.save();
-                    adblock::sync_dynamic_lists(&new_adb);
-                    let mut locked = app_state.lock_safe();
-                    locked.adblock = new_adb;
-                    locked.adblock_mtime = AdblockConfig::mtime();
-                    drop(locked);
+                    let (pin_blocked, zh) = {
+                        let mut locked = app_state.lock_safe();
+                        let mut blocked = false;
+                        if locked.is_shield_pin_locked() {
+                            // While PIN-locked: existing site_blacklist entries cannot be removed,
+                            // content_filter_allowlist cannot be modified, and enabled safety lists stay enabled.
+                            for existing_bl in &locked.adblock.site_blacklist {
+                                if !new_adb.site_blacklist.contains(existing_bl) {
+                                    new_adb.site_blacklist.push(existing_bl.clone());
+                                    blocked = true;
+                                }
+                            }
+                            if new_adb.content_filter_allowlist != locked.adblock.content_filter_allowlist {
+                                new_adb.content_filter_allowlist =
+                                    locked.adblock.content_filter_allowlist.clone();
+                                blocked = true;
+                            }
+                            for old_sub in &locked.adblock.subscriptions {
+                                let is_safety = matches!(
+                                    adblock::normalize_subscription_kind(&old_sub.kind),
+                                    "gambling" | "adult"
+                                );
+                                if is_safety && old_sub.enabled {
+                                    if let Some(ns) = new_adb
+                                        .subscriptions
+                                        .iter_mut()
+                                        .find(|s| s.id == old_sub.id)
+                                    {
+                                        if !ns.enabled {
+                                            ns.enabled = true;
+                                            blocked = true;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        new_adb.save();
+                        adblock::sync_dynamic_lists(&new_adb);
+                        locked.adblock = new_adb;
+                        locked.adblock_mtime = AdblockConfig::mtime();
+                        (blocked, is_zh_lang(&locked.config.language))
+                    };
                     let _ = proxy.send_event(UserEvent::SyncAdblockFilters);
                     let _ = proxy.send_event(UserEvent::SyncConfig);
+                    if pin_blocked {
+                        let _ = proxy.send_event(UserEvent::Toast(if zh {
+                            "安全过滤 PIN 已锁定，请先解锁后再解除黑名单或修改 18+ 白名单".to_string()
+                        } else {
+                            "Shield PIN is locked — unlock first to loosen blacklist or content allowlist".to_string()
+                        }));
+                    }
                 }
             }
         }
@@ -130,6 +173,23 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         for d in incoming.whitelisted_domains {
                             if !locked.adblock.whitelisted_domains.contains(&d) {
                                 locked.adblock.whitelisted_domains.push(d);
+                            }
+                        }
+                        for d in incoming.popup_allowed_domains {
+                            if !locked.adblock.popup_allowed_domains.contains(&d) {
+                                locked.adblock.popup_allowed_domains.push(d);
+                            }
+                        }
+                        for d in incoming.site_blacklist {
+                            if !locked.adblock.site_blacklist.contains(&d) {
+                                locked.adblock.site_blacklist.push(d);
+                            }
+                        }
+                        if !locked.is_shield_pin_locked() {
+                            for d in incoming.content_filter_allowlist {
+                                if !locked.adblock.content_filter_allowlist.contains(&d) {
+                                    locked.adblock.content_filter_allowlist.push(d);
+                                }
                             }
                         }
                         locked.adblock.save();
@@ -260,31 +320,13 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             }
             #[cfg(target_os = "windows")]
             {
-                let b64 = val["base64"].as_str().unwrap_or("");
-                if b64.is_empty() || b64.len() > 68 * 1024 * 1024 {
+                let b64_owned = val["base64"].as_str().unwrap_or("").to_string();
+                if b64_owned.is_empty() || b64_owned.len() > 68 * 1024 * 1024 {
                     let zh = is_zh_cfg(app_state);
                     let _ = proxy.send_event(UserEvent::Toast(if zh {
                         "扩展文件为空或超过 48 MB 限制".to_string()
                     } else {
                         "Extension file is empty or exceeds 48 MB limit".to_string()
-                    }));
-                    return true;
-                }
-                let Ok(bytes) = crate::chrome_ext::crx::base64_decode(b64) else {
-                    let zh = is_zh_cfg(app_state);
-                    let _ = proxy.send_event(UserEvent::Toast(if zh {
-                        "扩展压缩包 Base64 编码无效".to_string()
-                    } else {
-                        "Invalid base64 extension archive".to_string()
-                    }));
-                    return true;
-                };
-                if bytes.len() > 48 * 1024 * 1024 {
-                    let zh = is_zh_cfg(app_state);
-                    let _ = proxy.send_event(UserEvent::Toast(if zh {
-                        "扩展压缩包大小超过 48 MB 限制".to_string()
-                    } else {
-                        "Extension archive exceeds 48 MB limit".to_string()
                     }));
                     return true;
                 }
@@ -295,8 +337,25 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     .filter(|s| crate::chrome_ext::crx::is_valid_chrome_ext_id(s))
                     .map(|s| s.to_string());
                 let lang = app_state.lock_safe().config.language.clone();
+                let zh = is_zh_lang(&lang);
                 let p = proxy.clone();
                 std::thread::spawn(move || {
+                    let Ok(bytes) = crate::chrome_ext::crx::base64_decode(&b64_owned) else {
+                        let _ = p.send_event(UserEvent::Toast(if zh {
+                            "扩展压缩包 Base64 编码无效".to_string()
+                        } else {
+                            "Invalid base64 extension archive".to_string()
+                        }));
+                        return;
+                    };
+                    if bytes.len() > 48 * 1024 * 1024 {
+                        let _ = p.send_event(UserEvent::Toast(if zh {
+                            "扩展压缩包大小超过 48 MB 限制".to_string()
+                        } else {
+                            "Extension archive exceeds 48 MB limit".to_string()
+                        }));
+                        return;
+                    }
                     match crate::chrome_ext::install_from_archive_bytes(
                         id_hint.as_deref(),
                         &bytes,

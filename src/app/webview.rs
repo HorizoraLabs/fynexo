@@ -108,35 +108,12 @@ pub struct TabLaunch<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NewWindowAction {
     Deny,
+    BlockPopup,
     AllowPopup,
     OpenInTab,
 }
 
-/// Decides how to handle a `window.open` / `target="_blank"` request:
-/// - `about:blank` / empty URL popups (used by Google GIS, X/Twitter, Firebase, Clerk, Auth0, etc.
-///   which open a blank popup synchronously and then set `popup.location`) are allowed natively.
-/// - Ad/popunder URLs and dangerous schemes (`javascript:`, `file:`, `data:`) are strictly denied.
-/// - Explicit popup windows (with `size` or `position` features) or OAuth/SSO/login/checkout flows
-///   are allowed as native popups so `window.opener`, cookies, and `postMessage` callbacks work.
-/// - Standard `<a target="_blank">` links open cleanly as internal Fynexo tabs.
-pub fn classify_new_window_request(url: &str, has_popup_features: bool) -> NewWindowAction {
-    let trimmed = url.trim();
-    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("about:blank") {
-        return NewWindowAction::AllowPopup;
-    }
-    if adblock::should_block_url(trimmed) {
-        return NewWindowAction::Deny;
-    }
-    let is_safe_http = super::security::is_safe_external_http_url(trimmed);
-    let is_safe_ext = super::security::is_safe_chrome_extension_url(trimmed);
-    if !is_safe_http && !is_safe_ext {
-        return NewWindowAction::Deny;
-    }
-    if has_popup_features {
-        return NewWindowAction::AllowPopup;
-    }
-    let lower = trimmed.to_ascii_lowercase();
-    let host = adblock::extract_host(&lower).unwrap_or("");
+fn is_auth_or_checkout_url(lower: &str, host: &str, same_site: bool) -> bool {
     let is_auth_host = host.starts_with("auth.")
         || host.starts_with("login.")
         || host.starts_with("signin.")
@@ -158,29 +135,122 @@ pub fn classify_new_window_request(url: &str, has_popup_features: bool) -> NewWi
                 | "open.weixin.qq.com"
                 | "auth.alipay.com"
                 | "checkout.stripe.com"
+                | "github.com"
+                | "discord.com"
+                | "www.paypal.com"
+                | "paypal.com"
+                | "x.com"
+                | "twitter.com"
+                | "api.twitter.com"
+                | "steamcommunity.com"
         );
-    let is_auth_or_checkout = is_auth_host
-        || lower.contains("github.com/login")
-        || lower.contains("github.com/session")
-        || lower.contains("paypal.com/checkout")
-        || lower.contains("discord.com/oauth")
-        || lower.contains("x.com/i/oauth")
-        || lower.contains("twitter.com/i/oauth")
-        || lower.contains("api.twitter.com/oauth")
-        || lower.contains("steamcommunity.com/openid")
-        || lower.contains("/oauth")
+    let has_auth_path = lower.contains("/oauth")
         || lower.contains("/authorize")
         || lower.contains("/sso/")
         || lower.contains("/signin")
         || lower.contains("/sign-in")
         || lower.contains("/login")
+        || lower.contains("/session")
         || lower.contains("/auth/")
         || lower.contains("/__/auth/")
         || lower.contains("/connect/")
         || lower.contains("/saml")
         || lower.contains("/oidc")
-        || lower.contains("/idp/");
-    if is_auth_or_checkout {
+        || lower.contains("/idp/")
+        || lower.contains("/openid")
+        || lower.contains("/checkout");
+    // Known OAuth/checkout host OR same-site auth path (prevents random ad domains like `spam.xyz/login` from bypassing popup blocker)
+    (is_auth_host && (has_auth_path || !matches!(host, "github.com" | "discord.com" | "x.com" | "twitter.com" | "paypal.com" | "www.paypal.com" | "steamcommunity.com")))
+        || (same_site && has_auth_path)
+}
+
+/// Decides how to handle a `window.open` / `target="_blank"` request (stateless helper).
+pub fn classify_new_window_request(url: &str, has_popup_features: bool) -> NewWindowAction {
+    let trimmed = url.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("about:blank") {
+        return NewWindowAction::AllowPopup;
+    }
+    if adblock::should_block_url(trimmed) {
+        return NewWindowAction::Deny;
+    }
+    let is_safe_http = super::security::is_safe_external_http_url(trimmed);
+    let is_safe_ext = super::security::is_safe_chrome_extension_url(trimmed);
+    if !is_safe_http && !is_safe_ext {
+        return NewWindowAction::Deny;
+    }
+    if has_popup_features {
+        return NewWindowAction::AllowPopup;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let host = adblock::extract_host(&lower).unwrap_or("");
+    if is_auth_or_checkout_url(&lower, host, true) {
+        NewWindowAction::AllowPopup
+    } else {
+        NewWindowAction::OpenInTab
+    }
+}
+
+/// Context-aware popup & popunder classifier used by live content tabs.
+/// Enforces Site Blacklist, Content Filter, Adblock, and Smart Popup/Popunder Blocking
+/// (blocking `about:blank` popunder tricks, non-auth cross-origin sized popups, and rapid bursts)
+/// while keeping legitimate OAuth/checkout popups, trusted sites, and normal `<a target="_blank">` links intact.
+pub fn classify_new_window_request_with_context(
+    url: &str,
+    source_host: &str,
+    has_popup_features: bool,
+    is_burst: bool,
+) -> NewWindowAction {
+    let trimmed = url.trim();
+    let src_clean = source_host.trim().to_ascii_lowercase();
+    let popup_guard_active = adblock::is_popup_blocker_enabled()
+        && !src_clean.is_empty()
+        && !adblock::is_popup_allowed_for_host(&src_clean);
+
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("about:blank") {
+        return if popup_guard_active {
+            NewWindowAction::BlockPopup
+        } else {
+            NewWindowAction::AllowPopup
+        };
+    }
+
+    // 1. Site Blacklist & Content Safety Filter block forced ad/gambling/18+ popups immediately.
+    if adblock::check_navigation_access(trimmed, false).is_blocked() {
+        return NewWindowAction::Deny;
+    }
+
+    // 2. Known adblock / EasyList / custom blocked domains.
+    if adblock::should_block_url_for_page(trimmed, Some(&src_clean)) {
+        return NewWindowAction::Deny;
+    }
+
+    let is_safe_http = super::security::is_safe_external_http_url(trimmed);
+    let is_safe_ext = super::security::is_safe_chrome_extension_url(trimmed);
+    if !is_safe_http && !is_safe_ext {
+        return NewWindowAction::Deny;
+    }
+
+    let lower = trimmed.to_ascii_lowercase();
+    let target_host = adblock::extract_host(&lower).unwrap_or("");
+    let same_site = !src_clean.is_empty() && adblock::is_same_site(&src_clean, target_host);
+    let is_auth = is_auth_or_checkout_url(&lower, target_host, same_site);
+
+    if is_auth {
+        return NewWindowAction::AllowPopup;
+    }
+
+    if popup_guard_active {
+        // Block cross-origin sized popups (`window.open(..., 'width=...,height=...')`)
+        if has_popup_features && !same_site {
+            return NewWindowAction::BlockPopup;
+        }
+        // Block burst multi-tab spam (>1 cross-origin popup within 2.5s)
+        if is_burst && !same_site {
+            return NewWindowAction::BlockPopup;
+        }
+    }
+
+    if has_popup_features {
         NewWindowAction::AllowPopup
     } else {
         NewWindowAction::OpenInTab
@@ -552,29 +622,91 @@ pub fn build_tab_webview(
     // - Allow OAuth/SSO/sized popups natively to preserve `window.opener`
     // - Convert normal target="_blank" links into internal Fynexo tabs
     let proxy_for_new_window = event_proxy.clone();
+    let page_host: Arc<std::sync::RwLock<String>> = Arc::new(std::sync::RwLock::new(
+        adblock::extract_host(target_url)
+            .map(|h| h.to_ascii_lowercase())
+            .unwrap_or_default(),
+    ));
+
     let tabs_for_new_window = Arc::clone(tab_manager);
     let state_for_new_window = Arc::clone(app_state);
+    let page_host_for_new_window = Arc::clone(&page_host);
+    let last_popup_at: Arc<Mutex<Option<std::time::Instant>>> = Arc::new(Mutex::new(None));
     builder = builder.with_new_window_req_handler(move |url, features| {
         #[cfg(target_os = "windows")]
         if adblock::launch_external_scheme_windows(&url) {
             return wry::NewWindowResponse::Deny;
         }
         let has_popup_features = features.size.is_some() || features.position.is_some();
-        match classify_new_window_request(&url, has_popup_features) {
+        let src_host = page_host_for_new_window
+            .read()
+            .ok()
+            .map(|g| g.clone())
+            .unwrap_or_default();
+        let now = std::time::Instant::now();
+        // 650ms burst window catches single-click multi-tab spam without false-positiving on manual rapid link clicking.
+        let is_burst = {
+            let mut last = last_popup_at.lock_safe();
+            let burst = last
+                .map(|prev| now.duration_since(prev) < std::time::Duration::from_millis(650))
+                .unwrap_or(false);
+            *last = Some(now);
+            burst
+        };
+        match classify_new_window_request_with_context(&url, &src_host, has_popup_features, is_burst)
+        {
             NewWindowAction::Deny => {
-                if adblock::should_block_url(&url) {
+                if adblock::should_block_url_for_page(&url, Some(&src_host))
+                    || adblock::check_navigation_access(&url, false).is_blocked()
+                {
                     adblock::record_block();
                 }
                 wry::NewWindowResponse::Deny
             }
+            NewWindowAction::BlockPopup => {
+                adblock::record_block();
+                let _ = proxy_for_new_window.send_event(UserEvent::PopupBlocked {
+                    win_id,
+                    source_host: src_host,
+                    target_url: url,
+                });
+                wry::NewWindowResponse::Deny
+            }
             NewWindowAction::AllowPopup => wry::NewWindowResponse::Allow,
             NewWindowAction::OpenInTab => {
-                let clean_urls = state_for_new_window.lock_safe().config.clean_urls;
-                let logical = super::url::sanitize_and_clean_url(
-                    &normalize_logical_url(&url),
-                    clean_urls,
-                );
-                let (new_id, nav_url) = tabs_for_new_window.lock_safe().new_tab(&logical);
+                let (clean_urls, https_first, pre_ephemeral) = {
+                    let st = state_for_new_window.lock_safe();
+                    (
+                        st.config.clean_urls,
+                        st.config.https_first,
+                        crate::config::privacy_filter::should_skip_history_url(&url, &st.config),
+                    )
+                };
+                let norm = normalize_logical_url(&url);
+                let cleaned = super::url::sanitize_and_clean_url(&norm, clean_urls);
+                let logical = if https_first && cleaned.starts_with("http://") {
+                    let h = adblock::extract_host(&cleaned).unwrap_or("");
+                    if !h.is_empty()
+                        && !matches!(h, "localhost" | "127.0.0.1" | "0.0.0.0" | "fynexo.localhost")
+                        && !h.ends_with(".local")
+                        && !h.ends_with(".lan")
+                    {
+                        format!("https://{}", &cleaned["http://".len()..])
+                    } else {
+                        cleaned
+                    }
+                } else {
+                    cleaned
+                };
+                adblock::set_active_page_url(&logical);
+                let (new_id, nav_url) = {
+                    let mut tm = tabs_for_new_window.lock_safe();
+                    let (nid, nu) = tm.new_tab(&logical);
+                    if pre_ephemeral {
+                        tm.set_tab_private_ephemeral(nid, true);
+                    }
+                    (nid, nu)
+                };
                 let _ = proxy_for_new_window.send_event(UserEvent::SwitchTab {
                     win_id,
                     id: new_id,
@@ -586,13 +718,7 @@ pub fn build_tab_webview(
         }
     });
 
-    let page_host: Arc<std::sync::RwLock<String>> = Arc::new(std::sync::RwLock::new(
-        adblock::extract_host(target_url)
-            .map(|h| h.to_ascii_lowercase())
-            .unwrap_or_default(),
-    ));
-
-    // Main-Frame Navigation Guard: Block Ad Redirects, Data-URI Phishing, Skip Outbound Interstitials & Route External Schemes Safely
+    // Main-Frame Navigation Guard: Block Site Blacklist, Content Filter, Ad Redirects, Data-URI Phishing, Skip Outbound Interstitials & Route External Schemes Safely
     #[allow(unused_variables)]
     let proxy_for_nav = event_proxy.clone();
     let page_host_for_nav = Arc::clone(&page_host);
@@ -626,6 +752,18 @@ pub fn build_tab_webview(
         let nav_host = adblock::extract_host(&url)
             .map(|h| h.to_ascii_lowercase())
             .unwrap_or_default();
+        if lower.starts_with("http://") || lower.starts_with("https://") {
+            let access = adblock::check_navigation_access(&url, false);
+            if access.is_blocked() {
+                adblock::record_block();
+                let blocked_url = pages::build_blocked_url(access.reason_code(), &nav_host, &url);
+                let _ = proxy_for_nav.send_event(UserEvent::Navigate {
+                    win_id,
+                    url: blocked_url,
+                });
+                return false;
+            }
+        }
         if adblock::should_block_url_for_page(&url, Some(&nav_host)) {
             adblock::record_block();
             return false;
@@ -637,15 +775,14 @@ pub fn build_tab_webview(
             let tid = tab_id_for_nav.load(Ordering::Acquire);
             let is_active_pane = tid == 0 || tabs_for_nav.lock_safe().active_id == tid;
             if is_active_pane {
-                if let Some(unwrapped) = super::url::unwrap_redirect_url(&url) {
-                    let cleaned = super::url::sanitize_and_clean_url(&unwrapped, true);
-                    if cleaned != url && super::security::is_safe_navigation_target(&cleaned) {
-                        let _ = proxy_for_nav.send_event(UserEvent::Navigate {
-                            win_id,
-                            url: cleaned,
-                        });
-                        return false;
-                    }
+                let base_target = super::url::unwrap_redirect_url(&url).unwrap_or_else(|| url.clone());
+                let cleaned = super::url::sanitize_and_clean_url(&base_target, true);
+                if cleaned != url && super::security::is_safe_navigation_target(&cleaned) {
+                    let _ = proxy_for_nav.send_event(UserEvent::Navigate {
+                        win_id,
+                        url: cleaned,
+                    });
+                    return false;
                 }
             }
         }
@@ -771,8 +908,9 @@ pub fn build_tab_webview(
         let is_history = route == Some("history");
         let is_bookmarks = route == Some("bookmarks");
         let is_downloads = route == Some("downloads");
+        let is_blocked = route == Some("blocked");
 
-        if is_settings || is_newtab || is_history || is_bookmarks || is_downloads {
+        if is_settings || is_newtab || is_history || is_bookmarks || is_downloads || is_blocked {
             let html = {
                 let mut st = state_for_proto.lock_safe();
                 let _ = st.reload_if_changed();
@@ -792,6 +930,14 @@ pub fn build_tab_webview(
                     let boot_json = st.downloads_boot_json();
                     drop(st);
                     pages::downloads_html_from_json(&boot_json)
+                } else if is_blocked {
+                    let theme = st.resolve_active_theme();
+                    let zh = crate::i18n::is_zh_locale(&st.config.language);
+                    let pin_locked = st.is_shield_pin_locked();
+                    drop(st);
+                    let query = req.uri().query().unwrap_or("");
+                    let (reason, bhost, btarget) = pages::parse_blocked_query(query);
+                    pages::blocked_html(&reason, &bhost, &btarget, &theme, zh, pin_locked)
                 } else {
                     let boot_json = st.newtab_boot_json();
                     drop(st);
@@ -1483,5 +1629,63 @@ mod tests {
             classify_new_window_request("https://example.com/article", false),
             NewWindowAction::OpenInTab
         );
+    }
+
+    #[test]
+    fn context_popup_blocker_stops_popunders_and_bursts_while_keeping_oauth_and_trusted() {
+        adblock::set_enabled(true);
+        adblock::set_popup_blocker_enabled(true);
+        adblock::set_content_filter_mode("moderate");
+        let mut cfg = adblock::AdblockConfig::default();
+        cfg.popup_allowed_domains = vec!["trusted-portal.example".to_string()];
+        cfg.site_blacklist = vec!["evil-blacklisted.example".to_string()];
+        adblock::sync_dynamic_lists(&cfg);
+
+        // about:blank popunder trick from untrusted site -> BlockPopup
+        assert_eq!(
+            classify_new_window_request_with_context("about:blank", "free-mp3.example", false, false),
+            NewWindowAction::BlockPopup
+        );
+        // Cross-origin sized popup from untrusted site -> BlockPopup
+        assert_eq!(
+            classify_new_window_request_with_context("https://promo-rotator.xyz/offer", "free-mp3.example", true, false),
+            NewWindowAction::BlockPopup
+        );
+        // Cross-origin burst tab spam -> BlockPopup
+        assert_eq!(
+            classify_new_window_request_with_context("https://promo-rotator.xyz/tab2", "free-mp3.example", false, true),
+            NewWindowAction::BlockPopup
+        );
+        // Gambling or blacklisted target -> Deny silently
+        assert_eq!(
+            classify_new_window_request_with_context("https://bet365.com/", "free-mp3.example", false, false),
+            NewWindowAction::Deny
+        );
+        assert_eq!(
+            classify_new_window_request_with_context("https://evil-blacklisted.example/", "free-mp3.example", false, false),
+            NewWindowAction::Deny
+        );
+        // Legitimate OAuth popup -> AllowPopup
+        assert_eq!(
+            classify_new_window_request_with_context("https://accounts.google.com/o/oauth2/v2/auth", "free-mp3.example", true, false),
+            NewWindowAction::AllowPopup
+        );
+        // Normal non-burst <a target="_blank"> link -> OpenInTab
+        assert_eq!(
+            classify_new_window_request_with_context("https://github.com/horizoralabs/fynexo", "google.com", false, false),
+            NewWindowAction::OpenInTab
+        );
+        // Trusted popup site -> about:blank and sized popups allowed
+        assert_eq!(
+            classify_new_window_request_with_context("about:blank", "trusted-portal.example", true, false),
+            NewWindowAction::AllowPopup
+        );
+        // Untrusted cross-origin ad spoofing /login path must NOT bypass popup blocker
+        assert_eq!(
+            classify_new_window_request_with_context("https://shady-ad.xyz/login?offer=1", "free-mp3.example", true, false),
+            NewWindowAction::BlockPopup
+        );
+
+        adblock::sync_dynamic_lists(&adblock::AdblockConfig::default());
     }
 }

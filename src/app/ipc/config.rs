@@ -644,6 +644,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 let mut export_cfg = locked.config.clone();
                 export_cfg.sync_token.clear();
                 export_cfg.sync_vault_passphrase.clear();
+                export_cfg.shield_pin_hash.clear();
                 (
                     SetupBundle {
                         fynexo_bundle_version: 1,
@@ -1072,45 +1073,77 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             }
         }
         "CLOUD_SYNC_PUSH" => {
-            let (sync_cfg, bundle, zh) = {
+            let push_job = {
                 let mut st = app_state.lock_safe();
-                st.sync_in_flight = true;
-                let sc = super::super::sync::SyncTargetConfig {
-                    provider: st.config.sync_provider.clone(),
-                    url: st.config.sync_url.clone(),
-                    username: st.config.sync_username.clone(),
-                    token: st.config.sync_token.clone(),
-                };
-                let b = super::super::sync::CloudSyncBundle::build(
-                    &st.config,
-                    &st.userdata.bookmarks,
-                    &st.userdata.history,
-                    &st.userdata.shared_tabs,
-                    &st.userdata.reading_list,
-                    &st.site_rules,
-                    &st.themes,
-                    &st.adblock,
-                    &st.vault,
-                );
-                (sc, b, is_zh_lang(&st.config.language))
+                let zh = is_zh_lang(&st.config.language);
+                if st.sync_in_flight {
+                    Err(zh)
+                } else {
+                    st.sync_in_flight = true;
+                    let sc = super::super::sync::SyncTargetConfig {
+                        provider: st.config.sync_provider.clone(),
+                        url: st.config.sync_url.clone(),
+                        username: st.config.sync_username.clone(),
+                        token: st.config.sync_token.clone(),
+                    };
+                    let b = super::super::sync::CloudSyncBundle::build(
+                        &st.config,
+                        &st.userdata.bookmarks,
+                        &st.userdata.history,
+                        &st.userdata.shared_tabs,
+                        &st.userdata.reading_list,
+                        &st.site_rules,
+                        &st.themes,
+                        &st.adblock,
+                        &st.vault,
+                    );
+                    Ok((sc, b, zh))
+                }
             };
-            super::super::sync::spawn_cloud_sync_push(sync_cfg, bundle, proxy.clone(), zh);
+            match push_job {
+                Ok((sync_cfg, bundle, zh)) => {
+                    super::super::sync::spawn_cloud_sync_push(sync_cfg, bundle, proxy.clone(), zh);
+                }
+                Err(zh) => {
+                    let _ = proxy.send_event(UserEvent::Toast(if zh {
+                        "云同步正在进行中，请稍候".to_string()
+                    } else {
+                        "Cloud sync already in progress".to_string()
+                    }));
+                }
+            }
         }
         "CLOUD_SYNC_PULL" | "CLOUD_SYNC_NOW" => {
             let is_two_way = cmd == "CLOUD_SYNC_NOW";
-            let (sync_cfg, zh) = {
+            let pull_job = {
                 let mut st = app_state.lock_safe();
-                st.sync_in_flight = true;
-                let sc = super::super::sync::SyncTargetConfig {
-                    provider: st.config.sync_provider.clone(),
-                    url: st.config.sync_url.clone(),
-                    username: st.config.sync_username.clone(),
-                    token: st.config.sync_token.clone(),
-                };
-                (sc, is_zh_lang(&st.config.language))
+                let zh = is_zh_lang(&st.config.language);
+                if st.sync_in_flight {
+                    Err(zh)
+                } else {
+                    st.sync_in_flight = true;
+                    let sc = super::super::sync::SyncTargetConfig {
+                        provider: st.config.sync_provider.clone(),
+                        url: st.config.sync_url.clone(),
+                        username: st.config.sync_username.clone(),
+                        token: st.config.sync_token.clone(),
+                    };
+                    Ok((sc, zh))
+                }
             };
-            let tag = if is_two_way { "two_way_pull" } else { "pull" };
-            super::super::sync::spawn_cloud_sync_pull_ex(sync_cfg, proxy.clone(), zh, false, tag);
+            match pull_job {
+                Ok((sync_cfg, zh)) => {
+                    let tag = if is_two_way { "two_way_pull" } else { "pull" };
+                    super::super::sync::spawn_cloud_sync_pull_ex(sync_cfg, proxy.clone(), zh, false, tag);
+                }
+                Err(zh) => {
+                    let _ = proxy.send_event(UserEvent::Toast(if zh {
+                        "云同步正在进行中，请稍候".to_string()
+                    } else {
+                        "Cloud sync already in progress".to_string()
+                    }));
+                }
+            }
         }
         "SEND_TAB_TO_CLOUD" => {
             let req_url = val["url"].as_str().unwrap_or("").trim().to_string();
@@ -1290,6 +1323,9 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     let mut st = app_state.lock_safe();
                     let zh = is_zh_lang(&st.config.language);
                     let d = st.vault.delete(id);
+                    if d {
+                        st.sync_dirty_since = Some(std::time::Instant::now());
+                    }
                     (
                         d,
                         serde_json::to_string(&st.vault.entries)
@@ -1346,6 +1382,9 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     let mut st = app_state.lock_safe();
                     let zh = is_zh_lang(&st.config.language);
                     let r = st.vault.import_csv(csv_raw);
+                    if matches!(r, Ok(c) if c > 0) {
+                        st.sync_dirty_since = Some(std::time::Instant::now());
+                    }
                     (
                         r,
                         serde_json::to_string(&st.vault.entries)
@@ -1505,9 +1544,14 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 "save" => {
                     let ok = {
                         let mut st = app_state.lock_safe();
-                        st.vault
+                        let saved = st
+                            .vault
                             .upsert(None, origin, title, username, password, "")
-                            .is_ok()
+                            .is_ok();
+                        if saved {
+                            st.sync_dirty_since = Some(std::time::Instant::now());
+                        }
+                        saved
                     };
                     if ok {
                         let _ = proxy.send_event(UserEvent::SyncConfig);
@@ -1663,12 +1707,21 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
         }
         "ADBLOCK_TOGGLE_SUBSCRIPTION" => {
             if let (Some(id), Some(enabled)) = (val["id"].as_str(), val["enabled"].as_bool()) {
-                let (changed, needs_fetch) = {
+                let zh = is_zh_cfg(app_state);
+                let (changed, needs_fetch, pin_blocked) = {
                     let mut st = app_state.lock_safe();
                     let mut ch = false;
                     let mut fetch = false;
+                    let mut blocked_by_pin = false;
+                    let pin_locked = st.is_shield_pin_locked();
                     if let Some(sub) = st.adblock.subscriptions.iter_mut().find(|s| s.id == id) {
-                        if sub.enabled != enabled {
+                        let is_safety_list = matches!(
+                            adblock::normalize_subscription_kind(&sub.kind),
+                            "gambling" | "adult"
+                        );
+                        if pin_locked && is_safety_list && !enabled && sub.enabled {
+                            blocked_by_pin = true;
+                        } else if sub.enabled != enabled {
                             sub.enabled = enabled;
                             ch = true;
                             if enabled
@@ -1685,9 +1738,16 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         st.adblock_mtime = adblock::AdblockConfig::mtime();
                         adblock::sync_dynamic_lists(&st.adblock);
                     }
-                    (ch, fetch)
+                    (ch, fetch, blocked_by_pin)
                 };
-                if changed {
+                if pin_blocked {
+                    let _ = proxy.send_event(UserEvent::SyncConfig);
+                    let _ = proxy.send_event(UserEvent::Toast(if zh {
+                        "已启用安全过滤 PIN 锁，请先解锁后再关闭赌博/18+ 拦截库".to_string()
+                    } else {
+                        "Shield PIN is locked — unlock first to disable safety blocklists".to_string()
+                    }));
+                } else if changed {
                     let _ = proxy.send_event(UserEvent::SyncConfig);
                     let _ = proxy.send_event(UserEvent::SyncAdblockFilters);
                     if needs_fetch {
@@ -1704,6 +1764,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
         "ADBLOCK_ADD_SUBSCRIPTION" => {
             let url = val["url"].as_str().unwrap_or("").trim();
             let name = val["name"].as_str().unwrap_or("").trim();
+            let kind = adblock::normalize_subscription_kind(val["kind"].as_str().unwrap_or("adblock"));
             let zh = is_zh_cfg(app_state);
             let url_host = adblock::extract_host(url).unwrap_or("");
             if !url.starts_with("https://")
@@ -1741,6 +1802,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                             last_updated: 0,
                             last_error: String::new(),
                             builtin: false,
+                            kind: kind.to_string(),
                         });
                         st.adblock.save();
                         st.adblock_mtime = adblock::AdblockConfig::mtime();
@@ -1760,25 +1822,48 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
         }
         "ADBLOCK_REMOVE_SUBSCRIPTION" => {
             if let Some(id) = val["id"].as_str() {
-                let removed = {
+                let zh = is_zh_cfg(app_state);
+                let (removed, pin_blocked) = {
                     let mut st = app_state.lock_safe();
-                    let prev = st.adblock.subscriptions.len();
-                    st.adblock
+                    let pin_locked = st.is_shield_pin_locked();
+                    let target_is_safety = st
+                        .adblock
                         .subscriptions
-                        .retain(|s| s.builtin || s.id != id);
-                    if st.adblock.subscriptions.len() != prev {
-                        let _ = std::fs::remove_file(
-                            adblock::AdblockConfig::subscription_cache_path(id),
-                        );
-                        st.adblock.save();
-                        st.adblock_mtime = adblock::AdblockConfig::mtime();
-                        adblock::sync_dynamic_lists(&st.adblock);
-                        true
+                        .iter()
+                        .find(|s| s.id == id)
+                        .is_some_and(|s| {
+                            matches!(
+                                adblock::normalize_subscription_kind(&s.kind),
+                                "gambling" | "adult"
+                            )
+                        });
+                    if pin_locked && target_is_safety {
+                        (false, true)
                     } else {
-                        false
+                        let prev = st.adblock.subscriptions.len();
+                        st.adblock
+                            .subscriptions
+                            .retain(|s| s.builtin || s.id != id);
+                        if st.adblock.subscriptions.len() != prev {
+                            let _ = std::fs::remove_file(
+                                adblock::AdblockConfig::subscription_cache_path(id),
+                            );
+                            st.adblock.save();
+                            st.adblock_mtime = adblock::AdblockConfig::mtime();
+                            adblock::sync_dynamic_lists(&st.adblock);
+                            (true, false)
+                        } else {
+                            (false, false)
+                        }
                     }
                 };
-                if removed {
+                if pin_blocked {
+                    let _ = proxy.send_event(UserEvent::Toast(if zh {
+                        "已启用安全过滤 PIN 锁，请先解锁后再移除安全规则订阅".to_string()
+                    } else {
+                        "Shield PIN is locked — unlock first to remove safety lists".to_string()
+                    }));
+                } else if removed {
                     let _ = proxy.send_event(UserEvent::SyncConfig);
                     let _ = proxy.send_event(UserEvent::SyncAdblockFilters);
                 }
@@ -1851,6 +1936,431 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     let _ = proxy.send_event(UserEvent::SyncAdblockFilters);
                 }
             }
+        }
+        "POPUP_BLOCKED" => {
+            if !adblock::is_popup_blocker_enabled() {
+                return true;
+            }
+            let src_host = val["source_host"]
+                .as_str()
+                .and_then(adblock::normalize_domain_entry)
+                .or_else(|| {
+                    adblock::extract_host(ctx.origin).and_then(adblock::normalize_domain_entry)
+                })
+                .unwrap_or_default();
+            if src_host.is_empty() || adblock::is_popup_allowed_for_host(&src_host) {
+                return true;
+            }
+            let raw_target = val["target_url"].as_str().unwrap_or("").trim();
+            let target_url = if raw_target.is_empty()
+                || raw_target.eq_ignore_ascii_case("about:blank")
+                || security::is_safe_external_http_url(raw_target)
+            {
+                raw_target.chars().take(1024).collect::<String>()
+            } else {
+                String::new()
+            };
+            adblock::record_block();
+            let _ = proxy.send_event(UserEvent::PopupBlocked {
+                win_id: source_win_id,
+                source_host: src_host,
+                target_url,
+            });
+        }
+        "SHIELD_ALLOW_POPUP_ONCE" => {
+            let target_url = val["url"].as_str().unwrap_or("").trim();
+            if security::is_safe_external_http_url(target_url) {
+                let clean_urls = app_state.lock_safe().config.clean_urls;
+                let logical = super::super::url::sanitize_and_clean_url(
+                    &super::super::url::normalize_logical_url(target_url),
+                    clean_urls,
+                );
+                let (new_id, nav_url) = tab_manager.lock_safe().new_tab(&logical);
+                let _ = proxy.send_event(UserEvent::SwitchTab {
+                    win_id: source_win_id,
+                    id: new_id,
+                    url: nav_url,
+                });
+                let _ = proxy.send_event(UserEvent::SyncTabs(source_win_id));
+            }
+        }
+        "SHIELD_TRUST_POPUP_SITE" => {
+            let zh = is_zh_cfg(app_state);
+            if let Some(host) = val["host"].as_str().and_then(adblock::normalize_domain_entry) {
+                {
+                    let mut st = app_state.lock_safe();
+                    if !st.adblock.popup_allowed_domains.contains(&host) {
+                        st.adblock.popup_allowed_domains.push(host.clone());
+                        st.adblock.save();
+                        st.adblock_mtime = adblock::AdblockConfig::mtime();
+                        adblock::sync_dynamic_lists(&st.adblock);
+                        st.sync_dirty_since = Some(std::time::Instant::now());
+                    }
+                }
+                let _ = proxy.send_event(UserEvent::SyncConfig);
+                let _ = proxy.send_event(UserEvent::SyncAdblockFilters);
+                let target_url = val["url"].as_str().unwrap_or("").trim();
+                if security::is_safe_external_http_url(target_url) {
+                    let clean_urls = app_state.lock_safe().config.clean_urls;
+                    let logical = super::super::url::sanitize_and_clean_url(
+                        &super::super::url::normalize_logical_url(target_url),
+                        clean_urls,
+                    );
+                    let (new_id, nav_url) = tab_manager.lock_safe().new_tab(&logical);
+                    let _ = proxy.send_event(UserEvent::SwitchTab {
+                        win_id: source_win_id,
+                        id: new_id,
+                        url: nav_url,
+                    });
+                    let _ = proxy.send_event(UserEvent::SyncTabs(source_win_id));
+                }
+                let _ = proxy.send_event(UserEvent::Toast(if zh {
+                    format!("已信任 {} 的弹窗权限", host)
+                } else {
+                    format!("Popups allowed for {}", host)
+                }));
+            }
+        }
+        "SHIELD_TOGGLE_WHITELIST" => {
+            let zh = is_zh_cfg(app_state);
+            if let Some(host) = val["host"].as_str().and_then(adblock::normalize_domain_entry) {
+                let added = {
+                    let mut st = app_state.lock_safe();
+                    let was_present = st.adblock.whitelisted_domains.contains(&host);
+                    if was_present {
+                        st.adblock.whitelisted_domains.retain(|d| d != &host);
+                    } else {
+                        st.adblock.whitelisted_domains.push(host.clone());
+                    }
+                    st.adblock.save();
+                    st.adblock_mtime = adblock::AdblockConfig::mtime();
+                    adblock::sync_dynamic_lists(&st.adblock);
+                    st.sync_dirty_since = Some(std::time::Instant::now());
+                    !was_present
+                };
+                let _ = proxy.send_event(UserEvent::SyncAdblockFilters);
+                let _ = proxy.send_event(UserEvent::SyncConfig);
+                let _ = proxy.send_event(UserEvent::Reload(source_win_id));
+                let _ = proxy.send_event(UserEvent::Toast(if added {
+                    if zh {
+                        format!("已将 {} 加入广告白名单（不再拦截）", host)
+                    } else {
+                        format!("Added {} to Adblock Allowlist", host)
+                    }
+                } else if zh {
+                    format!("已从广告白名单移除 {}（恢复拦截）", host)
+                } else {
+                    format!("Removed {} from Adblock Allowlist", host)
+                }));
+            }
+        }
+        "SHIELD_ADD_BLACKLIST" => {
+            let zh = is_zh_cfg(app_state);
+            if let Some(host) = val["host"].as_str().and_then(adblock::normalize_domain_entry) {
+                {
+                    let mut st = app_state.lock_safe();
+                    if !st.adblock.site_blacklist.contains(&host) {
+                        st.adblock.site_blacklist.push(host.clone());
+                        st.adblock.save();
+                        st.adblock_mtime = adblock::AdblockConfig::mtime();
+                        adblock::sync_dynamic_lists(&st.adblock);
+                        st.sync_dirty_since = Some(std::time::Instant::now());
+                    }
+                }
+                let _ = proxy.send_event(UserEvent::SyncAdblockFilters);
+                let _ = proxy.send_event(UserEvent::SyncConfig);
+                let cur_url = val["url"]
+                    .as_str()
+                    .filter(|u| security::is_safe_external_http_url(u))
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| format!("https://{}", host));
+                let blocked_url = crate::pages::build_blocked_url("blacklist", &host, &cur_url);
+                {
+                    let mut tm = tab_manager.lock_safe();
+                    let tid = if ctx.source_tab_id == 0 {
+                        tm.active_id
+                    } else {
+                        ctx.source_tab_id
+                    };
+                    tm.update_tab_info(tid, None, Some(&blocked_url));
+                    let other_ids: Vec<(usize, String)> = tm
+                        .tabs
+                        .iter()
+                        .filter(|t| {
+                            t.id != tid
+                                && adblock::extract_host(&t.url).is_some_and(|h| {
+                                    crate::config::privacy_filter::host_matches_domain(
+                                        &h.to_ascii_lowercase(),
+                                        &host,
+                                    )
+                                })
+                        })
+                        .map(|t| (t.id, crate::pages::build_blocked_url("blacklist", &host, &t.url)))
+                        .collect();
+                    for (oid, bu) in other_ids {
+                        tm.update_tab_info(oid, None, Some(&bu));
+                    }
+                }
+                let _ = proxy.send_event(UserEvent::Navigate {
+                    win_id: source_win_id,
+                    url: blocked_url,
+                });
+                let _ = proxy.send_event(UserEvent::SyncTabs(source_win_id));
+                let _ = proxy.send_event(UserEvent::Toast(if zh {
+                    format!("已将 {} 加入黑名单（彻底禁止访问）", host)
+                } else {
+                    format!("Added {} to Site Blacklist", host)
+                }));
+            }
+        }
+        "SHIELD_REMOVE_BLACKLIST" => {
+            let zh = is_zh_cfg(app_state);
+            if app_state.lock_safe().is_shield_pin_locked() {
+                let _ = proxy.send_event(UserEvent::Toast(if zh {
+                    "已启用安全过滤 PIN 锁，请前往设置解锁后再移除黑名单".to_string()
+                } else {
+                    "Shield PIN is locked — unlock in Settings to modify blacklist".to_string()
+                }));
+                return true;
+            }
+            if let Some(host) = val["host"].as_str().and_then(adblock::normalize_domain_entry) {
+                {
+                    let mut st = app_state.lock_safe();
+                    let prev = st.adblock.site_blacklist.len();
+                    st.adblock.site_blacklist.retain(|d| {
+                        d != &host
+                            && !crate::config::privacy_filter::host_matches_domain(&host, d)
+                    });
+                    if st.adblock.site_blacklist.len() != prev {
+                        st.adblock.save();
+                        st.adblock_mtime = adblock::AdblockConfig::mtime();
+                        adblock::sync_dynamic_lists(&st.adblock);
+                        st.sync_dirty_since = Some(std::time::Instant::now());
+                    }
+                }
+                let _ = proxy.send_event(UserEvent::SyncAdblockFilters);
+                let _ = proxy.send_event(UserEvent::SyncConfig);
+                let target_url = val["url"]
+                    .as_str()
+                    .filter(|u| security::is_safe_external_http_url(u))
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| format!("https://{}", host));
+                {
+                    let mut tm = tab_manager.lock_safe();
+                    let tid = if ctx.source_tab_id == 0 {
+                        tm.active_id
+                    } else {
+                        ctx.source_tab_id
+                    };
+                    tm.update_tab_info(tid, None, Some(&target_url));
+                }
+                let _ = proxy.send_event(UserEvent::Navigate {
+                    win_id: source_win_id,
+                    url: target_url,
+                });
+                let _ = proxy.send_event(UserEvent::SyncTabs(source_win_id));
+                let _ = proxy.send_event(UserEvent::Toast(if zh {
+                    format!("已将 {} 从黑名单移除", host)
+                } else {
+                    format!("Removed {} from Site Blacklist", host)
+                }));
+            }
+        }
+        "SHIELD_ADD_CONTENT_ALLOW" => {
+            let zh = is_zh_cfg(app_state);
+            if app_state.lock_safe().is_shield_pin_locked() {
+                let _ = proxy.send_event(UserEvent::Toast(if zh {
+                    "已启用安全过滤 PIN 锁，请前往设置解锁后再添加过滤白名单".to_string()
+                } else {
+                    "Shield PIN is locked — unlock in Settings to modify content allowlist".to_string()
+                }));
+                return true;
+            }
+            if let Some(host) = val["host"].as_str().and_then(adblock::normalize_domain_entry) {
+                {
+                    let mut st = app_state.lock_safe();
+                    if !st.adblock.content_filter_allowlist.contains(&host) {
+                        st.adblock.content_filter_allowlist.push(host.clone());
+                        st.adblock.save();
+                        st.adblock_mtime = adblock::AdblockConfig::mtime();
+                        adblock::sync_dynamic_lists(&st.adblock);
+                        st.sync_dirty_since = Some(std::time::Instant::now());
+                    }
+                }
+                let _ = proxy.send_event(UserEvent::SyncConfig);
+                let target_url = val["url"]
+                    .as_str()
+                    .filter(|u| security::is_safe_external_http_url(u))
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| format!("https://{}", host));
+                {
+                    let mut tm = tab_manager.lock_safe();
+                    let tid = if ctx.source_tab_id == 0 {
+                        tm.active_id
+                    } else {
+                        ctx.source_tab_id
+                    };
+                    tm.update_tab_info(tid, None, Some(&target_url));
+                }
+                let _ = proxy.send_event(UserEvent::Navigate {
+                    win_id: source_win_id,
+                    url: target_url,
+                });
+                let _ = proxy.send_event(UserEvent::SyncTabs(source_win_id));
+                let _ = proxy.send_event(UserEvent::Toast(if zh {
+                    format!("已将 {} 加入内容过滤白名单", host)
+                } else {
+                    format!("Added {} to Content Filter Allowlist", host)
+                }));
+            }
+        }
+        "GET_PAGE_BLOCKED_HOSTS" => {
+            let page_host = val["host"]
+                .as_str()
+                .and_then(adblock::normalize_domain_entry)
+                .unwrap_or_default();
+            let items = if page_host.is_empty() {
+                Vec::new()
+            } else {
+                adblock::get_blocked_hosts_for_page(&page_host)
+            };
+            let _ = proxy.send_event(UserEvent::PageBlockedHostsResult {
+                win_id: source_win_id,
+                host: page_host,
+                items,
+            });
+        }
+        "SHIELD_ALLOW_THIRD_PARTY_HOST" => {
+            let zh = is_zh_cfg(app_state);
+            if let Some(target_host) = val["host"].as_str().and_then(adblock::normalize_domain_entry) {
+                let page_host = val["page_host"]
+                    .as_str()
+                    .and_then(adblock::normalize_domain_entry)
+                    .unwrap_or_default();
+                {
+                    let mut st = app_state.lock_safe();
+                    if !st.adblock.whitelisted_domains.contains(&target_host) {
+                        st.adblock.whitelisted_domains.push(target_host.clone());
+                        st.adblock.save();
+                        st.adblock_mtime = adblock::AdblockConfig::mtime();
+                        adblock::sync_dynamic_lists(&st.adblock);
+                        st.sync_dirty_since = Some(std::time::Instant::now());
+                    }
+                }
+                if !page_host.is_empty() {
+                    adblock::clear_blocked_hosts_for_page(&page_host);
+                }
+                let _ = proxy.send_event(UserEvent::SyncAdblockFilters);
+                let _ = proxy.send_event(UserEvent::SyncConfig);
+                let _ = proxy.send_event(UserEvent::Reload(source_win_id));
+                let _ = proxy.send_event(UserEvent::Toast(if zh {
+                    format!("已单独放行第三方域名：{}", target_host)
+                } else {
+                    format!("Allowed third-party domain: {}", target_host)
+                }));
+            }
+        }
+        "SHIELD_SET_PIN" => {
+            let zh = is_zh_cfg(app_state);
+            let pin = val["pin"].as_str().unwrap_or("").trim();
+            let mut st = app_state.lock_safe();
+            if st.is_shield_pin_locked() {
+                drop(st);
+                let _ = proxy.send_event(UserEvent::Toast(if zh {
+                    "请先输入当前 PIN 解锁后再修改密码".to_string()
+                } else {
+                    "Unlock your current Shield PIN first".to_string()
+                }));
+                return true;
+            }
+            match crate::config::hash_shield_pin(pin) {
+                Some(hashed) => {
+                    st.config.shield_pin_hash = hashed;
+                    st.config.save();
+                    st.config_mtime = AppConfig::mtime();
+                    st.lock_shield_pin_now();
+                    drop(st);
+                    let _ = proxy.send_event(UserEvent::SyncConfig);
+                    let _ = proxy.send_event(UserEvent::Toast(if zh {
+                        "安全过滤 PIN 锁已启用并立即锁定".to_string()
+                    } else {
+                        "Shield PIN lock enabled and locked".to_string()
+                    }));
+                }
+                None => {
+                    drop(st);
+                    let _ = proxy.send_event(UserEvent::Toast(if zh {
+                        "PIN 需为 4–12 位数字或字母".to_string()
+                    } else {
+                        "PIN must be 4–12 alphanumeric characters".to_string()
+                    }));
+                }
+            }
+        }
+        "SHIELD_VERIFY_PIN" => {
+            let zh = is_zh_cfg(app_state);
+            let pin = val["pin"].as_str().unwrap_or("").trim();
+            let ok = {
+                let mut st = app_state.lock_safe();
+                if crate::config::verify_shield_pin(pin, &st.config.shield_pin_hash) {
+                    st.unlock_shield_pin_for(std::time::Duration::from_secs(300));
+                    true
+                } else {
+                    false
+                }
+            };
+            let _ = proxy.send_event(UserEvent::SyncConfig);
+            let _ = proxy.send_event(UserEvent::Toast(if ok {
+                if zh {
+                    "PIN 验证通过，已临时解锁 5 分钟".to_string()
+                } else {
+                    "PIN verified — unlocked for 5 minutes".to_string()
+                }
+            } else if zh {
+                "PIN 不正确，请重试".to_string()
+            } else {
+                "Incorrect Shield PIN".to_string()
+            }));
+        }
+        "SHIELD_LOCK_PIN" => {
+            let zh = is_zh_cfg(app_state);
+            {
+                let mut st = app_state.lock_safe();
+                st.lock_shield_pin_now();
+            }
+            let _ = proxy.send_event(UserEvent::SyncConfig);
+            let _ = proxy.send_event(UserEvent::Toast(if zh {
+                "安全过滤 PIN 锁已立即锁定".to_string()
+            } else {
+                "Shield PIN locked".to_string()
+            }));
+        }
+        "SHIELD_REMOVE_PIN" => {
+            let zh = is_zh_cfg(app_state);
+            let removed = {
+                let mut st = app_state.lock_safe();
+                if st.is_shield_pin_locked() {
+                    false
+                } else {
+                    st.config.shield_pin_hash.clear();
+                    st.config.save();
+                    st.config_mtime = AppConfig::mtime();
+                    st.lock_shield_pin_now();
+                    true
+                }
+            };
+            let _ = proxy.send_event(UserEvent::SyncConfig);
+            let _ = proxy.send_event(UserEvent::Toast(if removed {
+                if zh {
+                    "已移除安全过滤 PIN 锁".to_string()
+                } else {
+                    "Shield PIN lock removed".to_string()
+                }
+            } else if zh {
+                "请先输入当前 PIN 解锁后再移除".to_string()
+            } else {
+                "Unlock Shield PIN first before removing it".to_string()
+            }));
         }
         "SET_SITE_PERMISSION" => {
             if let (Some(origin), Some(kind), Some(state)) = (
@@ -1988,6 +2498,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             let mut config_dirty = false;
             let mut styles_dirty = false;
             let mut rules_dirty = false;
+            let mut adblock_filters_dirty = false;
             let mut next_incognito: Option<bool> = None;
             let mut next_ua: Option<Option<String>> = None;
 
@@ -2003,7 +2514,33 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     if locked.config.adblock != v {
                         locked.config.adblock = v;
                         adblock::set_enabled(v);
+                        adblock_filters_dirty = true;
                         config_dirty = true;
+                    }
+                }
+                if let Some(v) = val["popup_blocker"].as_bool() {
+                    if locked.config.popup_blocker != v {
+                        locked.config.popup_blocker = v;
+                        adblock::set_popup_blocker_enabled(v);
+                        config_dirty = true;
+                    }
+                }
+                if let Some(v) = val["adblock_strict_third_party"].as_bool() {
+                    if locked.config.adblock_strict_third_party != v {
+                        locked.config.adblock_strict_third_party = v;
+                        adblock::set_strict_third_party_enabled(v);
+                        adblock_filters_dirty = true;
+                        config_dirty = true;
+                    }
+                }
+                if let Some(raw_cf) = val["content_filter_mode"].as_str() {
+                    if !locked.is_shield_pin_locked() {
+                        let norm_cf = AppConfig::normalize_content_filter_mode(raw_cf);
+                        if locked.config.content_filter_mode != norm_cf {
+                            locked.config.content_filter_mode = norm_cf.to_string();
+                            adblock::set_content_filter_mode(norm_cf);
+                            config_dirty = true;
+                        }
                     }
                 }
                 if let Some(v) = val["https_first"].as_bool() {
@@ -2546,7 +3083,12 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         && domain
                             .chars()
                             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':'));
-                    let valid_css = css.len() <= 16384 && !css.contains('<') && !css.contains('>');
+                    let css_lower = css.to_ascii_lowercase();
+                    let valid_css = css.len() <= 16384
+                        && !css.contains('<')
+                        && !css_lower.contains("@import")
+                        && !css_lower.contains("javascript:")
+                        && !css_lower.contains("expression(");
                     if valid_dom && valid_css {
                         let slug: String = domain
                             .chars()
@@ -2611,8 +3153,9 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         && !selector.contains('}')
                         && !selector.contains(';')
                         && !selector.contains('<')
-                        && !selector.contains('>')
                         && !sel_lower.contains("@import")
+                        && !sel_lower.contains("javascript:")
+                        && !sel_lower.contains("expression(")
                         && !sel_lower.contains("url(");
                     if domain_allowed && valid_selector {
                         let css_line = format!("{} {{ display: none !important; }}", selector);
@@ -2659,6 +3202,15 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         if locked.site_rules.len() != before_len {
                             rules_dirty = true;
                         }
+                        let prefix = format!("{}##", domain);
+                        let before_cos = locked.adblock.cosmetic_rules.len();
+                        locked.adblock.cosmetic_rules.retain(|r| !r.starts_with(&prefix));
+                        if locked.adblock.cosmetic_rules.len() != before_cos {
+                            locked.adblock.save();
+                            locked.adblock_mtime = adblock::AdblockConfig::mtime();
+                            adblock::sync_dynamic_lists(&locked.adblock);
+                            adblock_filters_dirty = true;
+                        }
                     }
                 }
                 if config_dirty {
@@ -2676,9 +3228,17 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 }
             }
 
+            if adblock_filters_dirty {
+                let _ = proxy.send_event(UserEvent::SyncAdblockFilters);
+            }
             if let Some(incog) = next_incognito {
                 // SyncAutofill updates every window's tab_manager with `global_incog || bw.incognito_window`.
                 let _ = proxy.send_event(UserEvent::SyncAutofill(!incog));
+            } else if val["exit_incognito_window"].as_bool().unwrap_or(false)
+                && tab_manager.lock_safe().is_incognito()
+            {
+                let _ = proxy.send_event(UserEvent::WindowClose(source_win_id));
+                return true;
             }
             if let Some(ua_val) = next_ua {
                 let _ = proxy.send_event(UserEvent::UpdateUserAgent(ua_val));
@@ -2703,9 +3263,20 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     let next_allow_eval = new_cfg.allow_page_eval;
                     let next_filter_nsfw_session = new_cfg.filter_nsfw_session;
 
-                    let (adblock_changed, zoom_changed, ua_changed, autofill_changed, eval_changed) = {
+                    let (adblock_changed, zoom_changed, ua_changed, autofill_changed, eval_changed, pin_blocked_cf) = {
                         let mut locked = app_state.lock_safe();
-                        let adblock_ch = locked.config.adblock != next_adblock;
+                        // Always preserve server-side Shield PIN hash (never modifiable via SAVE_ALL_CONFIG)
+                        new_cfg.shield_pin_hash = locked.config.shield_pin_hash.clone();
+                        let mut cf_blocked = false;
+                        if locked.is_shield_pin_locked()
+                            && locked.config.content_filter_mode != new_cfg.content_filter_mode
+                        {
+                            new_cfg.content_filter_mode = locked.config.content_filter_mode.clone();
+                            cf_blocked = true;
+                        }
+                        let adblock_ch = locked.config.adblock != next_adblock
+                            || locked.config.adblock_strict_third_party
+                                != new_cfg.adblock_strict_third_party;
                         let zoom_ch = (locked.config.default_zoom - next_zoom).abs() > 0.001
                             || locked.config.site_overrides != next_overrides;
                         let ua_ch = locked.config.resolved_user_agent() != next_ua;
@@ -2716,6 +3287,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         let theme_ch = locked.config.theme != new_cfg.theme;
 
                         locked.config = new_cfg;
+                        adblock::sync_policy_from_config(&locked.config);
                         locked.config.save();
                         locked.config_mtime = AppConfig::mtime();
                         if theme_ch {
@@ -2731,11 +3303,19 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                                 locked.styles_mtime = ComponentStyles::mtime();
                             }
                         }
-                        (adblock_ch, zoom_ch, ua_ch, autofill_ch, eval_ch)
+                        (adblock_ch, zoom_ch, ua_ch, autofill_ch, eval_ch, cf_blocked)
                     };
 
+                    if pin_blocked_cf {
+                        let zh = is_zh_cfg(app_state);
+                        let _ = proxy.send_event(UserEvent::Toast(if zh {
+                            "安全过滤 PIN 已锁定，请先验证 PIN 再调整 18+/赌博过滤模式".to_string()
+                        } else {
+                            "Shield PIN is locked — unlock first to change content filter mode".to_string()
+                        }));
+                    }
+
                     if adblock_changed {
-                        adblock::set_enabled(next_adblock);
                         let _ = proxy.send_event(UserEvent::SyncAdblockFilters);
                     }
                     if autofill_changed {
@@ -2809,6 +3389,32 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 }
             }
         }
+        "BROWSE_DOWNLOADS_DIR" => {
+            #[cfg(target_os = "windows")]
+            {
+                let p = proxy.clone();
+                let st_arc = std::sync::Arc::clone(app_state);
+                let wid = ctx.source_win_id;
+                std::thread::spawn(move || {
+                    if let Some(dir) = pick_windows_folder_dialog() {
+                        let zh = {
+                            let mut locked = st_arc.lock_safe();
+                            locked.config.downloads_dir = dir.clone();
+                            locked.config.save();
+                            locked.config_mtime = AppConfig::mtime();
+                            is_zh_lang(&locked.config.language)
+                        };
+                        let _ = p.send_event(UserEvent::SyncConfig);
+                        let _ = p.send_event(UserEvent::Toast(if zh {
+                            format!("下载目录已更新：{}", dir)
+                        } else {
+                            format!("Downloads folder set to {}", dir)
+                        }));
+                        let _ = wid;
+                    }
+                });
+            }
+        }
         _ => return false,
     }
     true
@@ -2825,35 +3431,71 @@ fn parse_semver_triplet(raw: &str) -> Option<(u64, u64, u64)> {
     Some((major, minor, patch))
 }
 
-/// Returns `true` when `latest` represents a strictly newer `major.minor.patch` version than `current`.
+/// Returns `true` when `latest` represents a strictly newer version than `current`
+/// (including graduating from a prerelease like `0.2.0-rc1` to stable `0.2.0`).
 #[cfg(any(target_os = "windows", test))]
 pub fn is_newer_semver(current: &str, latest: &str) -> bool {
     match (parse_semver_triplet(current), parse_semver_triplet(latest)) {
-        (Some(cur), Some(lat)) => lat > cur,
+        (Some(cur), Some(lat)) => {
+            if lat != cur {
+                lat > cur
+            } else {
+                let cur_pre = current.trim().split_once('-').map(|(_, p)| p);
+                let lat_pre = latest.trim().split_once('-').map(|(_, p)| p);
+                match (cur_pre, lat_pre) {
+                    (Some(_), None) => true,
+                    (Some(cp), Some(lp)) => lp > cp,
+                    _ => false,
+                }
+            }
+        }
         _ => false,
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn pick_windows_folder_dialog() -> Option<String> {
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER,
+        COINIT_APARTMENTTHREADED,
+    };
+    use windows::Win32::UI::Shell::{
+        FileOpenDialog, IFileOpenDialog, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
+    };
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let res = (|| -> Option<String> {
+            let dlg: IFileOpenDialog =
+                CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+            let opts = dlg.GetOptions().ok()?;
+            dlg.SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM)
+                .ok()?;
+            dlg.Show(None).ok()?;
+            let item = dlg.GetResult().ok()?;
+            let pwstr = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+            let path = pwstr.to_string().ok();
+            CoTaskMemFree(Some(pwstr.0 as *const core::ffi::c_void));
+            path
+        })();
+        CoUninitialize();
+        res
     }
 }
 
 #[cfg(target_os = "windows")]
 fn wininet_fetch_latest_release_json() -> Result<(u32, Vec<u8>), String> {
     use core::ffi::c_void;
-    use windows::core::{w, HSTRING};
+    use windows::core::HSTRING;
     use windows::Win32::Networking::WinInet::{
-        HttpQueryInfoW, InternetCloseHandle, InternetOpenUrlW, InternetOpenW, InternetReadFile,
+        HttpQueryInfoW, InternetCloseHandle, InternetOpenUrlW, InternetReadFile,
         InternetSetOptionW, HTTP_QUERY_FLAG_NUMBER, HTTP_QUERY_STATUS_CODE,
         INTERNET_FLAG_NO_CACHE_WRITE, INTERNET_FLAG_NO_COOKIES, INTERNET_FLAG_RELOAD,
-        INTERNET_FLAG_SECURE, INTERNET_OPEN_TYPE_PRECONFIG, INTERNET_OPTION_CONNECT_TIMEOUT,
-        INTERNET_OPTION_RECEIVE_TIMEOUT, INTERNET_OPTION_SEND_TIMEOUT,
+        INTERNET_FLAG_SECURE, INTERNET_OPTION_CONNECT_TIMEOUT, INTERNET_OPTION_RECEIVE_TIMEOUT,
+        INTERNET_OPTION_SEND_TIMEOUT,
     };
 
     unsafe {
-        let h_net = InternetOpenW(
-            w!("Fynexo-Browser-Updater/1.0"),
-            INTERNET_OPEN_TYPE_PRECONFIG.0,
-            None,
-            None,
-            0,
-        );
+        let h_net = super::super::sync::open_wininet_handle("Fynexo-Browser-Updater/1.0");
         if h_net.is_null() {
             return Err("WinInet initialization failed".to_string());
         }
@@ -3239,5 +3881,14 @@ mod tests {
         assert_eq!(power.theme_day_start, 23);
         assert_eq!(power.web_panels.len(), 1);
         assert_eq!(power.web_panels[0].url, "https://docs.rs");
+    }
+
+    #[test]
+    fn is_newer_semver_handles_prerelease_graduation() {
+        assert!(is_newer_semver("0.2.0-rc1", "0.2.0"));
+        assert!(!is_newer_semver("0.2.0", "0.2.0-rc1"));
+        assert!(is_newer_semver("0.2.0-rc1", "0.2.0-rc2"));
+        assert!(is_newer_semver("0.9.9", "v1.0.0"));
+        assert!(!is_newer_semver("0.1.0", "0.1.0"));
     }
 }

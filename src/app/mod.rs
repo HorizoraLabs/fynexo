@@ -43,7 +43,9 @@ use crate::util::LockExt;
 #[cfg(target_os = "windows")]
 use self::events::{HudInsetLogical, HudRegionRectLogical};
 #[cfg(target_os = "windows")]
-use self::memory::{force_empty_working_set, get_process_tree_memory_with_roots};
+use self::memory::{
+    force_empty_working_set, force_empty_working_set_with_roots, get_process_tree_memory_with_roots,
+};
 #[cfg(not(target_os = "windows"))]
 use self::memory::get_process_tree_memory_with_roots;
 use self::scheduler::RevealScheduler;
@@ -61,6 +63,8 @@ use self::webview::{
 
 struct BossKeySnapshot {
     prev_active_tab_id: usize,
+    #[allow(dead_code)]
+    prev_split_tab_id: Option<usize>,
     decoy_tab_id: usize,
     created_decoy_tab: bool,
     muted_by_boss: Vec<usize>,
@@ -578,7 +582,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     #[cfg(target_os = "windows")]
                     if matches!(
                         action.as_str(),
-                        "open_omnibox" | "open_command_palette" | "toggle_side_panel"
+                        "open_omnibox"
+                            | "open_command_palette"
+                            | "toggle_side_panel"
+                            | "open_tab_search"
+                            | "open_history"
+                            | "open_clear_data"
+                            | "open_qr"
+                            | "save_workspace_prompt"
                     ) {
                         let _ = bw.hud_webview.focus();
                     }
@@ -718,6 +729,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     #[cfg(target_os = "windows")]
                     {
                         bw.split_tab_id = None;
+                        bw.sync_split_hud_state(&bridge_tok_js);
+                        bw.recompute_dual_layout();
                     }
                     bw.loading_tabs.clear();
                     bw.active_tab_id = 0;
@@ -748,7 +761,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             }
             Event::UserEvent(UserEvent::ToggleBackgroundPlay { win_id, id, active }) => {
                 if let Some(bw) = windows.get_mut(&win_id) {
-                    if !active && id != bw.active_tab_id {
+                    #[cfg(target_os = "windows")]
+                    let is_visible_split = bw.split_tab_id == Some(id);
+                    #[cfg(not(target_os = "windows"))]
+                    let is_visible_split = false;
+                    if !active && id != bw.active_tab_id && !is_visible_split {
                         bw.pool.pause_media(id);
                         let changed = bw.tab_manager.lock_safe().set_tab_playing_audio(id, false);
                         apply_pool_policy(bw, &state_for_event);
@@ -824,6 +841,17 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             id: target_id,
                             url: target_url,
                         });
+                        #[cfg(target_os = "windows")]
+                        if let Some(prev_split) = snap.prev_split_tab_id {
+                            if prev_split != target_id
+                                && bw.tab_manager.lock_safe().tabs.iter().any(|t| t.id == prev_split)
+                            {
+                                let _ = event_proxy_for_run.send_event(UserEvent::ToggleSplitView {
+                                    win_id: wid,
+                                    tab_id: Some(prev_split),
+                                });
+                            }
+                        }
                         let _ = event_proxy_for_run.send_event(UserEvent::SyncTabs(wid));
                     }
                     let zh = crate::i18n::is_zh_locale(&state_for_event.lock_safe().config.language);
@@ -841,6 +869,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         let Some(bw) = windows.get_mut(&wid) else {
                             continue;
                         };
+                        #[cfg(target_os = "windows")]
+                        let prev_split_tab_id = bw.split_tab_id;
+                        #[cfg(not(target_os = "windows"))]
+                        let prev_split_tab_id: Option<usize> = None;
                         #[cfg(target_os = "windows")]
                         if bw.split_tab_id.is_some() {
                             bw.split_tab_id = None;
@@ -883,6 +915,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         }
                         bw.boss_key_state = Some(BossKeySnapshot {
                             prev_active_tab_id,
+                            prev_split_tab_id,
                             decoy_tab_id,
                             created_decoy_tab,
                             muted_by_boss,
@@ -1908,7 +1941,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             st.config.adblock = bundle.adblock;
                             st.config.force_dark = bundle.force_dark;
                             st.config.https_first = bundle.https_first;
-                            crate::adblock::set_enabled(st.config.adblock);
+                            crate::adblock::sync_policy_from_config(&st.config);
 
                             // End-to-end encrypted cloud password vault merge (opt-in with user passphrase)
                             if let Some(enc_blob) = bundle.encrypted_vault {
@@ -2063,6 +2096,48 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 }
                 if !silent {
                     let _ = event_proxy_for_run.send_event(UserEvent::Toast(message));
+                }
+            }
+            Event::UserEvent(UserEvent::PopupBlocked {
+                win_id,
+                source_host,
+                target_url,
+            }) => {
+                let target_host = crate::adblock::extract_host(&target_url)
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                let payload = serde_json::json!({
+                    "source_host": source_host,
+                    "target_url": target_url,
+                    "target_host": target_host,
+                });
+                if let Ok(p_json) = serde_json::to_string(&payload) {
+                    let script = format!(
+                        "window.__fynexo_popup_blocked__ && window.__fynexo_popup_blocked__({}, {});",
+                        p_json, bridge_tok_js
+                    );
+                    if let Some(hud) = target_hud_webview(&windows, win_id) {
+                        let _ = hud.evaluate_script(&script);
+                    }
+                }
+            }
+            Event::UserEvent(UserEvent::PageBlockedHostsResult {
+                win_id,
+                host,
+                items,
+            }) => {
+                let payload = serde_json::json!({
+                    "host": host,
+                    "items": items,
+                });
+                if let Ok(p_json) = serde_json::to_string(&payload) {
+                    let script = format!(
+                        "window.__fynexo_set_page_blocked_hosts__ && window.__fynexo_set_page_blocked_hosts__({}, {});",
+                        p_json, bridge_tok_js
+                    );
+                    if let Some(hud) = target_hud_webview(&windows, win_id) {
+                        let _ = hud.evaluate_script(&script);
+                    }
                 }
             }
             #[cfg(target_os = "android")]
@@ -2725,10 +2800,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             bw.pool.set_all_memory_low();
                         }
                     }
-                    let _ = force_empty_working_set();
+                    let trim_pids = collect_webview_browser_pids(&windows);
+                    let _ = force_empty_working_set_with_roots(&trim_pids);
                     if let Some(bw) = windows.get(&win_id) {
                         if let Some(vis) = bw.pool.visible_webview() {
                             let _ = vis.set_memory_usage_level(MemoryUsageLevel::Normal);
+                        }
+                        if let Some(sec) = bw.pool.secondary_visible_webview() {
+                            let _ = sec.set_memory_usage_level(MemoryUsageLevel::Normal);
                         }
                     }
                     let stats_json = build_resource_stats_json(&windows);
@@ -2798,6 +2877,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             if slept > 0 {
                                 any_slept = true;
                                 let live_ids = bw.pool.live_ids();
+                                bw.loading_tabs.retain(|tid| live_ids.contains(tid));
                                 bw.tab_manager.lock_safe().sync_suspended_flags(&live_ids);
                                 let _ = event_proxy_for_run.send_event(UserEvent::SyncTabs(wid));
                             }
@@ -3607,10 +3687,16 @@ fn perform_switch_tab(
     }
 
     if old_id != 0 && old_id != id {
-        let old_has_bg = tabs_for_bg(&bw.tab_manager, old_id);
-        bw.pool.park_inactive(old_id, old_has_bg, bridge_tok_js);
-        if !old_has_bg {
-            bw.tab_manager.lock_safe().set_tab_playing_audio(old_id, false);
+        #[cfg(target_os = "windows")]
+        let old_is_split_visible = bw.split_tab_id == Some(old_id);
+        #[cfg(not(target_os = "windows"))]
+        let old_is_split_visible = false;
+        if !old_is_split_visible {
+            let old_has_bg = tabs_for_bg(&bw.tab_manager, old_id);
+            bw.pool.park_inactive(old_id, old_has_bg, bridge_tok_js);
+            if !old_has_bg {
+                bw.tab_manager.lock_safe().set_tab_playing_audio(old_id, false);
+            }
         }
     }
 
@@ -3787,9 +3873,17 @@ fn perform_switch_tab(
                 );
                 bw.eval_hud(&hud_js);
             }
-            if let Some(vis) = bw.pool.visible_webview() {
-                sync_tabs_and_mute(vis, &tab_state, is_tab_muted, bridge_tok_js);
-                let _ = vis.evaluate_script(&progress_js);
+            if let Some(vis_id) = bw.pool.visible_id() {
+                let vis_muted = bw
+                    .tab_manager
+                    .lock_safe()
+                    .tab_meta(vis_id)
+                    .map(|(_, m)| m)
+                    .unwrap_or(false);
+                if let Some(vis) = bw.pool.visible_webview() {
+                    sync_tabs_and_mute(vis, &tab_state, vis_muted, bridge_tok_js);
+                    let _ = vis.evaluate_script(&progress_js);
+                }
             }
             bw.pool.prepare_pending_behind(id, cbounds);
             let gen = bw.pool.set_pending_reveal(id);
@@ -3885,37 +3979,44 @@ fn set_webview_os_muted(webview: &wry::WebView, muted: bool) {
 #[cfg(not(target_os = "windows"))]
 fn set_webview_os_muted(_webview: &wry::WebView, _muted: bool) {}
 
-fn build_resource_stats_json(windows: &HashMap<usize, BrowserWindow>) -> serde_json::Value {
-    #[allow(unused_mut)]
+#[cfg(target_os = "windows")]
+fn collect_webview_browser_pids(windows: &HashMap<usize, BrowserWindow>) -> Vec<u32> {
     let mut browser_pids: Vec<u32> = Vec::new();
+    for bw in windows.values() {
+        let mut hpid: u32 = 0;
+        unsafe {
+            if bw.hud_webview.webview().BrowserProcessId(&mut hpid).is_ok()
+                && hpid != 0
+                && !browser_pids.contains(&hpid)
+            {
+                browser_pids.push(hpid);
+            }
+        }
+        for wv in bw.pool.all_webviews() {
+            let mut pid: u32 = 0;
+            unsafe {
+                if wv.webview().BrowserProcessId(&mut pid).is_ok()
+                    && pid != 0
+                    && !browser_pids.contains(&pid)
+                {
+                    browser_pids.push(pid);
+                }
+            }
+        }
+    }
+    browser_pids
+}
+
+fn build_resource_stats_json(windows: &HashMap<usize, BrowserWindow>) -> serde_json::Value {
+    #[cfg(target_os = "windows")]
+    let browser_pids = collect_webview_browser_pids(windows);
+    #[cfg(not(target_os = "windows"))]
+    let browser_pids: Vec<u32> = Vec::new();
     let mut live_tabs: usize = 0;
     let mut total_tabs: usize = 0;
     for bw in windows.values() {
         live_tabs += bw.pool.live_count();
         total_tabs += bw.tab_manager.lock_safe().tabs.len();
-        #[cfg(target_os = "windows")]
-        {
-            let mut hpid: u32 = 0;
-            unsafe {
-                if bw.hud_webview.webview().BrowserProcessId(&mut hpid).is_ok()
-                    && hpid != 0
-                    && !browser_pids.contains(&hpid)
-                {
-                    browser_pids.push(hpid);
-                }
-            }
-            for wv in bw.pool.all_webviews() {
-                let mut pid: u32 = 0;
-                unsafe {
-                    if wv.webview().BrowserProcessId(&mut pid).is_ok()
-                        && pid != 0
-                        && !browser_pids.contains(&pid)
-                    {
-                        browser_pids.push(pid);
-                    }
-                }
-            }
-        }
     }
     let snap = get_process_tree_memory_with_roots(&browser_pids);
     serde_json::json!({
@@ -4023,6 +4124,8 @@ fn serialize_hud_for_win(
             active_profile_id: &state.active_profile_id,
             shared_tabs: &state.userdata.shared_tabs,
             reading_list: &state.userdata.reading_list,
+            adblock_whitelist: &state.adblock.whitelisted_domains,
+            site_blacklist: &state.adblock.site_blacklist,
         };
         serde_json::to_string(&slim)
     } else {
@@ -4038,13 +4141,15 @@ fn serialize_runtime_for_win(
     win_incognito: bool,
 ) -> Result<String, serde_json::Error> {
     if security::is_internal_origin(active_url) {
-        if win_incognito && !state.config.incognito {
-            let mut p = state.payload();
-            p.config.incognito = true;
-            serde_json::to_string(&p)
-        } else {
-            serde_json::to_string(&state.payload())
+        let is_settings_page = self::url::normalize_logical_url(active_url) == "fynexo://settings";
+        let mut p = state.payload();
+        if !is_settings_page {
+            p.config = p.config.redacted_for_external();
         }
+        if win_incognito && !p.config.incognito {
+            p.config.incognito = true;
+        }
+        serde_json::to_string(&p)
     } else if win_incognito && !state.config.incognito {
         let mut cfg = state.config.redacted_for_external();
         cfg.incognito = true;
@@ -4065,6 +4170,7 @@ fn serialize_runtime_for_win(
                 scrollbar_style: &state.styles.tokens.scrollbar_style,
                 animation_speed: state.styles.tokens.animation_speed,
                 adblock_whitelist: &state.adblock.whitelisted_domains,
+                popup_allowed: &state.adblock.popup_allowed_domains,
                 tabs: None,
             };
             serde_json::to_string(&slim)
@@ -4099,6 +4205,8 @@ fn serialize_runtime_for_win(
                 active_profile_id: &state.active_profile_id,
                 shared_tabs: &state.userdata.shared_tabs,
                 reading_list: &state.userdata.reading_list,
+                adblock_whitelist: &state.adblock.whitelisted_domains,
+                site_blacklist: &state.adblock.site_blacklist,
             };
             serde_json::to_string(&slim)
         }
