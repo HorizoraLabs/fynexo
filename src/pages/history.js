@@ -251,6 +251,7 @@
 
         function syncI18nChrome() {
             const zh = isZh();
+            document.documentElement.lang = zh ? 'zh-CN' : 'en';
             document.title = zh ? '浏览历史 — Fynexo' : 'History — Fynexo';
             pageTitleEl.textContent = zh ? '浏览历史' : 'History';
             if (btnReopenClosed) btnReopenClosed.textContent = zh ? '恢复关闭' : 'Reopen tab';
@@ -359,6 +360,11 @@
             btnSelectMode.textContent = batchMode ? (zh ? '完成管理' : 'Done') : (zh ? '批量管理' : 'Select');
             batchBar.style.display = batchMode ? 'block' : 'none';
             batchCountEl.textContent = zh ? `已选 ${selectedUrls.size} 项` : `${selectedUrls.size} selected`;
+            const pages = getFilteredPages();
+            const allSelected = pages.length > 0 && pages.every((h) => selectedUrls.has(h.url));
+            if (btnSelectAll) {
+                btnSelectAll.textContent = allSelected ? (zh ? '取消全选' : 'Deselect all') : (zh ? '全选本页' : 'Select all');
+            }
             btnDeleteSelected.disabled = selectedUrls.size === 0;
             btnDeleteSelected.style.opacity = selectedUrls.size === 0 ? '0.45' : '1';
         }
@@ -474,7 +480,18 @@
                     clearGrpBtn.type = 'button';
                     clearGrpBtn.className = 'ht-link-btn';
                     clearGrpBtn.textContent = zh ? '清除本组' : 'Clear group';
+                    let grpArmTimer = null;
                     clearGrpBtn.onclick = () => {
+                        if (!clearGrpBtn.classList.contains('confirming')) {
+                            clearGrpBtn.classList.add('confirming');
+                            clearGrpBtn.textContent = zh ? '再次点击确认' : 'Click to confirm';
+                            grpArmTimer = setTimeout(() => {
+                                clearGrpBtn.classList.remove('confirming');
+                                clearGrpBtn.textContent = zh ? '清除本组' : 'Clear group';
+                            }, 3500);
+                            return;
+                        }
+                        if (grpArmTimer) clearTimeout(grpArmTimer);
                         const urls = grp.items.map((x) => x.url);
                         const keys = new Set(urls.map(normalizeUrlKey));
                         historyItems = historyItems.filter((h) => !keys.has(normalizeUrlKey(h.url)));
@@ -666,7 +683,21 @@
             sendIpc({ type: 'DELETE_HISTORY_BATCH', urls: urls });
             renderAll();
         };
+        let clearSearchArmTimer = null;
         btnClearSearches.onclick = () => {
+            const zh = isZh();
+            if (!btnClearSearches.classList.contains('confirming')) {
+                btnClearSearches.classList.add('confirming');
+                btnClearSearches.textContent = zh ? '再次点击确认' : 'Click to confirm';
+                if (clearSearchArmTimer) clearTimeout(clearSearchArmTimer);
+                clearSearchArmTimer = setTimeout(() => {
+                    btnClearSearches.classList.remove('confirming');
+                    btnClearSearches.textContent = zh ? '清空搜索' : 'Clear searches';
+                }, 3500);
+                return;
+            }
+            if (clearSearchArmTimer) clearTimeout(clearSearchArmTimer);
+            btnClearSearches.classList.remove('confirming');
             recentSearches = [];
             sendIpc({ type: 'CLEAR_SEARCHES' });
             renderAll();

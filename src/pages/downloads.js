@@ -93,6 +93,7 @@
 
         function applyI18n() {
             const zh = isZh();
+            document.documentElement.lang = zh ? 'zh-CN' : 'en';
             document.title = zh ? '下载管理 — Fynexo' : 'Downloads — Fynexo';
             document.getElementById('dlTitle').textContent = zh ? '下载管理' : 'Downloads';
             document.getElementById('dlSearchInput').placeholder = zh ? '搜索文件名或来源域名...' : 'Search files or source domains...';
@@ -162,6 +163,36 @@
 
             if (items.length === 0) {
                 emptyEl.style.display = 'flex';
+                const hasFilter = activeFilter !== 'all' || !!searchQuery.trim();
+                const emptyTitle = document.getElementById('dlEmptyTitle');
+                const emptySub = document.getElementById('dlEmptySub');
+                if (emptyTitle) emptyTitle.textContent = hasFilter ? (zh ? '没有符合条件的下载记录' : 'No matching downloads') : (zh ? '暂无下载记录' : 'No downloads yet');
+                if (emptySub) emptySub.textContent = hasFilter ? (zh ? '试试切换筛选分类或清空搜索关键词' : 'Try clearing the search query or switching filter') : (zh ? '下载的文件或截取的网页截图都会集中显示在这里' : 'Files you download or screenshots you capture appear here');
+                let resetBtn = document.getElementById('dlEmptyResetBtn');
+                if (hasFilter) {
+                    if (!resetBtn) {
+                        resetBtn = document.createElement('button');
+                        resetBtn.type = 'button';
+                        resetBtn.id = 'dlEmptyResetBtn';
+                        resetBtn.className = 'dl-act-btn accent';
+                        resetBtn.style.marginTop = '10px';
+                        resetBtn.onclick = () => {
+                            activeFilter = 'all';
+                            searchQuery = '';
+                            if (searchEl) searchEl.value = '';
+                            syncSearchChrome();
+                            document.querySelectorAll('#dlFilterChips .dl-chip').forEach((c) => {
+                                c.classList.toggle('active', c.dataset.filter === 'all');
+                            });
+                            renderList();
+                        };
+                        emptyEl.appendChild(resetBtn);
+                    }
+                    resetBtn.textContent = zh ? '重置筛选' : 'Reset filters';
+                    resetBtn.style.display = 'inline-flex';
+                } else if (resetBtn) {
+                    resetBtn.style.display = 'none';
+                }
                 return;
             }
             emptyEl.style.display = 'none';
@@ -278,6 +309,17 @@
                             sendIpc({ type: 'REVEAL_DOWNLOAD_FILE', id: Number(dl.id) || 0, filename: dl.name });
                         }));
                     }
+                    if (dl.url && /^https?:\/\//i.test(dl.url)) {
+                        acts.appendChild(makeBtn(zh ? '复制链接' : 'Copy link', '', () => {
+                            if (navigator.clipboard) {
+                                navigator.clipboard.writeText(dl.url).then(() => {
+                                    if (typeof window.__fynexo_toast__ === 'function') {
+                                        window.__fynexo_toast__(zh ? '已复制下载链接' : 'Download URL copied');
+                                    }
+                                }).catch(() => {});
+                            }
+                        }));
+                    }
                     acts.appendChild(makeBtn(zh ? '移除' : 'Remove', 'danger', () => {
                         sendIpc({ type: 'DELETE_DOWNLOAD_ENTRY', id: Number(dl.id) || 0, name: dl.name, updated_at: Number(dl.updated_at) || 0 });
                     }));
@@ -285,6 +327,17 @@
                     if (dl.url && /^https?:\/\//i.test(dl.url)) {
                         acts.appendChild(makeBtn(zh ? '重新下载' : 'Retry', 'accent', () => {
                             sendIpc({ type: 'RETRY_DOWNLOAD', url: dl.url });
+                        }));
+                    }
+                    if (dl.url && /^https?:\/\//i.test(dl.url)) {
+                        acts.appendChild(makeBtn(zh ? '复制链接' : 'Copy link', '', () => {
+                            if (navigator.clipboard) {
+                                navigator.clipboard.writeText(dl.url).then(() => {
+                                    if (typeof window.__fynexo_toast__ === 'function') {
+                                        window.__fynexo_toast__(zh ? '已复制下载链接' : 'Download URL copied');
+                                    }
+                                }).catch(() => {});
+                            }
                         }));
                     }
                     acts.appendChild(makeBtn(zh ? '移除' : 'Remove', 'danger', () => {
@@ -347,13 +400,39 @@
         });
 
         document.getElementById('btnOpenFolder').onclick = () => sendIpc({ type: 'OPEN_DOWNLOADS_DIR' });
-        document.getElementById('btnClearFinished').onclick = () => sendIpc({ type: 'CLEAR_DOWNLOADS_HISTORY' });
+        const btnClearFin = document.getElementById('btnClearFinished');
+        if (btnClearFin) {
+            let clrArmed = false;
+            let clrTimer = null;
+            btnClearFin.onclick = () => {
+                const zh = isZh();
+                if (!clrArmed) {
+                    clrArmed = true;
+                    btnClearFin.textContent = zh ? '再次点击确认清空' : 'Click again to clear';
+                    clrTimer = setTimeout(() => {
+                        clrArmed = false;
+                        btnClearFin.textContent = zh ? '清空已完成记录' : 'Clear finished';
+                    }, 3500);
+                    return;
+                }
+                clrArmed = false;
+                if (clrTimer) clearTimeout(clrTimer);
+                btnClearFin.textContent = zh ? '清空已完成记录' : 'Clear finished';
+                sendIpc({ type: 'CLEAR_DOWNLOADS_HISTORY' });
+            };
+        }
         const turboInp = document.getElementById('dlTurboInput');
         const turboBtn = document.getElementById('btnTurboDownload');
         const fireTurbo = () => {
             if (!turboInp) return;
             const u = turboInp.value.trim();
-            if (!/^https?:\/\//i.test(u)) return;
+            if (!/^https?:\/\//i.test(u)) {
+                turboInp.focus();
+                if (typeof window.__fynexo_toast__ === 'function') {
+                    window.__fynexo_toast__(isZh() ? '请输入有效的 http:// 或 https:// 直链地址' : 'Enter a valid http:// or https:// direct download URL');
+                }
+                return;
+            }
             sendIpc({ type: 'START_TURBO_DOWNLOAD', url: u });
             turboInp.value = '';
         };
@@ -369,7 +448,15 @@
 
         window.__fynexo_on_settings_runtime__ = (payload) => {
             if (!payload) return;
-            if (payload.config) config = Object.assign(config, payload.config);
+            if (payload.config) {
+                config = Object.assign(config, payload.config);
+                if (typeof payload.config.downloads_dir === 'string' && payload.config.downloads_dir.trim()) {
+                    downloadsDir = payload.config.downloads_dir.trim();
+                }
+            }
+            if (typeof payload.downloads_dir === 'string' && payload.downloads_dir.trim()) {
+                downloadsDir = payload.downloads_dir.trim();
+            }
             if (payload.styles) styles = payload.styles;
             if (payload.active_theme) activeTheme = Object.assign(activeTheme, payload.active_theme);
             if (Array.isArray(payload.downloads)) downloads = payload.downloads.slice();

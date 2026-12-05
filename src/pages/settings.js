@@ -102,6 +102,9 @@
             chrome_extensions_enabled: true,
             https_first: true,
             clean_urls: true,
+            popup_blocker: true,
+            adblock_strict_third_party: true,
+            content_filter_mode: 'moderate',
             filter_nsfw_history: true,
             filter_nsfw_session: true,
             private_history_domains: [],
@@ -132,7 +135,18 @@
         let themes = Array.isArray(boot.themes) ? boot.themes : [];
         let bookmarks = Array.isArray(boot.bookmarks) ? boot.bookmarks : [];
         let siteRules = Array.isArray(boot.site_rules) ? boot.site_rules : [];
-        let adblockCfg = Object.assign({ custom_blocked_domains: [], whitelisted_domains: [], cosmetic_rules: [], subscriptions: [] }, boot.adblock || {});
+        let adblockCfg = Object.assign({
+            custom_blocked_domains: [],
+            whitelisted_domains: [],
+            popup_allowed_domains: [],
+            site_blacklist: [],
+            content_filter_allowlist: [],
+            cosmetic_rules: [],
+            subscriptions: []
+        }, boot.adblock || {});
+        let shieldPinSet = !!boot.shield_pin_set;
+        let shieldPinUnlocked = !!boot.shield_pin_unlocked;
+        let shieldPinPanelMode = '';
         let keybinds = Object.assign({}, DEFAULT_KEYBINDS, boot.keybinds || {});
 
         let themesDir = boot.themes_dir || 'themes/';
@@ -927,23 +941,82 @@
             tbl.appendChild(frag);
         }
 
+        function cleanDomainInput(raw) {
+            return String(raw || '')
+                .trim()
+                .toLowerCase()
+                .replace(/^https?:\/\//, '')
+                .split(/[/?#]/)[0]
+                .split(':')[0]
+                .replace(/^\*\./, '')
+                .replace(/^www\./, '')
+                .replace(/^\.+|\.+$/g, '');
+        }
+
         function renderAdblockDomainLists() {
             const zh = isZh();
             const bList = Array.isArray(adblockCfg.custom_blocked_domains) ? adblockCfg.custom_blocked_domains : [];
             const wList = Array.isArray(adblockCfg.whitelisted_domains) ? adblockCfg.whitelisted_domains : [];
+            const blList = Array.isArray(adblockCfg.site_blacklist) ? adblockCfg.site_blacklist : [];
+            const caList = Array.isArray(adblockCfg.content_filter_allowlist) ? adblockCfg.content_filter_allowlist : [];
+            const paList = Array.isArray(adblockCfg.popup_allowed_domains) ? adblockCfg.popup_allowed_domains : [];
 
-            renderDomainTable('blockedDomainsList', bList, zh ? '暂无自定义屏蔽域名。' : 'No custom blocked domains.', (dom) => {
+            const setTextById = (id, zhTxt, enTxt) => {
+                const el = document.getElementById(id);
+                if (el) el.textContent = zh ? zhTxt : enTxt;
+            };
+            setTextById('hdrAdblockWhitelist', '广告白名单（仅白名单不拦截广告）', 'Adblock Allowlist (skip adblock)');
+            setTextById('hdrSiteBlacklist', '站点黑名单（彻底禁止访问）', 'Site Blacklist (completely blocked)');
+            setTextById('hdrContentAllowlist', '18+ 内容过滤白名单（显示少数模式）', '18+ Filter Allowlist (Moderate mode)');
+            setTextById('hdrPopupAllowlist', '弹窗信任白名单（允许弹窗）', 'Popup Trusted Sites');
+            setTextById('hdrCustomBlocked', '额外屏蔽的子资源/广告域名', 'Extra blocked subresource domains');
+            setTextById('btnAddWhiteDomain', '+ 放行', '+ Allow');
+            setTextById('btnAddSiteBlacklist', '+ 拉黑', '+ Blacklist');
+            setTextById('btnAddContentAllow', '+ 放行', '+ Allow');
+            setTextById('btnAddPopupAllow', '+ 信任', '+ Trust');
+            setTextById('btnAddBlockDomain', '+ 屏蔽', '+ Block');
+
+            renderDomainTable('whitelistDomainsList', wList, zh ? '暂无白名单（所有网站默认拦截广告）。' : 'Empty — all sites are protected by default.', (dom) => {
+                adblockCfg.whitelisted_domains = wList.filter(x => x !== dom);
+                renderAdblockDomainLists();
+                sendIpc({ type: 'SAVE_ADBLOCK', adblock: adblockCfg });
+                showToast(zh ? `已移出广告白名单：${dom}` : `Removed ${dom} from allowlist`);
+            });
+
+            renderDomainTable('siteBlacklistList', blList, zh ? '暂无黑名单网址。' : 'No blacklisted sites.', (dom) => {
+                if (shieldPinSet && !shieldPinUnlocked) {
+                    showToast(zh ? 'Shield 保护锁已锁定，请先在上方输入 PIN 解锁' : 'Shield PIN is locked — unlock above first');
+                    return;
+                }
+                adblockCfg.site_blacklist = blList.filter(x => x !== dom);
+                renderAdblockDomainLists();
+                sendIpc({ type: 'SAVE_ADBLOCK', adblock: adblockCfg });
+                showToast(zh ? `已从黑名单移除：${dom}` : `Removed ${dom} from blacklist`);
+            });
+
+            renderDomainTable('contentAllowlistList', caList, zh ? '暂无自定义放行域名（已内置主流安全 18+ 站点）。' : 'No extra domains (verified platforms built-in).', (dom) => {
+                if (shieldPinSet && !shieldPinUnlocked) {
+                    showToast(zh ? 'Shield 保护锁已锁定，请先在上方输入 PIN 解锁' : 'Shield PIN is locked — unlock above first');
+                    return;
+                }
+                adblockCfg.content_filter_allowlist = caList.filter(x => x !== dom);
+                renderAdblockDomainLists();
+                sendIpc({ type: 'SAVE_ADBLOCK', adblock: adblockCfg });
+                showToast(zh ? `已移出内容过滤白名单：${dom}` : `Removed ${dom} from content allowlist`);
+            });
+
+            renderDomainTable('popupAllowedList', paList, zh ? '暂无弹窗信任站点（默认拦截所有可疑弹窗）。' : 'No trusted popup sites (suspicious popups blocked).', (dom) => {
+                adblockCfg.popup_allowed_domains = paList.filter(x => x !== dom);
+                renderAdblockDomainLists();
+                sendIpc({ type: 'SAVE_ADBLOCK', adblock: adblockCfg });
+                showToast(zh ? `已取消弹窗信任：${dom}` : `Removed popup trust for ${dom}`);
+            });
+
+            renderDomainTable('blockedDomainsList', bList, zh ? '暂无额外屏蔽域名。' : 'No extra blocked domains.', (dom) => {
                 adblockCfg.custom_blocked_domains = bList.filter(x => x !== dom);
                 renderAdblockDomainLists();
                 sendIpc({ type: 'SAVE_ADBLOCK', adblock: adblockCfg });
                 showToast(zh ? `已移出屏蔽列表：${dom}` : `Unblocked ${dom}`);
-            });
-
-            renderDomainTable('whitelistDomainsList', wList, zh ? '暂无白名单域名。' : 'No whitelisted domains.', (dom) => {
-                adblockCfg.whitelisted_domains = wList.filter(x => x !== dom);
-                renderAdblockDomainLists();
-                sendIpc({ type: 'SAVE_ADBLOCK', adblock: adblockCfg });
-                showToast(zh ? `已移出白名单：${dom}` : `Removed ${dom} from whitelist`);
             });
 
             renderAdblockSubscriptionsAndCosmetics();
@@ -953,13 +1026,13 @@
             const zh = isZh();
             setPlainRowI18n(
                 document.getElementById('lblAdblockSubs'),
-                '广告拦截规则订阅 (EasyList / Hosts)',
-                'Filter list subscriptions (EasyList / Hosts)'
+                '社区规则订阅（广告 / 赌博 / 未验证 18+ 实时拦截库）',
+                'Community filter subscriptions (Ads / Gambling / 18+ Blocklists)'
             );
             setPlainRowI18n(
                 document.getElementById('hintAdblockSubs'),
-                '订阅社区广告与追踪器过滤列表（开启后后台每 24 小时自动静默更新，本地缓存零启动延迟）。',
-                'Subscribe to community ad & tracker filter lists (auto-refreshed every 24h in background).'
+                '订阅开源广告、赌博与未验证 18+ 域名库（后台每 24 小时静默更新，本地缓存零启动延迟；赌博/18+ 订阅库自动联动上方内容过滤模式）。',
+                'Subscribe to open-source ad, gambling & 18+ domain lists (auto-refreshed every 24h in background; gambling/18+ lists power Content Filter).'
             );
             const btnUpd = document.getElementById('btnUpdateAdblockSubs');
             if (btnUpd) btnUpd.textContent = zh ? '立即更新全部' : 'Update all lists';
@@ -967,6 +1040,12 @@
             if (btnAddSub) btnAddSub.textContent = zh ? '+ 添加订阅' : '+ Subscribe';
             const inpSubName = document.getElementById('inputCustomSubName');
             if (inpSubName) inpSubName.placeholder = zh ? '列表名称' : 'List name';
+            const selSubKind = document.getElementById('selCustomSubKind');
+            if (selSubKind && selSubKind.options.length >= 3) {
+                selSubKind.options[0].textContent = zh ? '广告规则' : 'Adblock';
+                selSubKind.options[1].textContent = zh ? '赌博拦截库' : 'Gambling';
+                selSubKind.options[2].textContent = zh ? '18+ 拦截库' : '18+ Adult';
+            }
 
             const subBox = document.getElementById('adblockSubsList');
             if (subBox) {
@@ -985,9 +1064,27 @@
                         row.style.gap = '10px';
                         const info = document.createElement('div');
                         info.style.cssText = 'flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;';
+                        const titleRow = document.createElement('div');
+                        titleRow.style.cssText = 'display:flex;align-items:center;gap:6px;min-width:0;';
+                        const kindKey = String(sub.kind || 'adblock').toLowerCase();
+                        const kindBadge = document.createElement('span');
+                        kindBadge.className = 'domain-col-tag';
+                        kindBadge.style.cssText = 'flex-shrink:0;font-size:10px;padding:1px 6px;';
+                        if (kindKey === 'gambling') {
+                            kindBadge.textContent = zh ? '赌博过滤' : 'Gambling';
+                            kindBadge.style.color = '#f87171';
+                            kindBadge.style.borderColor = 'rgba(248,113,113,0.38)';
+                        } else if (kindKey === 'adult') {
+                            kindBadge.textContent = zh ? '18+ 过滤' : '18+ Filter';
+                            kindBadge.style.color = '#fbbf24';
+                            kindBadge.style.borderColor = 'rgba(251,191,36,0.38)';
+                        } else {
+                            kindBadge.textContent = zh ? '广告' : 'Ads';
+                        }
                         const titleEl = document.createElement('div');
                         titleEl.style.cssText = 'font-size:12.5px;font-weight:500;color:var(--fnx-fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
                         titleEl.textContent = sub.name || sub.id;
+                        titleRow.append(kindBadge, titleEl);
                         const metaEl = document.createElement('div');
                         metaEl.className = 'mono';
                         metaEl.style.cssText = 'font-size:11px;color:var(--fnx-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
@@ -998,7 +1095,7 @@
                         metaEl.textContent = sub.last_error
                             ? ((zh ? '更新失败：' : 'Error: ') + sub.last_error)
                             : `${rulesTotal.toLocaleString()} ${zh ? '条规则' : 'rules'} · ${updText}`;
-                        info.append(titleEl, metaEl);
+                        info.append(titleRow, metaEl);
 
                         const ctrls = document.createElement('div');
                         ctrls.style.cssText = 'display:inline-flex;align-items:center;gap:8px;flex-shrink:0;';
@@ -2263,7 +2360,23 @@
                     window.__fynexo_recording_keybind__ = true;
                     renderKeybindsGrid();
                 };
+                const curVal = keybinds[actionKey] || DEFAULT_KEYBINDS[actionKey] || '';
+                const defVal = DEFAULT_KEYBINDS[actionKey] || '';
                 ctrl.appendChild(btn);
+                if (defVal && curVal && curVal !== defVal && !isRec) {
+                    const rstBtn = document.createElement('button');
+                    rstBtn.type = 'button';
+                    rstBtn.className = 'action-btn compact';
+                    rstBtn.textContent = zh ? '重置' : 'Reset';
+                    rstBtn.title = (zh ? '恢复默认：' : 'Reset to default: ') + defVal;
+                    rstBtn.onclick = () => {
+                        keybinds[actionKey] = defVal;
+                        renderKeybindsGrid();
+                        sendIpc({ type: 'SAVE_KEYBINDS', keybinds: keybinds });
+                        showToast(zh ? `已恢复默认快捷键：${defVal}` : `Reset shortcut to ${defVal}`);
+                    };
+                    ctrl.appendChild(rstBtn);
+                }
 
                 row.appendChild(meta);
                 row.appendChild(ctrl);
@@ -2341,12 +2454,19 @@
 
             parts.push(k);
             const combo = parts.join('+');
+            const conflictKey = Object.keys(keybinds).find(
+                (ak) => ak !== recordingActionKey && String(keybinds[ak] || '').toLowerCase() === combo.toLowerCase()
+            );
             keybinds[recordingActionKey] = combo;
             recordingActionKey = null;
             window.__fynexo_recording_keybind__ = false;
             renderKeybindsGrid();
             sendIpc({ type: 'SAVE_KEYBINDS', keybinds: keybinds });
-            showToast(isZh() ? `已绑定快捷键：${combo}` : `Bound shortcut: ${combo}`);
+            if (conflictKey) {
+                showToast(isZh() ? `已绑定 ${combo}（注意：与「${conflictKey}」快捷键冲突）` : `Bound ${combo} (Warning: conflicts with ${conflictKey})`);
+            } else {
+                showToast(isZh() ? `已绑定快捷键：${combo}` : `Bound shortcut: ${combo}`);
+            }
         }, true);
 
         const SECTION_I18N = {
@@ -3141,7 +3261,10 @@
                 ['devtoolsModeGroup', '开发者工具打开方式 (F12)', 'Developer Tools open mode (F12)', '选择按 F12 或“检查元素”时，在当前窗口底部内嵌打开 DevDrawer，还是弹出原生 WebView2 独立新窗口'],
                 ['btnAllowPageEvalToggle', '允许控制台 JS 执行与原生 DevTools', 'Allow Console JS Eval & Native DevTools', '开启后可在 DevDrawer 控制台执行交互式 JS 表达式，并在 Release 构建中打开 F12 原生开发者工具（默认关闭以防恶意脚本滥用）'],
                 ['btnCustomColorsToggle', '自定义调色盘', 'Custom color palette', '可视化调节界面色彩 Token 并导出为独立主题 `.json` 文件'],
-                ['btnAdblockToggle', '网络广告与追踪拦截盾', 'Network ad & tracker shield', '内置 65+ 常见广告与追踪器域名黑名单及自定义过滤规则'],
+                ['btnAdblockToggle', '网络广告与追踪拦截盾', 'Network ad & tracker shield', '内置 65+ 常见广告与追踪器规则及自定义过滤'],
+                ['btnAdblockStrictToggle', '白名单放行模式（默认拦截所有未知第三方广告/脚本）', 'Allowlist-first shield (block unknown 3rd-party ads/scripts)', '无需手动逐个拉黑广告域名：仅放行同站资源、已验证常用 CDN 与下方白名单站点，其余未知第三方脚本与追踪请求全部默认拦截'],
+                ['btnPopupBlockerToggle', '智能拦截强制弹窗与点击劫持', 'Smart popup & popunder blocker', '拦截免费下载站常见的 window.open 弹窗、about:blank 空白跳转、透明点击蒙层与连续弹页，保留正常超链接与 OAuth 登录'],
+                ['contentFilterModeGroup', '18+ 与赌博内容访问过滤', '18+ & Gambling Content Filter', '控制是否允许访问 18+ 与赌博网站：完全不挡 / 显示少数（默认，仅安全与已验证 18+，支持白名单）/ 完全禁用（仅安全网站）'],
                 ['btnIncognitoToggle', '无痕隐私模式', 'Private / Incognito mode', '开启后暂停本地历史记录与标签会话写入'],
                 ['btnClearHistory', '配置文件与缓存目录', 'Profile storage & cache', '包含 JSON 配置文件、浏览历史、Cookie 与 WebView 本地缓存'],
                 ['btnPerfToggle', 'Zero-FX 界面渲染过滤', 'Zero-FX UI filter', '关闭 Fynexo 自身界面（顶栏/起始页/设置）的高耗模糊与阴影，保留外部网站原生毛玻璃与光影特效'],
@@ -3235,9 +3358,6 @@
             // Adblock shield
             setPlainRowI18n(document.getElementById('btnImportAdblock'), '导入 .json', 'Import .json');
             setPlainRowI18n(document.getElementById('btnExportAdblock'), '导出 .json', 'Export .json');
-            const adCols = document.querySelectorAll('#sec-rules .domain-col-head > span:first-child');
-            if (adCols[0]) adCols[0].textContent = zh ? '自定义黑名单域名' : 'Blocked domains';
-            if (adCols[1]) adCols[1].textContent = zh ? '白名单放行域名' : 'Whitelisted domains';
             setPlainRowI18n(document.getElementById('btnAddBlockDomain'), '+ 屏蔽', '+ Block');
             setPlainRowI18n(document.getElementById('btnAddWhiteDomain'), '+ 放行', '+ Allow');
 
@@ -3420,11 +3540,13 @@
 
             setInputIfNotFocused('inputHomepage', config.homepage || 'fynexo://newtab');
             const inpDlDir = document.getElementById('inputDownloadsDir');
+            const btnBrowseDlDir = document.getElementById('btnBrowseDownloadsDir');
             const btnResetDlDir = document.getElementById('btnResetDownloadsDir');
             if (inpDlDir) {
                 setInputIfNotFocused(inpDlDir, config.downloads_dir || '');
                 inpDlDir.placeholder = zh ? '系统默认下载文件夹（Downloads）' : 'Default system Downloads folder';
             }
+            if (btnBrowseDlDir) btnBrowseDlDir.textContent = zh ? '选择目录…' : 'Browse…';
             if (btnResetDlDir) btnResetDlDir.textContent = zh ? '恢复默认' : 'Default';
             setSwitchState('btnAskDownloadToggle', !!config.ask_download_location);
             setSwitchState('btnParallelDlToggle', config.parallel_downloads !== false);
@@ -3446,9 +3568,27 @@
             }
             const selTrans = document.getElementById('selTranslateProvider');
             if (selTrans) {
+                const trLabels = zh
+                    ? ['Google 翻译', '微软必应翻译 (Bing)', '有道翻译']
+                    : ['Google Translate', 'Bing Translator', 'Youdao Translate'];
+                for (let i = 0; i < trLabels.length && i < selTrans.options.length; i++) {
+                    selTrans.options[i].textContent = trLabels[i];
+                }
                 selTrans.value = ['google', 'bing', 'youdao'].includes(String(config.translate_provider || '').toLowerCase())
                     ? String(config.translate_provider).toLowerCase()
                     : 'google';
+            }
+            setPlainRowI18n(document.getElementById('lblVertAutoExpand'), '悬停展开', 'Hover Rail');
+            setPlainRowI18n(document.getElementById('lblTopbarAutoHide'), '自动隐藏', 'Auto-Hide');
+            const qsDockPosEl = document.getElementById('qsDockPos');
+            if (qsDockPosEl && qsDockPosEl.options.length >= 2) {
+                qsDockPosEl.options[0].textContent = zh ? '顶栏居顶' : 'Dock Top';
+                qsDockPosEl.options[1].textContent = zh ? '顶栏居底' : 'Dock Bottom';
+            }
+            const qsVertSideEl = document.getElementById('qsVertSide');
+            if (qsVertSideEl && qsVertSideEl.options.length >= 2) {
+                qsVertSideEl.options[0].textContent = zh ? '侧栏居左' : 'Sidebar Left';
+                qsVertSideEl.options[1].textContent = zh ? '侧栏居右' : 'Sidebar Right';
             }
             const verBadge = document.getElementById('appVersionBadge');
             if (verBadge) verBadge.textContent = 'v' + appVersion;
@@ -3535,13 +3675,49 @@
 
             const adOn = config.adblock !== false;
             setSwitchState('btnAdblockToggle', adOn);
+            const strictOn = config.adblock_strict_third_party !== false;
+            setSwitchState('btnAdblockStrictToggle', strictOn);
+            const popupOn = config.popup_blocker !== false;
+            setSwitchState('btnPopupBlockerToggle', popupOn);
             document.getElementById('adblockHint').textContent = zh
                 ? (adOn
-                    ? `自动拦截 65+ 常见广告/跟踪域名与自定义黑名单（本次浏览已拦截 ${blockedAds} 次）。`
+                    ? (strictOn
+                        ? `白名单优先模式已启用：默认拦截所有未知第三方广告脚本及 65+ 已知广告网（本次已拦截 ${blockedAds} 次）。`
+                        : `标准模式已启用：自动拦截 65+ 常见广告/跟踪域名与订阅规则（本次已拦截 ${blockedAds} 次）。`)
                     : '网络级广告与追踪拦截目前已暂停。')
                 : (adOn
-                    ? `Blocks 65+ built-in ad/telemetry domains plus custom rules (${blockedAds} blocked this session).`
+                    ? (strictOn
+                        ? `Allowlist-first active: blocks unknown 3rd-party ad/tracker scripts plus 65+ known networks (${blockedAds} blocked this session).`
+                        : `Standard mode active: blocks 65+ known ad/telemetry networks plus filter lists (${blockedAds} blocked this session).`)
                     : 'Network ad & tracker interception is currently paused.');
+
+            const cfMode = ['off', 'strict'].includes(String(config.content_filter_mode || 'moderate').toLowerCase())
+                ? String(config.content_filter_mode).toLowerCase()
+                : 'moderate';
+            document.querySelectorAll('#contentFilterModeGroup .seg-btn').forEach((b) => {
+                const k = b.dataset.cfm || 'moderate';
+                b.classList.toggle('active', k === cfMode);
+                if (k === 'off') b.textContent = zh ? '完全不挡' : 'Unrestricted';
+                else if (k === 'strict') b.textContent = zh ? '完全禁用' : 'Safe Only';
+                else b.textContent = zh ? '显示少数（默认）' : 'Verified Only';
+            });
+            const cfHint = document.getElementById('hintContentFilterMode');
+            if (cfHint) {
+                if (cfMode === 'off') {
+                    cfHint.textContent = zh
+                        ? '不拦截任何 18+ 或赌博网站访问（下方「站点黑名单」仍独立生效）。'
+                        : 'Does not block 18+ or gambling websites (your Site Blacklist still applies).';
+                } else if (cfMode === 'strict') {
+                    cfHint.textContent = zh
+                        ? '仅允许访问安全网站，彻底禁用所有 18+ 及赌博/博彩网站。'
+                        : 'Safe websites only — blocks all 18+ and gambling websites.';
+                } else {
+                    cfHint.textContent = zh
+                        ? '默认模式：拦截所有赌博网站与未验证的 18+ 网站；放行安全网站、已验证的主流 18+ 平台及下方「18+ 内容过滤白名单」。'
+                        : 'Default: blocks gambling & unverified 18+ sites; allows safe sites, verified 18+ platforms, and your allowlist below.';
+                }
+            }
+            if (typeof renderShieldPinUI === 'function') renderShieldPinUI();
 
             setSwitchState('btnConfirmCloseToggle', config.confirm_window_close !== false);
             const dtMode = String(config.devtools_mode || 'docked').toLowerCase() === 'window' ? 'window' : 'docked';
@@ -4065,6 +4241,12 @@
                     : (isZh() ? '已恢复默认下载目录' : 'Restored default Downloads folder'));
             }
         }, 700);
+        const btnBrowseDlDir = document.getElementById('btnBrowseDownloadsDir');
+        if (btnBrowseDlDir) {
+            btnBrowseDlDir.onclick = () => {
+                sendIpc({ type: 'BROWSE_DOWNLOADS_DIR' });
+            };
+        }
         const btnResetDlDir = document.getElementById('btnResetDownloadsDir');
         if (btnResetDlDir) {
             btnResetDlDir.onclick = () => {
@@ -4946,7 +5128,19 @@
             const lblInt = document.getElementById('lblSyncInterval');
             if (lblInt) lblInt.textContent = zh ? '后台同步间隔与历史同步' : 'Sync interval & history';
             const selInt = document.getElementById('selSyncInterval');
-            if (selInt) selInt.value = String(config.sync_interval_minutes || 15);
+            if (selInt) {
+                const intOpts = [
+                    ['5', zh ? '每 5 分钟' : 'Every 5 min'],
+                    ['15', zh ? '每 15 分钟' : 'Every 15 min'],
+                    ['30', zh ? '每 30 分钟' : 'Every 30 min'],
+                    ['60', zh ? '每 60 分钟' : 'Every 60 min'],
+                ];
+                for (let i = 0; i < selInt.options.length; i++) {
+                    const hit = intOpts.find(([v]) => v === selInt.options[i].value);
+                    if (hit) selInt.options[i].textContent = hit[1];
+                }
+                selInt.value = String(config.sync_interval_minutes || 15);
+            }
             const lblHist = document.getElementById('lblSyncHistory');
             if (lblHist) lblHist.textContent = zh ? '同步历史' : 'History';
             setSwitchState('btnSyncHistoryToggle', config.sync_history !== false);
@@ -5049,6 +5243,7 @@
         }
         document.querySelectorAll('#syncProviderGroup .seg-btn').forEach((btn) => {
             btn.onclick = () => {
+                commitCloudSyncInputs(true);
                 config.sync_provider = btn.dataset.sp || 'off';
                 syncCloudSyncControls();
                 saveConfig(isZh() ? '已更新云同步模式' : 'Updated cloud sync provider');
@@ -5057,6 +5252,7 @@
         const btnSyncAutoEl = document.getElementById('btnSyncAutoToggle');
         if (btnSyncAutoEl) {
             btnSyncAutoEl.onclick = () => {
+                commitCloudSyncInputs(true);
                 config.sync_auto = !config.sync_auto;
                 syncCloudSyncControls();
                 saveConfig(config.sync_auto
@@ -5067,6 +5263,7 @@
         const btnSyncHistEl = document.getElementById('btnSyncHistoryToggle');
         if (btnSyncHistEl) {
             btnSyncHistEl.onclick = () => {
+                commitCloudSyncInputs(true);
                 config.sync_history = !(config.sync_history !== false);
                 syncCloudSyncControls();
                 saveConfig();
@@ -5075,16 +5272,21 @@
         const btnSyncVaultEl = document.getElementById('btnSyncVaultToggle');
         if (btnSyncVaultEl) {
             btnSyncVaultEl.onclick = () => {
+                commitCloudSyncInputs(true);
                 config.sync_vault = !config.sync_vault;
                 syncCloudSyncControls();
+                const passLen = String(config.sync_vault_passphrase || '').trim().length;
                 saveConfig(config.sync_vault
-                    ? (isZh() ? '已开启密码库 E2EE 同步（请设置至少 6 位主密码）' : 'E2EE Vault sync enabled (set a 6+ char passphrase)')
+                    ? (passLen < 6
+                        ? (isZh() ? '已开启密码库 E2EE 同步 — 注意：请先在下方设置至少 6 位主密码后再同步' : 'E2EE Vault sync enabled — set a 6+ char passphrase below before syncing')
+                        : (isZh() ? '已开启密码库 E2EE 加密同步' : 'E2EE Vault sync enabled'))
                     : (isZh() ? '已关闭密码库云同步（仅本地保存）' : 'Cloud vault sync disabled (local only)'));
             };
         }
         const selSyncIntEl = document.getElementById('selSyncInterval');
         if (selSyncIntEl) {
             selSyncIntEl.onchange = () => {
+                commitCloudSyncInputs(true);
                 config.sync_interval_minutes = Number(selSyncIntEl.value) || 15;
                 saveConfig();
             };
@@ -5178,12 +5380,24 @@
             };
         });
         const btnSaveProxyEl = document.getElementById('btnSaveProxy');
-        if (btnSaveProxyEl) {
-            btnSaveProxyEl.onclick = () => {
-                const inp = document.getElementById('inputProxyServer');
-                config.proxy_server = inp ? inp.value.trim() : '';
-                saveConfig(isZh() ? '代理地址已保存（重启浏览器后生效）' : 'Proxy server saved (restart to apply)');
-            };
+        const inpProxyEl = document.getElementById('inputProxyServer');
+        const commitProxyServer = () => {
+            const val = inpProxyEl ? inpProxyEl.value.trim() : '';
+            if (config.proxy_mode === 'custom' && !val) {
+                showToast(isZh() ? '请输入有效的代理服务器地址（如 http://127.0.0.1:7890）' : 'Enter a proxy address (e.g. http://127.0.0.1:7890)');
+                return;
+            }
+            config.proxy_server = val;
+            saveConfig(isZh() ? '代理地址已保存（重启浏览器后生效）' : 'Proxy server saved (restart to apply)');
+        };
+        if (btnSaveProxyEl) btnSaveProxyEl.onclick = commitProxyServer;
+        if (inpProxyEl) {
+            inpProxyEl.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    commitProxyServer();
+                }
+            });
         }
 
         const FONT_PRESET_VALS = [
@@ -5285,30 +5499,94 @@
                 ? (isZh() ? '已开启网络广告与追踪拦截' : 'Network adblock enabled')
                 : (isZh() ? '已暂停网络广告拦截' : 'Network adblock paused'));
         };
-        document.getElementById('btnAddBlockDomain').onclick = () => {
-            const zh = isZh();
-            const inp = document.getElementById('inputBlockDomain');
-            const v = inp.value.trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0];
-            if (!v || !v.includes('.')) return showToast(zh ? '请输入有效域名（如 ads.example.com）' : 'Enter a valid domain (e.g. ads.example.com)');
-            adblockCfg.custom_blocked_domains = adblockCfg.custom_blocked_domains || [];
-            if (!adblockCfg.custom_blocked_domains.includes(v)) adblockCfg.custom_blocked_domains.push(v);
-            inp.value = '';
-            renderAdblockDomainLists();
-            sendIpc({ type: 'SAVE_ADBLOCK', adblock: adblockCfg });
-            showToast(zh ? `已屏蔽域名：${v}` : `Blocked ${v}`);
-        };
-        document.getElementById('btnAddWhiteDomain').onclick = () => {
-            const zh = isZh();
-            const inp = document.getElementById('inputWhiteDomain');
-            const v = inp.value.trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0];
-            if (!v || !v.includes('.')) return showToast(zh ? '请输入有效域名（如 example.org）' : 'Enter a valid domain (e.g. example.org)');
-            adblockCfg.whitelisted_domains = adblockCfg.whitelisted_domains || [];
-            if (!adblockCfg.whitelisted_domains.includes(v)) adblockCfg.whitelisted_domains.push(v);
-            inp.value = '';
-            renderAdblockDomainLists();
-            sendIpc({ type: 'SAVE_ADBLOCK', adblock: adblockCfg });
-            showToast(zh ? `已加入白名单：${v}` : `Whitelisted ${v}`);
-        };
+        const btnAdblockStrict = document.getElementById('btnAdblockStrictToggle');
+        if (btnAdblockStrict) {
+            btnAdblockStrict.onclick = () => {
+                config.adblock_strict_third_party = !(config.adblock_strict_third_party !== false);
+                syncFormControls();
+                saveConfig(config.adblock_strict_third_party
+                    ? (isZh() ? '已开启白名单放行模式（默认拦截未知第三方广告脚本）' : 'Allowlist-first adblock enabled')
+                    : (isZh() ? '已切换为标准黑名单广告拦截模式' : 'Switched to standard blocklist mode'));
+            };
+        }
+        const btnPopupBlocker = document.getElementById('btnPopupBlockerToggle');
+        if (btnPopupBlocker) {
+            btnPopupBlocker.onclick = () => {
+                config.popup_blocker = !(config.popup_blocker !== false);
+                syncFormControls();
+                saveConfig(config.popup_blocker
+                    ? (isZh() ? '已开启智能强制弹窗拦截' : 'Smart popup blocker enabled')
+                    : (isZh() ? '已关闭强制弹窗拦截' : 'Popup blocker paused'));
+            };
+        }
+        document.querySelectorAll('#contentFilterModeGroup .seg-btn').forEach((btn) => {
+            btn.onclick = () => {
+                const mode = btn.dataset.cfm || 'moderate';
+                config.content_filter_mode = mode;
+                syncFormControls();
+                const zh = isZh();
+                const label = mode === 'off'
+                    ? (zh ? '完全不挡' : 'Unrestricted')
+                    : mode === 'strict'
+                        ? (zh ? '完全禁用（仅安全网站）' : 'Strict (Safe Sites Only)')
+                        : (zh ? '显示少数（默认）' : 'Moderate (Verified Only)');
+                saveConfig(zh ? `内容过滤已切换：${label}` : `Content filter set to ${label}`);
+            };
+        });
+        function bindDomainAdder(btnId, inputId, fieldKey, placeholderZh, placeholderEn, toastZhFn, toastEnFn) {
+            const btn = document.getElementById(btnId);
+            const inp = document.getElementById(inputId);
+            if (!btn || !inp) return;
+            const addNow = () => {
+                const zh = isZh();
+                if (fieldKey === 'content_filter_allowlist' && shieldPinSet && !shieldPinUnlocked) {
+                    showToast(zh ? 'Shield 保护锁已锁定，请先在上方输入 PIN 解锁' : 'Shield PIN is locked — unlock above first');
+                    return;
+                }
+                const v = cleanDomainInput(inp.value);
+                if (!v || !v.includes('.')) {
+                    return showToast(zh ? placeholderZh : placeholderEn);
+                }
+                adblockCfg[fieldKey] = Array.isArray(adblockCfg[fieldKey]) ? adblockCfg[fieldKey] : [];
+                if (!adblockCfg[fieldKey].includes(v)) adblockCfg[fieldKey].push(v);
+                inp.value = '';
+                renderAdblockDomainLists();
+                sendIpc({ type: 'SAVE_ADBLOCK', adblock: adblockCfg });
+                showToast(zh ? toastZhFn(v) : toastEnFn(v));
+            };
+            btn.onclick = addNow;
+            inp.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addNow();
+                }
+            });
+        }
+        bindDomainAdder(
+            'btnAddBlockDomain', 'inputBlockDomain', 'custom_blocked_domains',
+            '请输入有效域名（如 ads.example.com）', 'Enter a valid domain (e.g. ads.example.com)',
+            (v) => `已屏蔽子资源域名：${v}`, (v) => `Blocked ${v}`
+        );
+        bindDomainAdder(
+            'btnAddWhiteDomain', 'inputWhiteDomain', 'whitelisted_domains',
+            '请输入有效域名（如 example.org）', 'Enter a valid domain (e.g. example.org)',
+            (v) => `已加入广告白名单：${v}`, (v) => `Added ${v} to adblock allowlist`
+        );
+        bindDomainAdder(
+            'btnAddSiteBlacklist', 'inputSiteBlacklist', 'site_blacklist',
+            '请输入要禁止访问的网址或域名', 'Enter a valid domain to blacklist',
+            (v) => `已加入黑名单（完全禁止访问）：${v}`, (v) => `Blacklisted ${v}`
+        );
+        bindDomainAdder(
+            'btnAddContentAllow', 'inputContentAllow', 'content_filter_allowlist',
+            '请输入有效域名（如 site.example）', 'Enter a valid domain to allow',
+            (v) => `已加入 18+ 内容过滤白名单：${v}`, (v) => `Added ${v} to content allowlist`
+        );
+        bindDomainAdder(
+            'btnAddPopupAllow', 'inputPopupAllow', 'popup_allowed_domains',
+            '请输入有效域名（如 portal.example.com）', 'Enter a valid domain to trust',
+            (v) => `已信任弹窗权限：${v}`, (v) => `Popups trusted for ${v}`
+        );
 
         bindJsonFilePicker('btnImportRules', 'fileImportRules', 'IMPORT_RULES_JSON');
         document.getElementById('btnExportRules').onclick = () => sendIpc({ type: 'EXPORT_RULES' });
@@ -5710,14 +5988,16 @@
         const inpThemeDayStart = document.getElementById('inpThemeDayStart');
         if (inpThemeDayStart) {
             inpThemeDayStart.onchange = (e) => {
-                config.theme_day_start = Math.max(0, Math.min(23, Number(e.target.value) || 7));
+                const n = Number(e.target.value);
+                config.theme_day_start = Math.max(0, Math.min(23, Number.isFinite(n) && e.target.value !== '' ? Math.trunc(n) : 7));
                 saveAutoThemeCfg('已更新日间开始时间', 'Day start hour updated');
             };
         }
         const inpThemeNightStart = document.getElementById('inpThemeNightStart');
         if (inpThemeNightStart) {
             inpThemeNightStart.onchange = (e) => {
-                config.theme_night_start = Math.max(0, Math.min(23, Number(e.target.value) || 19));
+                const n = Number(e.target.value);
+                config.theme_night_start = Math.max(0, Math.min(23, Number.isFinite(n) && e.target.value !== '' ? Math.trunc(n) : 19));
                 saveAutoThemeCfg('已更新夜间开始时间', 'Night start hour updated');
             };
         }
@@ -5907,7 +6187,10 @@
                         nm.textContent = ch.name;
                         const st = document.createElement('span');
                         st.style.cssText = 'font-size:11px;color:var(--fnx-muted);';
-                        st.textContent = (ch.steps || []).join(' → ');
+                        st.textContent = (ch.steps || []).map((k) => {
+                            const hit = CHAIN_STEP_OPTS.find((opt) => opt[0] === k);
+                            return hit ? (zh ? hit[1] : hit[2]) : k;
+                        }).join(' → ');
                         info.appendChild(nm);
                         info.appendChild(st);
                         const actsWrap = document.createElement('div');
@@ -6032,6 +6315,10 @@
                 const tpl = (urlEl && urlEl.value || '').trim();
                 if (!label || !/^https?:\/\//i.test(tpl)) {
                     showToast(zh ? '请输入按钮名称与 http(s):// 模板网址' : 'Enter a label and http(s):// URL template');
+                    return;
+                }
+                if (!tpl.includes('{selection}') && !tpl.includes('{q}') && !tpl.includes('%s')) {
+                    showToast(zh ? '模板网址需包含 {selection} 占位符（例如 https://site.com/?q={selection}）' : 'URL template must include {selection} (e.g. https://site.com/?q={selection})');
                     return;
                 }
                 const list = Array.isArray(config.selection_actions) ? config.selection_actions.slice() : [];
@@ -6608,7 +6895,7 @@
             'sec-search': 'search engine google duckduckgo bing baidu bang trigger !gh !yt 搜索 引擎 快捷指令',
             'sec-bookmarks': 'shortcuts bookmarks favorites folder reading list later import export html 快捷方式 书签 收藏 稍后阅读 文件夹 导入 导出',
             'sec-shortcuts': 'keybinds hotkeys keyboard shortcuts ctrl alt shift boss key panic hide mute 快捷键 键盘 绑定 组合键 老板键 速隐 隐藏',
-            'sec-rules': 'adblock shield tracker block whitelist domain filter easylist easyprivacy subscription cosmetic element picker 广告 拦截 追踪 屏蔽 白名单 规则 盾牌 订阅 过滤 元素 隐藏',
+            'sec-rules': 'adblock shield tracker block whitelist blacklist domain filter easylist easyprivacy subscription cosmetic element picker pin lock parental gambling adult 18+ nsfw popup popunder 广告 拦截 追踪 屏蔽 白名单 黑名单 规则 盾牌 订阅 过滤 元素 隐藏 保护锁 家长控制 密码 赌博 成人 弹窗',
             'sec-passwords': 'password vault autofill login credential csv generator dpapi key 密码 密码库 自动填充 登录 导入 导出 生成器 凭证',
             'sec-privacy': 'privacy data https incognito private cache cookies history permissions camera microphone location notification clipboard backup bundle sync webdav gist cloud shared tabs password autofill proxy socks5 http clearurls utm tracking redirect import migrate chrome edge brave firefox 18+ nsfw adult rta filter purge 隐私 数据 安全 无痕 缓存 历史记录 权限 摄像头 麦克风 定位 通知 剪贴板 备份 导出 导入 迁移 云同步 同步 共享标签 密码 自动填充 代理 净化 追踪 参数 外链 中转 成人 敏感 过滤 屏蔽 私密域名',
             'sec-extensions': 'extensions scriptforge userscript gm chrome store crx zip cloud supabase reader side panel youtube github media booster gesture 扩展 插件 脚本 油猴 商店 侧边栏 阅读模式 音量 手势 云端',
@@ -6620,9 +6907,15 @@
             'uaModeGroup': 'ua user agent mobile desktop system spoof client hints 伪装 手机 桌面 身份标识',
             'btnZoomOut': 'zoom scale font size 缩放 放大 缩小 字号',
             'windowModeGroup': 'window multi single 多窗口 单窗口',
-            'inputDownloadsDir': 'download folder directory path 下载 文件夹 路径 目录',
+            'inputDownloadsDir': 'download folder directory path browse 下载 文件夹 路径 目录 浏览 选择',
             'btnAskDownloadToggle': 'download save as dialog ask prompt 下载 另存为 询问 弹窗',
             'selTranslateProvider': 'translate google bing youdao 翻译 网页翻译',
+            'proxyModeGroup': 'proxy socks5 http direct system network 代理 网络',
+            'syncProviderGroup': 'cloud sync webdav gist github backup 云同步 同步 备份',
+            'btnCleanUrlsToggle': 'utm tracking clean url strip 追踪 参数 净化',
+            'contentFilterGroup': '18+ nsfw adult gambling filter moderate strict 过滤 成人 赌博',
+            'btnShieldPinToggle': 'shield pin lock parental password 保护锁 家长控制 密码',
+            'btnPopupBlockerToggle': 'popup popunder block ad redirect 弹窗 拦截',
             'btnSetDefaultBrowser': 'default browser windows version update upgrade onboarding guide 默认浏览器 版本 更新 升级 欢迎向导',
             'btnConfirmCloseToggle': 'confirm close window exit prompt dialog accidental 关闭 防误触 确认 弹窗 退出',
             'devtoolsModeGroup': 'devtools f12 docked in-window separate drawer 开发者工具 内嵌 独立窗口 面板',
@@ -6743,7 +7036,7 @@
             });
         }
 
-        const TRANSIENT_HIDDEN_IDS = new Set(['vaultGenBox', 'vaultEditForm', 'vaultNeverBlock']);
+        const TRANSIENT_HIDDEN_IDS = new Set(['vaultGenBox', 'vaultEditForm', 'vaultNeverBlock', 'shieldPinPanel']);
 
         function clearSearchHighlightsAndVisibility() {
             isSettingsSearchActive = false;
@@ -7554,14 +7847,169 @@
             btnAddCustomSubEl.onclick = () => {
                 const nameEl = document.getElementById('inputCustomSubName');
                 const urlEl = document.getElementById('inputCustomSubUrl');
+                const kindEl = document.getElementById('selCustomSubKind');
                 const url = urlEl ? urlEl.value.trim() : '';
                 const name = nameEl ? nameEl.value.trim() : '';
+                const kind = kindEl ? kindEl.value : 'adblock';
                 if (!url) return;
-                sendIpc({ type: 'ADBLOCK_ADD_SUBSCRIPTION', name, url });
+                sendIpc({ type: 'ADBLOCK_ADD_SUBSCRIPTION', name, url, kind });
                 if (nameEl) nameEl.value = '';
                 if (urlEl) urlEl.value = '';
             };
         }
+
+        function renderShieldPinUI() {
+            const zh = isZh();
+            const lbl = document.getElementById('lblShieldPin');
+            const hint = document.getElementById('hintShieldPin');
+            const badge = document.getElementById('badgeShieldPinStatus');
+            const btnSet = document.getElementById('btnShieldPinOpenSet');
+            const btnUnlock = document.getElementById('btnShieldPinOpenUnlock');
+            const btnLock = document.getElementById('btnShieldPinLockNow');
+            const btnRemove = document.getElementById('btnShieldPinRemove');
+            const panel = document.getElementById('shieldPinPanel');
+            const inp1 = document.getElementById('inputShieldPin1');
+            const inp2 = document.getElementById('inputShieldPin2');
+            const btnSub = document.getElementById('btnShieldPinSubmit');
+            const btnCan = document.getElementById('btnShieldPinCancel');
+            if (!badge || !btnSet) return;
+
+            if (lbl) lbl.textContent = zh ? '安全过滤 PIN 密码锁（可选防误改）' : 'Shield Safety PIN Lock (Optional)';
+            if (hint) {
+                hint.textContent = zh
+                    ? '启用后，修改内容过滤档位、移除站点黑名单、添加 18+ 白名单或关闭赌博/18+ 社区库均需先验证 PIN（使用 PBKDF2-SHA256 哈希本地保存）。'
+                    : 'When enabled, changing Content Filter mode, removing blacklisted sites, or disabling gambling/18+ lists requires verifying your PIN (salted PBKDF2-SHA256).';
+            }
+            if (!shieldPinSet) {
+                badge.textContent = zh ? '未启用' : 'Off';
+                badge.style.color = '';
+                badge.style.borderColor = '';
+                btnSet.style.display = '';
+                btnSet.textContent = zh ? '设置 PIN 锁' : 'Set PIN';
+                if (btnUnlock) btnUnlock.style.display = 'none';
+                if (btnLock) btnLock.style.display = 'none';
+                if (btnRemove) btnRemove.style.display = 'none';
+            } else if (!shieldPinUnlocked) {
+                badge.textContent = zh ? '已锁定' : 'Locked';
+                badge.style.color = '#fbbf24';
+                badge.style.borderColor = 'rgba(251,191,36,0.45)';
+                btnSet.style.display = 'none';
+                if (btnUnlock) {
+                    btnUnlock.style.display = '';
+                    btnUnlock.textContent = zh ? '输入 PIN 解锁' : 'Unlock PIN';
+                }
+                if (btnLock) btnLock.style.display = 'none';
+                if (btnRemove) btnRemove.style.display = 'none';
+            } else {
+                badge.textContent = zh ? '已临时解锁（5 分钟）' : 'Unlocked (5m)';
+                badge.style.color = '#34d399';
+                badge.style.borderColor = 'rgba(52,211,153,0.45)';
+                btnSet.style.display = '';
+                btnSet.textContent = zh ? '修改 PIN' : 'Change PIN';
+                if (btnUnlock) btnUnlock.style.display = 'none';
+                if (btnLock) {
+                    btnLock.style.display = '';
+                    btnLock.textContent = zh ? '立即锁定' : 'Lock now';
+                }
+                if (btnRemove) {
+                    btnRemove.style.display = '';
+                    btnRemove.textContent = zh ? '移除 PIN 锁' : 'Remove PIN';
+                }
+            }
+            if (panel) {
+                panel.style.display = shieldPinPanelMode ? 'block' : 'none';
+                if (inp1) {
+                    inp1.placeholder = shieldPinPanelMode === 'unlock'
+                        ? (zh ? '输入当前 PIN' : 'Enter current PIN')
+                        : (zh ? '设置 4–12 位数字或字母' : 'New 4–12 char PIN');
+                }
+                if (inp2) {
+                    inp2.style.display = shieldPinPanelMode === 'set' ? '' : 'none';
+                    inp2.placeholder = zh ? '再次确认 PIN' : 'Confirm PIN';
+                }
+                if (btnSub) {
+                    btnSub.textContent = shieldPinPanelMode === 'unlock'
+                        ? (zh ? '验证解锁' : 'Unlock')
+                        : (zh ? '保存并锁定' : 'Save & Lock');
+                }
+                if (btnCan) btnCan.textContent = zh ? '取消' : 'Cancel';
+            }
+        }
+        (function wireShieldPinControls() {
+            const btnSet = document.getElementById('btnShieldPinOpenSet');
+            const btnUnlock = document.getElementById('btnShieldPinOpenUnlock');
+            const btnLock = document.getElementById('btnShieldPinLockNow');
+            const btnRemove = document.getElementById('btnShieldPinRemove');
+            const inp1 = document.getElementById('inputShieldPin1');
+            const inp2 = document.getElementById('inputShieldPin2');
+            const btnSub = document.getElementById('btnShieldPinSubmit');
+            const btnCan = document.getElementById('btnShieldPinCancel');
+            const closePanel = () => {
+                shieldPinPanelMode = '';
+                if (inp1) inp1.value = '';
+                if (inp2) inp2.value = '';
+                renderShieldPinUI();
+            };
+            if (btnSet) {
+                btnSet.onclick = () => {
+                    shieldPinPanelMode = 'set';
+                    renderShieldPinUI();
+                    if (inp1) inp1.focus();
+                };
+            }
+            if (btnUnlock) {
+                btnUnlock.onclick = () => {
+                    shieldPinPanelMode = 'unlock';
+                    renderShieldPinUI();
+                    if (inp1) inp1.focus();
+                };
+            }
+            if (btnLock) {
+                btnLock.onclick = () => {
+                    closePanel();
+                    sendIpc({ type: 'SHIELD_LOCK_PIN' });
+                };
+            }
+            if (btnRemove) {
+                btnRemove.onclick = () => {
+                    closePanel();
+                    sendIpc({ type: 'SHIELD_REMOVE_PIN' });
+                };
+            }
+            if (btnCan) btnCan.onclick = closePanel;
+            const submitPin = () => {
+                const zh = isZh();
+                const p1 = inp1 ? inp1.value.trim() : '';
+                if (shieldPinPanelMode === 'unlock') {
+                    if (!p1) return showToast(zh ? '请输入 PIN' : 'Enter PIN');
+                    sendIpc({ type: 'SHIELD_VERIFY_PIN', pin: p1 });
+                    closePanel();
+                } else if (shieldPinPanelMode === 'set') {
+                    const p2 = inp2 ? inp2.value.trim() : '';
+                    if (p1.length < 4 || p1.length > 12 || !/^[a-zA-Z0-9]+$/.test(p1)) {
+                        return showToast(zh ? 'PIN 需为 4–12 位数字或字母' : 'PIN must be 4–12 alphanumeric chars');
+                    }
+                    if (p1 !== p2) {
+                        return showToast(zh ? '两次输入的 PIN 不一致' : 'PIN confirmation does not match');
+                    }
+                    sendIpc({ type: 'SHIELD_SET_PIN', pin: p1 });
+                    closePanel();
+                }
+            };
+            if (btnSub) btnSub.onclick = submitPin;
+            [inp1, inp2].forEach((el) => {
+                if (el) {
+                    el.addEventListener('keydown', (e) => {
+                        if (e.key === 'Enter') {
+                            e.preventDefault();
+                            submitPin();
+                        } else if (e.key === 'Escape') {
+                            closePanel();
+                        }
+                    });
+                }
+            });
+        })();
         const btnAddCosEl = document.getElementById('btnAddCosmeticRule');
         if (btnAddCosEl) {
             btnAddCosEl.onclick = () => {
@@ -7594,6 +8042,12 @@
             setTxt('btnVaultGenOpen', '生成强密码', 'Generate password');
             setTxt('btnVaultGenRefresh', '换一个', 'Regenerate');
             setTxt('btnVaultGenCopy', '复制', 'Copy');
+            setTxt('btnVaultFillGen', '随机生成', 'Gen');
+            const togglePassBtn = document.getElementById('btnVaultTogglePass');
+            const vaultPassInp = document.getElementById('inputVaultPass');
+            if (togglePassBtn && vaultPassInp) {
+                togglePassBtn.textContent = vaultPassInp.type === 'text' ? (zh ? '隐藏' : 'Hide') : (zh ? '显示' : 'Show');
+            }
             setTxt('lblVaultSite', '网站地址或域名', 'Website URL or domain');
             setTxt('lblVaultTitle', '名称（可选）', 'Title (optional)');
             setTxt('lblVaultUser', '用户名 / 邮箱', 'Username / Email');
@@ -7671,23 +8125,6 @@
                                 navigator.clipboard.writeText(entry.username).then(() => showToast(zh ? '已复制用户名' : 'Username copied')).catch(() => {});
                             }
                         });
-                        let vaultClipClearTimer = null;
-                        const scheduleVaultClipboardClear = (secretValue) => {
-                            if (vaultClipClearTimer) clearTimeout(vaultClipClearTimer);
-                            vaultClipClearTimer = setTimeout(() => {
-                                vaultClipClearTimer = null;
-                                if (!navigator.clipboard) return;
-                                if (typeof navigator.clipboard.readText === 'function') {
-                                    navigator.clipboard.readText().then((cur) => {
-                                        if (cur === secretValue) navigator.clipboard.writeText('').catch(() => {});
-                                    }).catch(() => {
-                                        navigator.clipboard.writeText('').catch(() => {});
-                                    });
-                                } else {
-                                    navigator.clipboard.writeText('').catch(() => {});
-                                }
-                            }, 30000);
-                        };
                         const copyPBtn = mkBtn(zh ? '复制密码' : 'Pass', 'action-btn compact', () => {
                             if (navigator.clipboard && entry.password) {
                                 navigator.clipboard.writeText(entry.password).then(() => {
@@ -7697,7 +8134,25 @@
                             }
                         });
                         const editBtn = mkBtn(zh ? '编辑' : 'Edit', 'action-btn compact', () => openVaultForm(entry));
-                        const delBtn = mkBtn('×', 'rc-del', () => sendIpc({ type: 'VAULT_DELETE', id: entry.id }));
+                        let delArmed = false;
+                        let delArmTimer = null;
+                        const delBtn = mkBtn('×', 'rc-del', () => {
+                            if (!delArmed) {
+                                delArmed = true;
+                                delBtn.textContent = zh ? '确认?' : 'Sure?';
+                                delBtn.style.width = 'auto';
+                                delBtn.style.padding = '0 6px';
+                                delArmTimer = setTimeout(() => {
+                                    delArmed = false;
+                                    delBtn.textContent = '×';
+                                    delBtn.style.width = '';
+                                    delBtn.style.padding = '';
+                                }, 3500);
+                                return;
+                            }
+                            if (delArmTimer) clearTimeout(delArmTimer);
+                            sendIpc({ type: 'VAULT_DELETE', id: entry.id });
+                        });
                         actions.append(revBtn, copyUBtn, copyPBtn, editBtn, delBtn);
                         row.append(info, actions);
                         frag.appendChild(row);
@@ -7716,6 +8171,24 @@
             }
         }
 
+        let vaultClipClearTimer = null;
+        function scheduleVaultClipboardClear(secretValue) {
+            if (vaultClipClearTimer) clearTimeout(vaultClipClearTimer);
+            vaultClipClearTimer = setTimeout(() => {
+                vaultClipClearTimer = null;
+                if (!navigator.clipboard) return;
+                if (typeof navigator.clipboard.readText === 'function') {
+                    navigator.clipboard.readText().then((cur) => {
+                        if (cur === secretValue) navigator.clipboard.writeText('').catch(() => {});
+                    }).catch(() => {
+                        navigator.clipboard.writeText('').catch(() => {});
+                    });
+                } else {
+                    navigator.clipboard.writeText('').catch(() => {});
+                }
+            }, 30000);
+        }
+
         function openVaultForm(entry) {
             const form = document.getElementById('vaultEditForm');
             if (!form) return;
@@ -7727,6 +8200,20 @@
             setV('inputVaultUser', entry ? entry.username : '');
             setV('inputVaultPass', entry ? entry.password : '');
             setV('inputVaultNote', entry ? entry.note : '');
+            const passEl = document.getElementById('inputVaultPass');
+            if (passEl) passEl.type = 'password';
+            const togBtn = document.getElementById('btnVaultTogglePass');
+            if (togBtn) togBtn.textContent = isZh() ? '显示' : 'Show';
+        }
+        const btnVaultTogglePassEl = document.getElementById('btnVaultTogglePass');
+        if (btnVaultTogglePassEl) {
+            btnVaultTogglePassEl.onclick = () => {
+                const passEl = document.getElementById('inputVaultPass');
+                if (!passEl) return;
+                const showing = passEl.type === 'text';
+                passEl.type = showing ? 'password' : 'text';
+                btnVaultTogglePassEl.textContent = showing ? (isZh() ? '显示' : 'Show') : (isZh() ? '隐藏' : 'Hide');
+            };
         }
 
         window.__fynexo_on_vault_list__ = function (entries, neverHosts) {
@@ -7813,7 +8300,10 @@
             btnVaultGenCopyEl.onclick = () => {
                 const inp = document.getElementById('inputVaultGenerated');
                 if (inp && inp.value && navigator.clipboard) {
-                    navigator.clipboard.writeText(inp.value).then(() => showToast(isZh() ? '已复制强密码' : 'Strong password copied')).catch(() => {});
+                    navigator.clipboard.writeText(inp.value).then(() => {
+                        scheduleVaultClipboardClear(inp.value);
+                        showToast(isZh() ? '已复制强密码（30 秒后自动清空剪贴板）' : 'Strong password copied (clears in 30s)');
+                    }).catch(() => {});
                 }
             };
         }
@@ -7834,7 +8324,25 @@
         }
         const btnExpCsvEl = document.getElementById('btnExportVaultCsv');
         if (btnExpCsvEl) {
-            btnExpCsvEl.onclick = () => sendIpc({ type: 'VAULT_EXPORT_CSV' });
+            let expArmed = false;
+            let expArmTimer = null;
+            btnExpCsvEl.onclick = () => {
+                const zh = isZh();
+                if (!expArmed) {
+                    expArmed = true;
+                    btnExpCsvEl.textContent = zh ? '确认导出明文 CSV?' : 'Confirm plaintext CSV?';
+                    showToast(zh ? '再次点击将导出未加密明文 CSV，请注意妥善保管' : 'Click again to export UNENCRYPTED CSV — store it safely');
+                    expArmTimer = setTimeout(() => {
+                        expArmed = false;
+                        btnExpCsvEl.textContent = zh ? '导出 CSV' : 'Export CSV';
+                    }, 4000);
+                    return;
+                }
+                expArmed = false;
+                if (expArmTimer) clearTimeout(expArmTimer);
+                btnExpCsvEl.textContent = zh ? '导出 CSV' : 'Export CSV';
+                sendIpc({ type: 'VAULT_EXPORT_CSV' });
+            };
         }
 
         // One-Click Browser Data Migration UI
@@ -8179,6 +8687,8 @@
             if (Array.isArray(payload.workspaces)) workspaces = payload.workspaces;
             if (Array.isArray(payload.site_rules)) siteRules = payload.site_rules;
             if (payload.adblock) adblockCfg = payload.adblock;
+            if (typeof payload.shield_pin_set === 'boolean') shieldPinSet = payload.shield_pin_set;
+            if (typeof payload.shield_pin_unlocked === 'boolean') shieldPinUnlocked = payload.shield_pin_unlocked;
             if (payload.keybinds) keybinds = Object.assign({}, DEFAULT_KEYBINDS, payload.keybinds);
             if (payload.themes_dir) themesDir = payload.themes_dir;
             if (payload.styles_path) stylesPath = payload.styles_path;

@@ -226,6 +226,21 @@ __FNX_SETTINGS_CSS__
                         </div>
                     </div>
 
+                    <div class="set-row align-top">
+                        <div class="set-meta">
+                            <div class="set-label" id="lblStartupMode">Startup behavior &amp; fixed startup pages</div>
+                            <div class="set-hint" id="hintStartupMode">Choose whether launch restores previous tabs, opens a clean Start Page, or opens a custom set of URLs.</div>
+                        </div>
+                        <div class="set-ctrl-col" style="max-width: 360px; width: 100%;">
+                            <select id="selStartupMode" class="select-input" style="width: 100%;" aria-label="Startup behavior">
+                                <option value="restore">Restore previous session (default)</option>
+                                <option value="newtab">Open clean Start Page</option>
+                                <option value="urls">Open custom startup URLs</option>
+                            </select>
+                            <textarea id="inpStartupUrls" class="json-editor" style="min-height: 68px; display: none;" spellcheck="false" placeholder="https://github.com&#10;https://mail.google.com"></textarea>
+                        </div>
+                    </div>
+
                     <div class="set-row align-top geek-only">
                         <div class="set-meta">
                             <div class="set-label">User-Agent</div>
@@ -313,8 +328,9 @@ __FNX_SETTINGS_CSS__
                             <div class="set-label">Downloads folder</div>
                             <div class="set-hint">Custom directory for saved downloads (leave blank for default system Downloads folder).</div>
                         </div>
-                        <div class="set-ctrl" style="max-width: 380px; width: 100%;">
+                        <div class="set-ctrl" style="max-width: 440px; width: 100%;">
                             <input type="text" id="inputDownloadsDir" class="text-input mono" spellcheck="false" placeholder="Default system Downloads folder" style="flex: 1;">
+                            <button type="button" class="action-btn compact" id="btnBrowseDownloadsDir">Browse…</button>
                             <button type="button" class="action-btn compact" id="btnResetDownloadsDir">Default</button>
                         </div>
                     </div>
@@ -370,21 +386,6 @@ __FNX_SETTINGS_CSS__
                             <button type="button" class="action-btn compact" id="btnCheckAppUpdate">Check updates</button>
                             <button type="button" class="action-btn compact" id="btnReopenOnboarding">Welcome guide</button>
                             <button type="button" class="action-btn compact" id="btnSetDefaultBrowser">Set as Default Browser</button>
-                        </div>
-                    </div>
-
-                    <div class="set-row align-top">
-                        <div class="set-meta">
-                            <div class="set-label" id="lblStartupMode">Startup behavior &amp; fixed startup pages</div>
-                            <div class="set-hint" id="hintStartupMode">Choose whether launch restores previous tabs, opens a clean Start Page, or opens a custom set of URLs.</div>
-                        </div>
-                        <div class="set-ctrl-col" style="max-width: 360px; width: 100%;">
-                            <select id="selStartupMode" class="select-input" style="width: 100%;" aria-label="Startup behavior">
-                                <option value="restore">Restore previous session (default)</option>
-                                <option value="newtab">Open clean Start Page</option>
-                                <option value="urls">Open custom startup URLs</option>
-                            </select>
-                            <textarea id="inpStartupUrls" class="json-editor" style="min-height: 68px; display: none;" spellcheck="false" placeholder="https://github.com&#10;https://mail.google.com"></textarea>
                         </div>
                     </div>
 
@@ -511,7 +512,7 @@ __FNX_SETTINGS_CSS__
                             </div>
                             <div class="sec-actions">
                                 <input type="color" id="inpGestureColor" value="#818cf8" title="Gesture accent color" aria-label="Gesture accent color" style="width: 30px; height: 26px; padding: 2px; border-radius: var(--r-sm); border: 1px solid var(--fnx-border); background: var(--fnx-surface); cursor: pointer;">
-                                <input type="number" id="inpGestureWidth" class="text-input mono" min="1" max="8" value="3" style="width: 56px;" title="Border emphasis" aria-label="Gesture trail width">
+                                <input type="number" id="inpGestureWidth" class="text-input mono" min="1" max="8" value="3" style="width: 56px;" title="Gesture trail width (px)" aria-label="Gesture trail width">
                                 <button type="button" class="action-btn compact" id="btnResetGestures">Reset</button>
                             </div>
                         </div>
@@ -923,25 +924,67 @@ __FNX_SETTINGS_CSS__
                         </div>
                     </div>
 
-                    <div class="set-block" style="border-bottom: none;">
+                    <div class="set-row">
+                        <div class="set-meta">
+                            <div class="set-label">Allowlist-first shield (block unknown 3rd-party ads/scripts)</div>
+                            <div class="set-hint">Blocks unknown third-party scripts, fetches, and trackers by default; only same-site, verified CDNs, and whitelisted sites are exempted.</div>
+                        </div>
+                        <div class="set-ctrl">
+                            <button type="button" id="btnAdblockStrictToggle" class="fnx-switch on" role="switch" aria-checked="true" aria-label="Allowlist-first adblock"></button>
+                        </div>
+                    </div>
+
+                    <div class="set-row">
+                        <div class="set-meta">
+                            <div class="set-label">Smart popup &amp; popunder blocker</div>
+                            <div class="set-hint">Blocks forced popups, about:blank redirects, invisible click overlays, and tab bursts on download sites while allowing normal links &amp; OAuth sign-in.</div>
+                        </div>
+                        <div class="set-ctrl">
+                            <button type="button" id="btnPopupBlockerToggle" class="fnx-switch on" role="switch" aria-checked="true" aria-label="Popup blocker"></button>
+                        </div>
+                    </div>
+
+                    <div class="set-row">
+                        <div class="set-meta">
+                            <div class="set-label" id="lblContentFilterMode">18+ &amp; Gambling Content Filter</div>
+                            <div class="set-hint" id="hintContentFilterMode">Moderate (default): blocks gambling &amp; unverified 18+ sites; allows safe sites, verified 18+ platforms, and your allowlist.</div>
+                        </div>
+                        <div class="set-ctrl">
+                            <div class="seg-group" id="contentFilterModeGroup" role="radiogroup" aria-label="Content safety filter">
+                                <button type="button" class="seg-btn" data-cfm="off">Unrestricted</button>
+                                <button type="button" class="seg-btn active" data-cfm="moderate">Verified Only</button>
+                                <button type="button" class="seg-btn" data-cfm="strict">Safe Only</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="set-row" id="shieldPinRow">
+                        <div class="set-meta">
+                            <div class="set-label" id="lblShieldPin">Shield Safety PIN Lock (Optional)</div>
+                            <div class="set-hint" id="hintShieldPin">Optionally lock Content Filter mode, Site Blacklist removal, and community gambling/18+ lists with a 4–12 character PIN.</div>
+                        </div>
+                        <div class="set-ctrl" id="shieldPinCtrl" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+                            <span class="domain-col-tag" id="badgeShieldPinStatus">Off</span>
+                            <button type="button" class="action-btn compact" id="btnShieldPinOpenSet">Set PIN</button>
+                            <button type="button" class="action-btn compact primary" id="btnShieldPinOpenUnlock" style="display:none;">Unlock</button>
+                            <button type="button" class="action-btn compact" id="btnShieldPinLockNow" style="display:none;">Lock now</button>
+                            <button type="button" class="action-btn compact danger" id="btnShieldPinRemove" style="display:none;">Remove PIN</button>
+                        </div>
+                    </div>
+                    <div class="set-block" id="shieldPinPanel" style="display:none;border-bottom:1px solid var(--fnx-hairline);padding:10px 0 12px;">
+                        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                            <input type="password" id="inputShieldPin1" class="text-input mono" autocomplete="off" maxlength="12" placeholder="4–12 chars PIN" style="flex:0 1 180px;">
+                            <input type="password" id="inputShieldPin2" class="text-input mono" autocomplete="off" maxlength="12" placeholder="Confirm PIN" style="flex:0 1 180px;">
+                            <button type="button" class="action-btn compact primary" id="btnShieldPinSubmit">Confirm</button>
+                            <button type="button" class="action-btn compact" id="btnShieldPinCancel">Cancel</button>
+                        </div>
+                    </div>
+
+                    <div class="set-block" style="border-bottom: none; padding-top: 12px;">
                         <div class="domain-split">
                             <div class="domain-col">
                                 <div class="domain-col-head">
-                                    <span>Blocked domains</span>
-                                    <span class="domain-col-tag">custom_blocked_domains</span>
-                                </div>
-                                <div class="rc-table">
-                                    <div class="rc-rows" id="blockedDomainsList"></div>
-                                    <div class="rc-add-row">
-                                        <input type="text" id="inputBlockDomain" class="text-input mono" placeholder="ads.example.com">
-                                        <button type="button" class="action-btn compact" id="btnAddBlockDomain">+ Block</button>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="domain-col">
-                                <div class="domain-col-head">
-                                    <span>Whitelisted domains</span>
+                                    <span id="hdrAdblockWhitelist">Adblock Allowlist (skip adblock)</span>
                                     <span class="domain-col-tag">whitelisted_domains</span>
                                 </div>
                                 <div class="rc-table">
@@ -950,6 +993,68 @@ __FNX_SETTINGS_CSS__
                                         <input type="text" id="inputWhiteDomain" class="text-input mono" placeholder="example.org">
                                         <button type="button" class="action-btn compact" id="btnAddWhiteDomain">+ Allow</button>
                                     </div>
+                                </div>
+                            </div>
+
+                            <div class="domain-col">
+                                <div class="domain-col-head">
+                                    <span id="hdrSiteBlacklist">Site Blacklist (completely blocked)</span>
+                                    <span class="domain-col-tag">site_blacklist</span>
+                                </div>
+                                <div class="rc-table">
+                                    <div class="rc-rows" id="siteBlacklistList"></div>
+                                    <div class="rc-add-row">
+                                        <input type="text" id="inputSiteBlacklist" class="text-input mono" placeholder="bad-site.example">
+                                        <button type="button" class="action-btn compact danger" id="btnAddSiteBlacklist">+ Blacklist</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="set-block" style="border-bottom: none; padding-top: 10px;">
+                        <div class="domain-split">
+                            <div class="domain-col">
+                                <div class="domain-col-head">
+                                    <span id="hdrContentAllowlist">18+ Filter Allowlist (Moderate mode)</span>
+                                    <span class="domain-col-tag">content_filter_allowlist</span>
+                                </div>
+                                <div class="rc-table">
+                                    <div class="rc-rows" id="contentAllowlistList"></div>
+                                    <div class="rc-add-row">
+                                        <input type="text" id="inputContentAllow" class="text-input mono" placeholder="trusted-site.example">
+                                        <button type="button" class="action-btn compact" id="btnAddContentAllow">+ Allow</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="domain-col">
+                                <div class="domain-col-head">
+                                    <span id="hdrPopupAllowlist">Popup Trusted Sites</span>
+                                    <span class="domain-col-tag">popup_allowed_domains</span>
+                                </div>
+                                <div class="rc-table">
+                                    <div class="rc-rows" id="popupAllowedList"></div>
+                                    <div class="rc-add-row">
+                                        <input type="text" id="inputPopupAllow" class="text-input mono" placeholder="portal.example.com">
+                                        <button type="button" class="action-btn compact" id="btnAddPopupAllow">+ Trust</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="set-block geek-only" style="border-top: 1px solid var(--fnx-hairline); margin-top: 10px; padding-top: 12px; border-bottom: none;">
+                        <div class="domain-col">
+                            <div class="domain-col-head">
+                                <span id="hdrCustomBlocked">Extra blocked subresource domains</span>
+                                <span class="domain-col-tag">custom_blocked_domains</span>
+                            </div>
+                            <div class="rc-table">
+                                <div class="rc-rows" id="blockedDomainsList"></div>
+                                <div class="rc-add-row">
+                                    <input type="text" id="inputBlockDomain" class="text-input mono" placeholder="ads.example.com">
+                                    <button type="button" class="action-btn compact" id="btnAddBlockDomain">+ Block</button>
                                 </div>
                             </div>
                         </div>
@@ -966,8 +1071,13 @@ __FNX_SETTINGS_CSS__
                         <div class="rc-table">
                             <div class="rc-rows" id="adblockSubsList"></div>
                             <div class="rc-add-row desktop-only-sec" style="gap: 6px; flex-wrap: wrap;">
-                                <input type="text" id="inputCustomSubName" class="text-input" placeholder="List name" style="flex: 0 1 160px;">
-                                <input type="text" id="inputCustomSubUrl" class="text-input mono" spellcheck="false" placeholder="https://example.com/filters.txt" style="flex: 1 1 240px;">
+                                <select id="selCustomSubKind" class="select-input" style="flex: 0 0 auto; min-width: 112px; height: 30px;">
+                                    <option value="adblock">Adblock</option>
+                                    <option value="gambling">Gambling</option>
+                                    <option value="adult">18+ Adult</option>
+                                </select>
+                                <input type="text" id="inputCustomSubName" class="text-input" placeholder="List name" style="flex: 0 1 150px;">
+                                <input type="text" id="inputCustomSubUrl" class="text-input mono" spellcheck="false" placeholder="https://example.com/filters.txt" style="flex: 1 1 220px;">
                                 <button type="button" class="action-btn compact" id="btnAddCustomSub">+ Subscribe</button>
                             </div>
                         </div>
@@ -1039,6 +1149,7 @@ __FNX_SETTINGS_CSS__
                                 <label class="field-label" for="inputVaultPass" id="lblVaultPass">Password</label>
                                 <div style="display: flex; gap: 6px;">
                                     <input type="password" id="inputVaultPass" class="text-input mono" spellcheck="false" placeholder="••••••••" style="flex: 1;">
+                                    <button type="button" class="action-btn compact" id="btnVaultTogglePass">Show</button>
                                     <button type="button" class="action-btn compact" id="btnVaultFillGen">Gen</button>
                                 </div>
                             </div>

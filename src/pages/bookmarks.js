@@ -102,7 +102,7 @@
             } catch (_) {
                 parsed = null;
             }
-            if (parsed && (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname) {
+            if (!config.incognito && parsed && (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname) {
                 const googleSrc = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(parsed.hostname)}&sz=32`;
                 const directSrc = `${parsed.origin}/favicon.ico`;
 
@@ -274,26 +274,26 @@
             }
             const titleVal = inputTitle.value.trim();
             const folderVal = inputFolder.value.trim();
+            const normalizedUrl = /^(https?:\/\/|fynexo:\/\/|file:\/\/)/i.test(urlVal) ? urlVal : 'https://' + urlVal;
             if (activeView === 'reading' && !editingOrigUrl) {
-                const fullUrl = /^https?:\/\//i.test(urlVal) ? urlVal : 'https://' + urlVal;
                 sendIpc({
                     type: 'ADD_READING_LIST',
                     title: titleVal,
-                    url: fullUrl,
+                    url: normalizedUrl,
                 });
             } else if (editingOrigUrl) {
                 sendIpc({
                     type: 'EDIT_BOOKMARK',
                     orig_url: editingOrigUrl,
                     title: titleVal,
-                    url: urlVal,
+                    url: normalizedUrl,
                     folder: folderVal,
                 });
             } else {
                 sendIpc({
                     type: 'ADD_BOOKMARK',
                     title: titleVal,
-                    url: urlVal,
+                    url: normalizedUrl,
                     folder: folderVal,
                 });
             }
@@ -302,6 +302,7 @@
 
         function syncI18n() {
             const zh = isZh();
+            document.documentElement.lang = zh ? 'zh-CN' : 'en';
             const isRl = activeView === 'reading';
             document.title = isRl
                 ? (zh ? '稍后阅读 — Fynexo' : 'Reading List — Fynexo')
@@ -649,7 +650,7 @@
                     main.appendChild(uEl);
                     row.appendChild(main);
 
-                    if (b.folder && (q || activeFolder === '__all__')) {
+                    if (b.folder && q) {
                         const fTag = document.createElement('span');
                         fTag.className = 'bm-folder-tag';
                         fTag.textContent = b.folder;
@@ -676,7 +677,19 @@
                     copyBtn.appendChild(createActionSvg('copy'));
                     copyBtn.onclick = (e) => {
                         e.stopPropagation();
-                        try { navigator.clipboard.writeText(b.url); } catch (_) {}
+                        try {
+                            navigator.clipboard.writeText(b.url).then(() => {
+                                copyBtn.textContent = '';
+                                copyBtn.appendChild(createActionSvg('check'));
+                                if (typeof window.__fynexo_toast__ === 'function') {
+                                    window.__fynexo_toast__(zh ? '已复制书签网址' : 'Bookmark URL copied');
+                                }
+                                setTimeout(() => {
+                                    copyBtn.textContent = '';
+                                    copyBtn.appendChild(createActionSvg('copy'));
+                                }, 1400);
+                            }).catch(() => {});
+                        } catch (_) {}
                     };
 
                     const ntBtn = document.createElement('button');

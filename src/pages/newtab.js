@@ -223,7 +223,7 @@
             }
             wrap.appendChild(fb);
 
-            if (!brandSvg && parsed && (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname) {
+            if (!brandSvg && !config.incognito && parsed && (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname) {
                 const googleSrc = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(parsed.hostname)}&sz=64`;
                 const directSrc = `${parsed.origin}/favicon.ico`;
 
@@ -660,21 +660,13 @@
             const bangBar = document.getElementById('ntBangBar');
             if (bangBar) {
                 bangBar.textContent = '';
-                const quickBangs = zh
-                    ? [
-                        ['!b', '哔哩哔哩'],
-                        ['!gh', 'GitHub'],
-                        ['!yt', 'YouTube'],
-                        ['!tr', '谷歌翻译'],
-                        ['!w', '维基百科']
-                    ]
-                    : [
-                        ['!b', 'Bilibili'],
-                        ['!gh', 'GitHub'],
-                        ['!yt', 'YouTube'],
-                        ['!tr', 'Translate'],
-                        ['!w', 'Wikipedia']
-                    ];
+                const allBangs = getBangs();
+                const quickBangs = (Array.isArray(allBangs) && allBangs.length ? allBangs.slice(0, 6) : [])
+                    .map((b) => {
+                        const trig = String(b.trigger || '').startsWith('!') ? String(b.trigger) : ('!' + String(b.trigger || ''));
+                        return [trig, String(b.name || trig)];
+                    })
+                    .filter(([trig]) => trig.length > 1);
                 quickBangs.forEach(([trig, siteName]) => {
                     const chip = document.createElement('button');
                     chip.type = 'button';
@@ -1651,7 +1643,7 @@
                     config.search_engine = eng.id;
                     closeEngineMenu();
                     applySurface();
-                    sendIpc({ type: 'SAVE_CONFIG', config: config });
+                    sendIpc({ type: 'PATCH_HUD_PREFS', search_engine: config.search_engine });
                     searchInput.focus();
                     if (searchInput.value.trim() || ntSuggestOpenOnEmpty) {
                         renderSuggestions();
@@ -1835,9 +1827,27 @@
             }
         });
 
-        document.getElementById('btnClearHist').onclick = () => {
-            sendIpc({ type: 'CLEAR_HISTORY' });
-        };
+        const btnClearHistEl = document.getElementById('btnClearHist');
+        if (btnClearHistEl) {
+            let clearHistArmed = false;
+            let clearHistTimer = null;
+            btnClearHistEl.onclick = () => {
+                const zh = isZh();
+                if (!clearHistArmed) {
+                    clearHistArmed = true;
+                    btnClearHistEl.textContent = zh ? '确认清空?' : 'Confirm?';
+                    clearHistTimer = setTimeout(() => {
+                        clearHistArmed = false;
+                        btnClearHistEl.textContent = zh ? '清空' : 'Clear';
+                    }, 3500);
+                    return;
+                }
+                clearHistArmed = false;
+                if (clearHistTimer) clearTimeout(clearHistTimer);
+                btnClearHistEl.textContent = zh ? '清空' : 'Clear';
+                sendIpc({ type: 'CLEAR_HISTORY' });
+            };
+        }
 
         // On-Page Start Page Live Customizer Studio
         const custBtn = document.getElementById('ntCustomizeBtn');
@@ -1882,9 +1892,14 @@
         }
         function syncPomoButtons() {
             const btn = document.getElementById('ntPomoStartBtn');
-            if (!btn) return;
             const zh = isZh();
-            btn.textContent = pomoTimerId ? (zh ? '暂停' : 'Pause') : (zh ? '开始' : 'Start');
+            if (btn) {
+                btn.textContent = pomoTimerId ? (zh ? '暂停' : 'Pause') : (zh ? '开始' : 'Start');
+            }
+            const activeMins = Math.round(pomoDurationSec / 60);
+            document.querySelectorAll('[data-pomo-min]').forEach((b) => {
+                b.classList.toggle('active', Number(b.getAttribute('data-pomo-min')) === activeMins);
+            });
         }
         const pomoStartBtn = document.getElementById('ntPomoStartBtn');
         const pomoResetBtn = document.getElementById('ntPomoResetBtn');
@@ -1903,12 +1918,18 @@
                             clearInterval(pomoTimerId);
                             pomoTimerId = null;
                             syncPomoButtons();
+                            const el = document.getElementById('ntPomoTime');
+                            if (el) el.textContent = isZh() ? '完成!' : 'Done!';
+                            if (typeof window.__fynexo_toast__ === 'function') {
+                                window.__fynexo_toast__(isZh() ? '番茄钟计时完成，休息一下吧！' : 'Pomodoro timer complete — take a break!');
+                            }
                         }
                     }, 1000);
                 }
                 syncPomoButtons();
             };
         }
+        syncPomoButtons();
         if (pomoResetBtn) {
             pomoResetBtn.onclick = () => {
                 if (pomoTimerId) {
@@ -1958,7 +1979,7 @@
             const modsLbl = document.getElementById('ntCustModsLabel');
             if (modsLbl) modsLbl.textContent = zh ? '显示模块' : 'Modules';
 
-            const wpNamesZh = ['极简纯黑', '深空极光', '静谧深海', '暮光紫霞', '森系暗绿', '暖阳落日'];
+            const wpNamesZh = ['默认纯色', '深空极光', '静谧深海', '暮光紫霞', '森系暗绿', '暖阳落日'];
             const wpNamesEn = ['Minimal', 'Aurora', 'Ocean', 'Twilight', 'Forest', 'Sunset'];
             const curWp = String(nt.background_image || '').trim();
             document.querySelectorAll('[data-nt-wp]').forEach((chip, i) => {
@@ -2105,7 +2126,7 @@
             btnExitIncogBanner.onclick = () => {
                 config.incognito = false;
                 applySurface();
-                sendIpc({ type: 'PATCH_HUD_PREFS', incognito: false });
+                sendIpc({ type: 'PATCH_HUD_PREFS', incognito: false, exit_incognito_window: true });
             };
         }
 
