@@ -35,7 +35,8 @@
          let ytStopTeardown = null;
          function syncYouTubeAdSkipper() {
             if (IS_HUD_SHELL) return;
-            const enabled = config.adblock !== false || !!config.ext_yt_ad_skipper;
+            const whitelisted = typeof isCurrentHostWhitelisted === 'function' && isCurrentHostWhitelisted();
+            const enabled = !whitelisted && (config.adblock !== false || !!config.ext_yt_ad_skipper);
             const existingCosmetic = document.getElementById('__fnx_yt_cosmetic__');
             if (!enabled) {
                if (existingCosmetic) existingCosmetic.remove();
@@ -86,6 +87,7 @@
                }
 
                let savedRate = 1.0;
+               let savedMuted = false;
                let playerEl = null;
                let adPollTimer = null;
                let wasAd = false;
@@ -110,7 +112,7 @@
                         if (vid.playbackRate > 4.0) {
                            try { vid.playbackRate = savedRate || 1.0; } catch (_) {}
                         }
-                        vid.muted = isTabMutedState;
+                        vid.muted = !!(isTabMutedState || savedMuted);
                         if (vid.paused && !vid.ended && vid.currentTime < 2.0) {
                            try {
                               const p = vid.play();
@@ -161,6 +163,9 @@
                   const v = playerEl.querySelector('video');
 
                   if (isAd) {
+                     if (!wasAd && v) {
+                        savedMuted = !!v.muted;
+                     }
                      wasAd = true;
                      if (!adPollTimer) {
                         adPollTimer = setInterval(skipAds, 220);
@@ -203,15 +208,16 @@
                         lastSeekAdKey = '';
                         if (v) {
                            try { v.playbackRate = savedRate || 1.0; } catch (_) {}
-                           v.muted = isTabMutedState;
+                           v.muted = !!(isTabMutedState || savedMuted);
                         }
                         recoverMainVideoIfStalled();
                      } else if (v) {
                         if (v.playbackRate > 4.0) {
                            try { v.playbackRate = savedRate || 1.0; } catch (_) {}
-                           v.muted = isTabMutedState;
+                           v.muted = !!(isTabMutedState || savedMuted);
                         } else if (v.playbackRate >= 0.25 && v.playbackRate <= 4.0) {
                            savedRate = v.playbackRate;
+                           savedMuted = !!v.muted;
                         }
                      }
                      if (adPollTimer) {

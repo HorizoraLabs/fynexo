@@ -523,7 +523,7 @@
                 /* First-run Welcome HUD chrome guard (keeps window min/max/close clickable) */
                 #__fynexo_shell__.fnx-onboarding-lock #__fynexo_tabs_deck_cluster__,
                 #__fynexo_shell__.fnx-onboarding-lock #__fynexo_nav_row__,
-                #__fynexo_shell__.fnx-onboarding-lock #__fynexo_bookmarks_bar__ {
+                #__fynexo_shell__.fnx-onboarding-lock #__fynexo_bm_row__ {
                     opacity: 0.42;
                     pointer-events: none !important;
                     transition: opacity var(--dur, 180ms) ease;
@@ -3218,6 +3218,16 @@
                     top: var(--fnx-topbar-live, 0px);
                     height: calc(100vh - var(--fnx-topbar-live, 0px));
                     transition: none;
+                }
+                #__fynexo_shell__.fnx-role-hud[data-dock-pos="bottom"] #__fynexo_side_panel__ {
+                    top: 0;
+                    bottom: var(--fnx-topbar-live, 0px);
+                    height: calc(100vh - var(--fnx-topbar-live, 0px));
+                }
+                #__fynexo_shell__.fnx-role-hud.fnx-topbar-autohide:not(.fnx-autohide-peek) #__fynexo_side_panel__ {
+                    top: 0;
+                    bottom: 0;
+                    height: 100vh;
                 }
 
                 /* Colored Collapsible Tab Groups */

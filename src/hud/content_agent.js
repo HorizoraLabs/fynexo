@@ -86,6 +86,9 @@
       language: 'zh',
       theme: 'obsidian',
       adblock: true,
+      popup_blocker: true,
+      adblock_strict_third_party: true,
+      content_filter_mode: 'moderate',
       force_dark: false,
       enforce_perf: false,
       reduce_animations: false,
@@ -248,7 +251,204 @@
    let adblockWhitelist = Array.isArray(bootPayload.adblock_whitelist)
       ? bootPayload.adblock_whitelist
       : [];
+   let popupAllowedDomains = Array.isArray(bootPayload.popup_allowed)
+      ? bootPayload.popup_allowed
+      : [];
    let tabState = bootPayload.tabs || { active_id: 0, tabs: [] };
+
+   // Smart Popup & Popunder Blocker for external websites (blocks click-hijack window.open,
+   // about:blank popunders, invisible full-screen click overlays, and programmatic target=_blank a.click()).
+   (() => {
+      if (__fnxIsInternalOriginInit) return;
+      let pageHost = '';
+      try {
+         pageHost = String((window.location && window.location.hostname) || '').toLowerCase();
+      } catch (_) {}
+      if (!pageHost || pageHost === 'localhost' || pageHost === '127.0.0.1' || pageHost === 'fynexo.localhost') {
+         return;
+      }
+
+      function hostInList(host, list) {
+         if (!host || !Array.isArray(list) || !list.length) return false;
+         const clean = host.toLowerCase().replace(/^www\./, '');
+         for (let i = 0; i < list.length; i++) {
+            const d = String(list[i] || '').toLowerCase().replace(/^www\./, '');
+            if (d && (clean === d || clean.endsWith('.' + d))) return true;
+         }
+         return false;
+      }
+
+      function rootSite(host) {
+         const parts = String(host || '').toLowerCase().replace(/\.$/, '').split('.');
+         if (parts.length <= 2) return parts.join('.');
+         const last2 = parts.slice(-2).join('.');
+         if (/^(co|org|ac|gov)\.(uk|jp|kr|nz|in|za|id|th)$|^(com|net|org|gov|edu)\.(cn|tw|hk|au|br|sg|my|mx|tr|ua|vn|ar)$|^(github\.io|gitlab\.io|pages\.dev|vercel\.app|netlify\.app)$/.test(last2)) {
+            return parts.slice(-3).join('.');
+         }
+         return last2;
+      }
+
+      function isSameSiteUrl(rawUrl) {
+         try {
+            const u = new URL(rawUrl, window.location.href);
+            return rootSite(u.hostname) === rootSite(pageHost);
+         } catch (_) {
+            return false;
+         }
+      }
+
+      function isAuthOrCheckout(rawUrl) {
+         const low = String(rawUrl || '').toLowerCase();
+         return (
+            /\/\/(auth|login|signin|sso|oauth|accounts?|passport|id)\./.test(low) ||
+            low.includes('accounts.google.com') ||
+            low.includes('login.microsoftonline.com') ||
+            low.includes('appleid.apple.com') ||
+            low.includes('open.weixin.qq.com') ||
+            low.includes('auth.alipay.com') ||
+            low.includes('checkout.stripe.com') ||
+            low.includes('paypal.com/checkout') ||
+            low.includes('/oauth') ||
+            low.includes('/authorize') ||
+            low.includes('/sso/') ||
+            low.includes('/signin') ||
+            low.includes('/login')
+         );
+      }
+
+      function isPopupGuardEnabled() {
+         if (config.popup_blocker === false) return false;
+         if (hostInList(pageHost, popupAllowedDomains) || hostInList(pageHost, adblockWhitelist)) {
+            return false;
+         }
+         return true;
+      }
+
+      let lastTrustedLinkHref = '';
+      let lastTrustedLinkTs = 0;
+      let lastNotifyTs = 0;
+
+      function isOverlayHijackAnchor(a) {
+         try {
+            const st = window.getComputedStyle(a);
+            if (!st) return false;
+            if (parseFloat(st.opacity) < 0.05 || st.visibility === 'hidden') return true;
+            if (st.position === 'fixed' || st.position === 'absolute') {
+               const r = a.getBoundingClientRect();
+               const vw = window.innerWidth || 1280;
+               const vh = window.innerHeight || 720;
+               if (r.width >= vw * 0.72 && r.height >= vh * 0.65 && !String(a.textContent || '').trim()) {
+                  return true;
+               }
+            }
+         } catch (_) {}
+         return false;
+      }
+
+      function notifyPopupBlocked(targetUrl) {
+         const now = Date.now();
+         if (now - lastNotifyTs < 450) return;
+         lastNotifyTs = now;
+         try {
+            if (__fnxIpcPost) {
+               __fnxIpcPost(
+                  __fnxJsonStringify({
+                     type: 'POPUP_BLOCKED',
+                     source_host: pageHost,
+                     target_url: String(targetUrl || '').slice(0, 1024),
+                     __t: __FNX_IPC_TOKEN,
+                  }),
+               );
+            }
+         } catch (_) {}
+      }
+
+      const recordTrustedLink = (e) => {
+         if (!e || !e.isTrusted) return;
+         const target = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+         if (!target) {
+            lastTrustedLinkHref = '';
+            lastTrustedLinkTs = 0;
+            return;
+         }
+         if (isOverlayHijackAnchor(target)) {
+            if (isPopupGuardEnabled()) {
+               e.preventDefault();
+               e.stopImmediatePropagation();
+               notifyPopupBlocked(target.href || '');
+            }
+            return;
+         }
+         lastTrustedLinkHref = String(target.href || '');
+         lastTrustedLinkTs = Date.now();
+      };
+      document.addEventListener('pointerdown', recordTrustedLink, true);
+      document.addEventListener('click', recordTrustedLink, true);
+
+      try {
+         const origOpen = window.open;
+         if (typeof origOpen === 'function') {
+            window.open = function (url, target, features) {
+               if (!isPopupGuardEnabled()) {
+                  return origOpen.apply(this, arguments);
+               }
+               const rawStr = url == null ? '' : String(url).trim();
+               const targetStr = target == null ? '' : String(target).trim().toLowerCase();
+               if (targetStr === '_self' || targetStr === '_parent' || targetStr === '_top') {
+                  return origOpen.apply(this, arguments);
+               }
+               // Block about:blank / empty popunders (`const w = window.open(''); w.location = adUrl`)
+               if (!rawStr || rawStr.toLowerCase() === 'about:blank') {
+                  notifyPopupBlocked('about:blank');
+                  return null;
+               }
+               let resolved = rawStr;
+               try {
+                  resolved = new URL(rawStr, window.location.href).href;
+               } catch (_) {}
+               if (isSameSiteUrl(resolved) || isAuthOrCheckout(resolved)) {
+                  return origOpen.apply(this, arguments);
+               }
+               // Allow only if matching a very recent trusted visible <a> click
+               const hasRecentAnchor =
+                  lastTrustedLinkHref &&
+                  Date.now() - lastTrustedLinkTs < 650 &&
+                  lastTrustedLinkHref === resolved;
+               if (hasRecentAnchor) {
+                  return origOpen.apply(this, arguments);
+               }
+               notifyPopupBlocked(resolved);
+               return null;
+            };
+         }
+      } catch (_) {}
+
+      try {
+         const origAnchorClick = HTMLAnchorElement.prototype.click;
+         if (typeof origAnchorClick === 'function') {
+            HTMLAnchorElement.prototype.click = function () {
+               if (isPopupGuardEnabled()) {
+                  const tgt = String(this.target || '').trim().toLowerCase();
+                  const href = String(this.href || '').trim();
+                  const isNewWin = tgt === '_blank' || tgt === '_new' || (tgt && tgt !== '_self' && tgt !== '_parent' && tgt !== '_top');
+                  if (isNewWin && href && /^https?:\/\//i.test(href) && !this.hasAttribute('download')) {
+                     if (!isSameSiteUrl(href) && !isAuthOrCheckout(href)) {
+                        const hasRecentAnchor =
+                           lastTrustedLinkHref &&
+                           Date.now() - lastTrustedLinkTs < 650 &&
+                           lastTrustedLinkHref === href;
+                        if (!hasRecentAnchor) {
+                           notifyPopupBlocked(href);
+                           return;
+                        }
+                     }
+                  }
+               }
+               return origAnchorClick.apply(this, arguments);
+            };
+         }
+      } catch (_) {}
+   })();
    let isFullscreen = false;
    let isTabMutedState = false;
    let isBackgroundParked = false;
@@ -635,9 +835,36 @@
                   );
                };
             }
+            if (window.XMLHttpRequest && window.XMLHttpRequest.prototype) {
+               const origOpen = window.XMLHttpRequest.prototype.open;
+               const origSend = window.XMLHttpRequest.prototype.send;
+               if (typeof origOpen === 'function' && typeof origSend === 'function') {
+                  window.XMLHttpRequest.prototype.open = function (method, url) {
+                     this.__fnx_xhr_meta = { method: String(method || 'GET').toUpperCase(), url: String(url || '') };
+                     return origOpen.apply(this, arguments);
+                  };
+                  window.XMLHttpRequest.prototype.send = function () {
+                     const meta = this.__fnx_xhr_meta || { method: 'GET', url: '' };
+                     const started = Date.now();
+                     const onDone = (isErr) => {
+                        devNetLogs.push({
+                           method: meta.method,
+                           url: meta.url,
+                           status: isErr ? 'ERR' : (this.status || 0),
+                           ms: Date.now() - started,
+                        });
+                        if (devNetLogs.length > MAX_NET) devNetLogs.shift();
+                        if (devDrawerOpen && devActiveTab === 'network') renderDevDrawerBody();
+                     };
+                     this.addEventListener('loadend', () => onDone(this.status === 0), { once: true });
+                     return origSend.apply(this, arguments);
+                  };
+               }
+            }
          } catch (_) {}
       }
    }
+   ensureDevCaptureHooks();
 
    // ScriptForge & Site Rules Engine
    const scriptForgeExecutedIds = Object.create(null);
@@ -723,10 +950,9 @@
       const applyDarkFilter = wantForceDark && (siteDm === 'on' || !isPageAlreadyDark());
       if (applyDarkFilter) {
          chunks.push(
-            'html:not([data-fynexo-internal]){background-color:#111113!important;}' +
-            'html:not([data-fynexo-internal])>body{filter:invert(0.92) hue-rotate(180deg)!important;background-color:#ffffff;min-height:100dvh!important;}' +
-            'html:not([data-fynexo-internal])>body img,html:not([data-fynexo-internal])>body video,html:not([data-fynexo-internal])>body canvas,html:not([data-fynexo-internal])>body iframe,html:not([data-fynexo-internal])>body embed,html:not([data-fynexo-internal])>body object,html:not([data-fynexo-internal])>body svg image,html:not([data-fynexo-internal])>body [data-fnx-bg-img="1"],html:not([data-fynexo-internal])>body svg[data-fnx-color-svg="1"]{filter:invert(1) hue-rotate(180deg)!important;}' +
-            'html:not([data-fynexo-internal])>body [data-fnx-bg-img="1"] img,html:not([data-fynexo-internal])>body [data-fnx-bg-img="1"] video,html:not([data-fynexo-internal])>body [data-fnx-bg-img="1"] canvas,html:not([data-fynexo-internal])>body [data-fnx-bg-img="1"] iframe,html:not([data-fynexo-internal])>body [data-fnx-bg-img="1"] embed,html:not([data-fynexo-internal])>body [data-fnx-bg-img="1"] object,html:not([data-fynexo-internal])>body [data-fnx-bg-img="1"] svg image,html:not([data-fynexo-internal])>body [data-fnx-bg-img="1"] svg[data-fnx-color-svg="1"],html:not([data-fynexo-internal])>body [data-fnx-bg-img="1"] [data-fnx-bg-img="1"],html:not([data-fynexo-internal])>body svg[data-fnx-color-svg="1"] image,html:not([data-fynexo-internal])>body svg[data-fnx-color-svg="1"] img{filter:none!important;}',
+            'html:not([data-fynexo-internal]){filter:invert(0.92) hue-rotate(180deg)!important;background-color:#ffffff!important;min-height:100dvh!important;}' +
+            'html:not([data-fynexo-internal]) #__fynexo_host__,html:not([data-fynexo-internal]) img,html:not([data-fynexo-internal]) video,html:not([data-fynexo-internal]) canvas,html:not([data-fynexo-internal]) iframe,html:not([data-fynexo-internal]) embed,html:not([data-fynexo-internal]) object,html:not([data-fynexo-internal]) svg image,html:not([data-fynexo-internal]) [data-fnx-bg-img="1"],html:not([data-fynexo-internal]) svg[data-fnx-color-svg="1"]{filter:invert(1) hue-rotate(180deg)!important;}' +
+            'html:not([data-fynexo-internal]) [data-fnx-bg-img="1"] img,html:not([data-fynexo-internal]) [data-fnx-bg-img="1"] video,html:not([data-fynexo-internal]) [data-fnx-bg-img="1"] canvas,html:not([data-fynexo-internal]) [data-fnx-bg-img="1"] iframe,html:not([data-fynexo-internal]) [data-fnx-bg-img="1"] embed,html:not([data-fynexo-internal]) [data-fnx-bg-img="1"] object,html:not([data-fynexo-internal]) [data-fnx-bg-img="1"] svg image,html:not([data-fynexo-internal]) [data-fnx-bg-img="1"] svg[data-fnx-color-svg="1"],html:not([data-fynexo-internal]) [data-fnx-bg-img="1"] [data-fnx-bg-img="1"],html:not([data-fynexo-internal]) svg[data-fnx-color-svg="1"] image,html:not([data-fynexo-internal]) svg[data-fnx-color-svg="1"] img{filter:none!important;}',
          );
       }
       syncForceDarkMediaObserver(applyDarkFilter);
@@ -918,12 +1144,23 @@
       return !!(el && el.isConnected && (el.tagName === 'VIDEO' || el.tagName === 'AUDIO'));
    }
 
+   function isDecorativeSilentVideo(el) {
+      if (!el || el.tagName !== 'VIDEO') return false;
+      try {
+         const r = el.getBoundingClientRect();
+         if (r.width === 0 && r.height === 0) return true;
+         if (el.muted && el.loop && (r.width < 120 || r.height < 80)) return true;
+      } catch (_) {}
+      return false;
+   }
+
    function findActiveMedia() {
       try {
          const list = document.querySelectorAll('video, audio');
          let best = null;
          for (let i = 0; i < list.length; i++) {
             const m = list[i];
+            if (isDecorativeSilentVideo(m)) continue;
             if (!m.paused && !m.ended) return m;
             if (!best && (m.readyState >= 1 || m.currentSrc || m.src)) best = m;
          }
@@ -943,7 +1180,18 @@
          const src = audioCtx.createMediaElementSource(mediaEl);
          const gain = audioCtx.createGain();
          src.connect(gain);
-         gain.connect(audioCtx.destination);
+         if (typeof audioCtx.createDynamicsCompressor === 'function') {
+            const limiter = audioCtx.createDynamicsCompressor();
+            limiter.threshold.value = -3;
+            limiter.knee.value = 12;
+            limiter.ratio.value = 12;
+            limiter.attack.value = 0.003;
+            limiter.release.value = 0.15;
+            gain.connect(limiter);
+            limiter.connect(audioCtx.destination);
+         } else {
+            gain.connect(audioCtx.destination);
+         }
          mediaEl.__fnx_gain_node = gain;
          return gain;
       } catch (_) {
@@ -991,10 +1239,19 @@
    let findCountEl = null;
    let findRanges = [];
    let findIdx = -1;
+   let lastFindQuery = '';
+
+   function syncFloatingBarsOffset() {
+      if (trBarEl && trBarEl.isConnected) {
+         const findOpen = !!(findBarEl && findBarEl.style.display === 'flex');
+         trBarEl.style.top = findOpen ? '58px' : '12px';
+      }
+   }
 
    function clearFindHighlights() {
       findRanges = [];
       findIdx = -1;
+      lastFindQuery = '';
       try {
          if (typeof CSS !== 'undefined' && CSS.highlights) {
             CSS.highlights.delete('fynexo-find');
@@ -1003,14 +1260,39 @@
       } catch (_) {}
    }
 
+   function applyFindActiveRange(cur) {
+      try {
+         if (typeof Highlight === 'function' && typeof CSS !== 'undefined' && CSS.highlights) {
+            CSS.highlights.set('fynexo-find-active', new Highlight(cur));
+         }
+         const rect = cur.getBoundingClientRect();
+         if (rect.top < 40 || rect.bottom > window.innerHeight - 40) {
+            window.scrollBy({ top: rect.top - window.innerHeight / 3, behavior: 'smooth' });
+         }
+      } catch (_) {}
+      if (findCountEl) findCountEl.textContent = `${findIdx + 1}/${findRanges.length}`;
+   }
+
    function updateFindHighlight(step) {
       const q = findInputEl ? findInputEl.value : '';
-      const prevIdx = findIdx;
-      clearFindHighlights();
       if (!q || !document.body) {
+         clearFindHighlights();
          if (findCountEl) findCountEl.textContent = '0/0';
          return;
       }
+      // O(1) stepping when query is unchanged and cached ranges are still attached
+      if (step && q === lastFindQuery && findRanges.length > 0) {
+         const nextIdx = ((findIdx < 0 ? 0 : findIdx) + step + findRanges.length) % findRanges.length;
+         const candidate = findRanges[nextIdx];
+         if (candidate && candidate.startContainer && candidate.startContainer.isConnected) {
+            findIdx = nextIdx;
+            applyFindActiveRange(candidate);
+            return;
+         }
+      }
+      const prevIdx = findIdx;
+      clearFindHighlights();
+      lastFindQuery = q;
       const lowerQ = q.toLowerCase();
       try {
          const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -1043,19 +1325,15 @@
       try {
          if (typeof Highlight === 'function' && typeof CSS !== 'undefined' && CSS.highlights) {
             CSS.highlights.set('fynexo-find', new Highlight(...findRanges));
-            CSS.highlights.set('fynexo-find-active', new Highlight(cur));
-         }
-         const rect = cur.getBoundingClientRect();
-         if (rect.top < 40 || rect.bottom > window.innerHeight - 40) {
-            window.scrollBy({ top: rect.top - window.innerHeight / 3, behavior: 'smooth' });
          }
       } catch (_) {}
-      if (findCountEl) findCountEl.textContent = `${findIdx + 1}/${findRanges.length}`;
+      applyFindActiveRange(cur);
    }
 
    function closeFindBar() {
       clearFindHighlights();
       if (findBarEl) findBarEl.style.display = 'none';
+      syncFloatingBarsOffset();
    }
 
    function openFindBar() {
@@ -1106,6 +1384,14 @@
          shellEl.appendChild(findBarEl);
       }
       findBarEl.style.display = 'flex';
+      syncFloatingBarsOffset();
+      try {
+         const sel = window.getSelection ? String(window.getSelection().toString() || '').trim() : '';
+         if (sel && sel.length <= 80 && !sel.includes('\n')) {
+            findInputEl.value = sel;
+            updateFindHighlight(0);
+         }
+      } catch (_) {}
       findInputEl.focus();
       findInputEl.select();
    }
@@ -1159,10 +1445,14 @@
          const art = document.querySelector('article, main, [role="main"]');
          const target = art || document.body;
          const paras = target.querySelectorAll('p');
-         let len = 0;
+         let score = 0;
          for (let i = 0; i < paras.length && i < 60; i++) {
-            len += (paras[i].textContent || '').trim().length;
-            if (len >= 520) return true;
+            if (paras[i].closest('nav, header, footer, aside, form')) continue;
+            const t = (paras[i].textContent || '').trim();
+            if (!t) continue;
+            const cjk = (t.match(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g) || []).length;
+            score += t.length + cjk * 1.5;
+            if (score >= 480) return true;
          }
          return false;
       } catch (_) {
@@ -1214,31 +1504,39 @@
       readerTheme = String(readerPrefs.theme || readerTheme || 'auto').toLowerCase();
       syncContentReaderTypography();
 
+      const persistReaderPrefs = () => {
+         sendIpc({ type: 'PATCH_HUD_PREFS', reader_prefs: readerPrefs });
+      };
       ctrls.append(
          makeBtn('A-', () => {
             readerFontPx = Math.max(14, readerFontPx - 1);
             readerPrefs.font_size = readerFontPx;
             syncContentReaderTypography();
+            persistReaderPrefs();
          }),
          makeBtn('A+', () => {
             readerFontPx = Math.min(28, readerFontPx + 1);
             readerPrefs.font_size = readerFontPx;
             syncContentReaderTypography();
+            persistReaderPrefs();
          }),
          makeBtn(isZh() ? '深色' : 'Dark', () => {
             readerTheme = 'dark';
             readerPrefs.theme = 'dark';
             syncContentReaderTypography();
+            persistReaderPrefs();
          }),
          makeBtn(isZh() ? '纸白' : 'Paper', () => {
             readerTheme = 'paper';
             readerPrefs.theme = 'paper';
             syncContentReaderTypography();
+            persistReaderPrefs();
          }),
          makeBtn(isZh() ? '护眼' : 'Sepia', () => {
             readerTheme = 'sepia';
             readerPrefs.theme = 'sepia';
             syncContentReaderTypography();
+            persistReaderPrefs();
          }),
          makeBtn(isZh() ? '退出' : 'Close', closeReaderMode),
       );
@@ -1246,7 +1544,8 @@
 
       const h1 = document.createElement('h1');
       const pageH1 = document.querySelector('h1');
-      h1.textContent = (pageH1 && pageH1.textContent.trim()) || document.title || '';
+      const h1Text = (pageH1 && pageH1.textContent.trim()) || document.title || '';
+      h1.textContent = h1Text;
       const byline = document.createElement('div');
       byline.className = 'fnx-reader-byline';
       byline.textContent = window.location.hostname || '';
@@ -1254,13 +1553,54 @@
 
       const srcRoot = document.querySelector('article, main, [role="main"]') || document.body;
       if (srcRoot) {
-         const nodes = srcRoot.querySelectorAll('h2, h3, p, pre, blockquote');
-         for (let i = 0; i < nodes.length && i < 400; i++) {
-            const txt = (nodes[i].textContent || '').trim();
+         const nodes = srcRoot.querySelectorAll('h1, h2, h3, h4, p, pre, blockquote, ul, ol, img');
+         let appended = 0;
+         for (let i = 0; i < nodes.length && appended < 450; i++) {
+            const node = nodes[i];
+            if (!node || node.closest('#__fynexo_host__, nav, header, footer, aside, form, script, style, [role="navigation"]')) continue;
+            const tag = node.tagName.toLowerCase();
+            if (tag === 'img') {
+               const src = String(node.currentSrc || node.getAttribute('src') || '').trim();
+               if (!/^https?:\/\//i.test(src)) continue;
+               const w = node.naturalWidth || node.width || 0;
+               const h = node.naturalHeight || node.height || 0;
+               if ((w > 0 && w < 140) || (h > 0 && h < 80)) continue;
+               const im = document.createElement('img');
+               im.src = src;
+               im.alt = String(node.getAttribute('alt') || '');
+               im.style.cssText = 'max-width:100%;height:auto;border-radius:8px;margin:14px 0;display:block;';
+               artBox.appendChild(im);
+               appended++;
+               continue;
+            }
+            if (tag === 'ul' || tag === 'ol') {
+               if (node.parentElement && node.parentElement.closest('ul, ol')) continue;
+               const lis = Array.from(node.children || []).filter((c) => c.tagName === 'LI');
+               if (!lis.length) continue;
+               const listEl = document.createElement(tag);
+               listEl.style.cssText = 'margin:0.8em 0 1em 1.4em;';
+               for (let j = 0; j < lis.length && j < 80; j++) {
+                  const liTxt = (lis[j].textContent || '').trim();
+                  if (!liTxt) continue;
+                  const li = document.createElement('li');
+                  li.style.marginBottom = '0.35em';
+                  li.textContent = liTxt;
+                  listEl.appendChild(li);
+               }
+               if (listEl.children.length) {
+                  artBox.appendChild(listEl);
+                  appended++;
+               }
+               continue;
+            }
+            if ((tag === 'p' || tag === 'blockquote') && node.parentElement && node.parentElement.closest('li, blockquote')) continue;
+            const txt = (node.textContent || '').trim();
             if (txt.length < 2) continue;
-            const clone = document.createElement(nodes[i].tagName.toLowerCase());
+            if (tag === 'h1' && txt === h1Text) continue;
+            const clone = document.createElement(tag === 'h1' ? 'h2' : tag);
             clone.textContent = txt;
             artBox.appendChild(clone);
+            appended++;
          }
       }
       readerEl.append(bar, artBox);
@@ -1279,21 +1619,34 @@
 
    function buildUniqueCssSelector(el) {
       if (!el || el.nodeType !== 1) return '';
-      if (el.id && /^[A-Za-z_][A-Za-z0-9_-]*$/.test(el.id)) return '#' + el.id;
+      const esc = (s) => (typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(s) : s.replace(/[^A-Za-z0-9_-]/g, '\\$&'));
+      if (el.id && /^[A-Za-z_][A-Za-z0-9_-]*$/.test(el.id)) return '#' + esc(el.id);
       const parts = [];
       let cur = el;
-      for (let d = 0; cur && cur.nodeType === 1 && cur !== document.body && d < 4; d++) {
+      for (let d = 0; cur && cur.nodeType === 1 && cur !== document.body && d < 5; d++) {
          let seg = cur.tagName.toLowerCase();
          if (cur.id && /^[A-Za-z_][A-Za-z0-9_-]*$/.test(cur.id)) {
-            parts.unshift('#' + cur.id);
+            parts.unshift('#' + esc(cur.id));
             break;
          }
          const cls = Array.from(cur.classList || [])
             .filter((c) => c && /^[A-Za-z_][A-Za-z0-9_-]*$/.test(c))
             .slice(0, 2);
-         if (cls.length) seg += '.' + cls.join('.');
+         if (cls.length) seg += '.' + cls.map(esc).join('.');
+         const parent = cur.parentElement;
+         if (parent) {
+            const sameTagSibs = Array.from(parent.children).filter((c) => c.tagName === cur.tagName);
+            if (sameTagSibs.length > 1) {
+               const idx = sameTagSibs.indexOf(cur) + 1;
+               if (idx > 0) seg += ':nth-of-type(' + idx + ')';
+            }
+         }
          parts.unshift(seg);
-         cur = cur.parentElement;
+         const cand = parts.join(' > ');
+         try {
+            if (document.querySelectorAll(cand).length === 1) return cand;
+         } catch (_) {}
+         cur = parent;
       }
       return parts.join(' > ');
    }
@@ -1350,9 +1703,19 @@
       if (pickerBarEl) pickerBarEl.style.display = 'none';
       if (pickerConfirmWrapEl) pickerConfirmWrapEl.style.display = 'none';
       window.removeEventListener('mousemove', onPickerMove, true);
+      window.removeEventListener('mousedown', onPickerSuppressDown, true);
+      window.removeEventListener('pointerdown', onPickerSuppressDown, true);
       window.removeEventListener('click', onPickerClick, true);
       window.removeEventListener('keydown', onPickerKeydown, true);
       if (typeof reportContentPageMetaRef === 'function') reportContentPageMetaRef(true);
+   }
+
+   function onPickerSuppressDown(e) {
+      if (!pickerActive) return;
+      const t = e.target;
+      if (!t || t === hostEl || (t.closest && t.closest('#__fynexo_host__'))) return;
+      e.preventDefault();
+      e.stopPropagation();
    }
 
    function onPickerKeydown(e) {
@@ -1472,7 +1835,11 @@
          blockBtn.onclick = () => {
             const sel = (pickerSelInputEl && pickerSelInputEl.value.trim()) || '';
             if (sel) {
+               const dom = String(window.location.hostname || '').toLowerCase().replace(/^www\./, '');
                sendIpc({ type: 'ADBLOCK_ADD_COSMETIC_RULE', selector: sel });
+               if (dom) {
+                  sendIpc({ type: 'PATCH_HUD_PREFS', append_site_css_rule: { domain: dom, selector: sel } });
+               }
             }
             stopVisualElementPicker();
          };
@@ -1494,6 +1861,8 @@
       pickerBarEl.style.display = 'flex';
       pickerActive = true;
       window.addEventListener('mousemove', onPickerMove, true);
+      window.addEventListener('mousedown', onPickerSuppressDown, true);
+      window.addEventListener('pointerdown', onPickerSuppressDown, true);
       window.addEventListener('click', onPickerClick, true);
       window.addEventListener('keydown', onPickerKeydown, true);
       if (typeof reportContentPageMetaRef === 'function') reportContentPageMetaRef(true);
@@ -1633,11 +2002,33 @@
    }
 
    function performHardCacheBustReload() {
+      const tasks = [];
       try {
-         window.location.reload();
-      } catch (_) {
-         sendIpc({ type: 'RELOAD' });
+         if (window.caches && typeof window.caches.keys === 'function') {
+            tasks.push(
+               window.caches.keys().then((keys) => Promise.all(keys.map((k) => window.caches.delete(k)))).catch(() => {}),
+            );
+         }
+      } catch (_) {}
+      try {
+         if (navigator.serviceWorker && typeof navigator.serviceWorker.getRegistrations === 'function') {
+            tasks.push(
+               navigator.serviceWorker.getRegistrations().then((regs) => Promise.all(regs.map((r) => r.unregister()))).catch(() => {}),
+            );
+         }
+      } catch (_) {}
+      const doReload = () => {
+         try {
+            window.location.reload();
+         } catch (_) {
+            sendIpc({ type: 'RELOAD' });
+         }
+      };
+      if (!tasks.length) {
+         doReload();
+         return;
       }
+      Promise.race([Promise.all(tasks), new Promise((r) => setTimeout(r, 450))]).then(doReload, doReload);
    }
 
    function isEventInsideHud(e) {
@@ -1858,11 +2249,14 @@
       reportContentPageMetaRef(false);
    }
    document.addEventListener('play', checkMediaPlaybackState, true);
+   document.addEventListener('playing', checkMediaPlaybackState, true);
    document.addEventListener('loadedmetadata', () => {
       if (mediaPlaybackRate !== 1.0) applyMediaRate(mediaPlaybackRate);
    }, true);
    document.addEventListener('pause', checkMediaPlaybackState, true);
    document.addEventListener('ended', checkMediaPlaybackState, true);
+   document.addEventListener('emptied', checkMediaPlaybackState, true);
+   window.addEventListener('yt-navigate-finish', () => setTimeout(checkMediaPlaybackState, 250), { passive: true });
 
    // Dismiss HUD Popovers on Content Click & Fullscreen Top-Edge Peek
    let lastPointerSentAt = 0;
@@ -1898,6 +2292,8 @@
    window.addEventListener(
       'keydown',
       (e) => {
+         if (window.__fynexo_recording_keybind__) return;
+         if (e.isComposing || e.keyCode === 229) return;
          if (e.key === 'Escape') {
             if (selCtxEl && selCtxEl.style.display !== 'none') {
                hideSelectionContextMenu();
@@ -1921,6 +2317,10 @@
             }
             if (devDrawerOpen) {
                toggleDevDrawer();
+               return;
+            }
+            if (isFullscreen) {
+               sendIpc({ type: 'TOGGLE_FULLSCREEN', force: false });
                return;
             }
             sendIpc({ type: 'HUD_ACTION', action: 'dismiss_overlays' });
@@ -2341,6 +2741,7 @@
          enabledRules = rtPayload.site_rules.filter((r) => r && r.enabled);
       }
       if (Array.isArray(rtPayload.adblock_whitelist)) adblockWhitelist = rtPayload.adblock_whitelist;
+      if (Array.isArray(rtPayload.popup_allowed)) popupAllowedDomains = rtPayload.popup_allowed;
       syncShadowThemeVars();
       applyPageRules();
       applySiteRules();
@@ -2571,6 +2972,7 @@
       const bar = ensureTranslateBar();
       if (bar) {
          bar.style.display = 'inline-flex';
+         syncFloatingBarsOffset();
          if (trLangSel) trLangSel.value = lang;
          if (trStatusEl) trStatusEl.textContent = isZh() ? '正在翻译…' : 'Translating...';
          if (trModeBtn) trModeBtn.textContent = trMode === 'bilingual' ? (isZh() ? '双语' : 'Bilingual') : (isZh() ? '仅译文' : 'Replace');
@@ -3343,7 +3745,7 @@
          return t ? '\n\n' + t.split('\n').map((l) => '> ' + l).join('\n') + '\n\n' : '';
       }
       if (tag === 'A') {
-         const href = String(node.getAttribute('href') || '').trim();
+         const href = String(node.href || node.getAttribute('href') || '').trim();
          const t = inner().trim();
          if (!t) return '';
          if (/^https?:\/\//i.test(href)) return '[' + t + '](' + href + ')';
@@ -3774,7 +4176,7 @@
             break;
          case 'preview_site_boost': {
             const ruleId = String(data.ruleId || '');
-            const cleanCss = String(data.css || '').replace(/[<>]/g, '').trim();
+            const cleanCss = String(data.css || '').replace(/</g, '').replace(/@import\b/gi, '').replace(/javascript\s*:/gi, '').replace(/expression\s*\(/gi, '').trim();
             const cleanDom = String(data.domain || '');
             if (!ruleId || !cleanDom) break;
             if (!cleanCss) {

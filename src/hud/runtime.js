@@ -605,6 +605,20 @@
       ? bootPayload.profiles
       : [];
    let activeProfileId = String(bootPayload.active_profile_id || 'default');
+   let adblockWhitelist = Array.isArray(bootPayload.adblock_whitelist)
+      ? bootPayload.adblock_whitelist
+      : [];
+   let siteBlacklist = Array.isArray(bootPayload.site_blacklist)
+      ? bootPayload.site_blacklist
+      : [];
+   function isCurrentHostWhitelisted() {
+      const host = String((window.location && window.location.hostname) || '').toLowerCase().replace(/^www\./, '');
+      if (!host || !Array.isArray(adblockWhitelist) || !adblockWhitelist.length) return false;
+      return adblockWhitelist.some((d) => {
+         const clean = String(d || '').trim().toLowerCase().replace(/^www\./, '');
+         return clean && (host === clean || host.endsWith('.' + clean));
+      });
+   }
    let activeHudBmFolder = '';
    let syncDownloadsUIRef = null;
    let syncChromeExtsUIRef = null;
@@ -2082,7 +2096,7 @@
       syncForceDarkMediaObserver(applyDarkFilter);
 
       const adblockCss =
-         config.adblock !== false && !isInternalAny() && !isLocalDev
+         config.adblock !== false && !isInternalAny() && !isLocalDev && !isCurrentHostWhitelisted()
             ? `
             ins.adsbygoogle,
             [id^="div-gpt-ad"],
@@ -3104,7 +3118,7 @@
          pill.appendChild(textSpan);
 
          const clearBmDragClasses = () => {
-            bmBar.querySelectorAll('.fnx-bm-drag-before,.fnx-bm-drag-after,.fnx-bm-shift-prev,.fnx-bm-shift-next').forEach((n) => {
+            bmList.querySelectorAll('.fnx-bm-drag-before,.fnx-bm-drag-after,.fnx-bm-shift-prev,.fnx-bm-shift-next').forEach((n) => {
                n.classList.remove('fnx-bm-drag-before', 'fnx-bm-drag-after', 'fnx-bm-shift-prev', 'fnx-bm-shift-next');
             });
          };
@@ -4704,7 +4718,7 @@
       const entries = [
          {
             label: grp.collapsed ? (zh ? '展开标签组' : 'Expand group') : (zh ? '折叠标签组' : 'Collapse group'),
-            onClick: () => sendIpc({ type: 'TOGGLE_TAB_GROUP_COLLAPSE', id: grp.id }),
+            onClick: () => sendIpc({ type: 'TOGGLE_TAB_GROUP_COLLAPSE', group_id: grp.id }),
          },
          {
             label: zh ? '重命名标签组...' : 'Rename group...',
@@ -4721,7 +4735,7 @@
                   },
                   (val) => {
                      if (val !== null && val !== undefined) {
-                        sendIpc({ type: 'UPDATE_TAB_GROUP', id: grp.id, title: String(val).trim() });
+                        sendIpc({ type: 'UPDATE_TAB_GROUP', group_id: grp.id, title: String(val).trim() });
                      }
                   },
                );
@@ -4732,20 +4746,20 @@
       TAB_GROUP_COLOR_KEYS.forEach((ck) => {
          entries.push({
             label: (grp.color === ck ? '● ' : '○ ') + (zh ? '颜色：' : 'Color: ') + colorNames[ck],
-            onClick: () => sendIpc({ type: 'UPDATE_TAB_GROUP', id: grp.id, color: ck }),
+            onClick: () => sendIpc({ type: 'UPDATE_TAB_GROUP', group_id: grp.id, color: ck }),
          });
       });
       entries.push(
          { sep: true },
          {
             label: zh ? '解散标签组' : 'Ungroup tabs',
-            onClick: () => sendIpc({ type: 'UNGROUP_TABS', id: grp.id }),
+            onClick: () => sendIpc({ type: 'UNGROUP_TABS', group_id: grp.id }),
          },
          {
             label: zh ? '关闭组内全部标签页' : 'Close group tabs',
             danger: true,
             icon: 'close',
-            onClick: () => sendIpc({ type: 'CLOSE_TAB_GROUP', id: grp.id }),
+            onClick: () => sendIpc({ type: 'CLOSE_TAB_GROUP', group_id: grp.id }),
          },
       );
       renderContextMenu(e && e.clientX, e && e.clientY, entries);
@@ -5636,7 +5650,7 @@
                      }
                      pill.onclick = (ev) => {
                         ev.stopPropagation();
-                        sendIpc({ type: 'TOGGLE_TAB_GROUP_COLLAPSE', id: grp.id });
+                        sendIpc({ type: 'TOGGLE_TAB_GROUP_COLLAPSE', group_id: grp.id });
                      };
                      pill.oncontextmenu = (ev) => {
                         ev.preventDefault();
@@ -5690,7 +5704,7 @@
                      hideTabHoverCard();
                   };
                   el.ondblclick = (e) => {
-                     if (e.target && e.target.closest && e.target.closest('.fnx-tab-close, .fnx-tab-audio')) return;
+                     if (e.target && e.target.closest && e.target.closest('.fnx-tab-close, .fnx-tab-audio-btn')) return;
                      const act = String(config.tab_dblclick_action || 'none').toLowerCase();
                      if (!act || act === 'none') return;
                      e.stopPropagation();
@@ -5770,10 +5784,28 @@
                      draggingTabId = null;
                      el.classList.remove('dragging');
                      clearTabDragClasses();
+                     const tbCfg = (styles && styles.topbar) || {};
+                     const isVert = (tbCfg.layout || 'deck').toLowerCase() === 'vertical';
+                     const isBottom = String(tbCfg.dock_position || 'top').toLowerCase() === 'bottom';
+                     const vertRight = String(tbCfg.vertical_side || 'left').toLowerCase() === 'right';
+                     let draggedOut = false;
+                     if (e) {
+                        if (isVert) {
+                           const railRect = container.getBoundingClientRect ? container.getBoundingClientRect() : null;
+                           if (railRect && railRect.width > 0) {
+                              draggedOut = vertRight
+                                 ? e.clientX < railRect.left - 80
+                                 : e.clientX > railRect.right + 80;
+                           }
+                        } else if (isBottom) {
+                           draggedOut = e.clientY < Math.max(0, (window.innerHeight || 720) - 130) || e.clientY > (window.innerHeight || 720) + 16;
+                        } else {
+                           draggedOut = e.clientY > 118 || e.clientY < -16;
+                        }
+                     }
                      if (
                         wasDraggingId === tab.id &&
-                        e &&
-                        (e.clientY > 118 || e.clientY < -16) &&
+                        draggedOut &&
                         tabState.tabs.length > 1 &&
                         !isMobilePlatform() &&
                         config.window_mode !== 'single'
@@ -6103,8 +6135,9 @@
    function isLikelyUrlOrDomain(raw) {
       const s = String(raw || '').trim();
       if (!s || /\s/.test(s)) return false;
-      if (/^(https?:\/\/|fynexo:\/\/|about:|file:\/\/|localhost(?::\d+)?)/i.test(s)) return true;
-      return /^[a-z0-9-]+(\.[a-z0-9-]+)+([/:?#].*)?$/i.test(s);
+      if (/^(https?:\/\/|fynexo:\/\/|view-source:|about:|file:\/\/|localhost(?::\d+)?)/i.test(s)) return true;
+      if (/^\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5})?(?:[/?#].*)?$/.test(s)) return true;
+      return /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:[a-z]{2,24}|xn--[a-z0-9-]+)(?::\d{1,5})?(?:[/?#].*)?$/i.test(s);
    }
 
    function recordSearchIfQuery(rawInput) {
@@ -6565,7 +6598,7 @@
          scheduleRemoteSuggestFetch(trimmed, listEl, inputEl, closeFn);
       }
 
-      suggestItems = results.slice(0, isPalette ? 12 : 9);
+      suggestItems = results.slice(0, isPalette ? 48 : 9);
       if (preserveSelection && prevIdx >= 0 && prevIdx < suggestItems.length) {
          suggestIndex = prevIdx;
       } else {
@@ -6843,7 +6876,7 @@
             }),
          );
          leftGroup.appendChild(
-            makeChip(zh ? '阅读' : 'Reader', isReaderOpen, () => {
+            makeChip(zh ? '阅读' : 'Reader', IS_HUD_SHELL ? !!remotePageMeta.reader_open : isReaderOpen, () => {
                if (closeFn) closeFn();
                toggleReaderMode();
             }),
@@ -6856,6 +6889,7 @@
             !!config.force_dark,
             () => {
                config.force_dark = !config.force_dark;
+               rawBaseConfig.force_dark = config.force_dark;
                sendIpc({ type: 'PATCH_HUD_PREFS', force_dark: config.force_dark });
                applyPageRules();
                renderHudQuickBar(quickRow, closeFn);
@@ -6878,6 +6912,7 @@
             !!config.incognito,
             () => {
                config.incognito = !config.incognito;
+               rawBaseConfig.incognito = config.incognito;
                sendIpc({ type: 'PATCH_HUD_PREFS', incognito: config.incognito });
                syncBookmarkButtons();
                renderHudQuickBar(quickRow, closeFn);
@@ -7048,6 +7083,16 @@
       ) {
          return 'fynexo://bookmarks';
       }
+      if (
+         /^(downloads|fynexo:downloads|about:downloads)$/i.test(
+            raw,
+         )
+      ) {
+         return 'fynexo://downloads';
+      }
+      if (/^view-source:https?:\/\//i.test(raw)) {
+         return raw;
+      }
 
       // Bang shortcut resolution (!gh, !yt, !b, !w, etc.)
       if (raw.startsWith('!')) {
@@ -7095,7 +7140,7 @@
          return 'http://' + raw;
       }
       if (/^[a-z0-9.-]+:\d{2,5}(?:[/?#].*)?$/i.test(raw)) return 'http://' + raw;
-      if (raw.includes('.') && !raw.includes(' ')) return 'https://' + raw;
+      if (isLikelyUrlOrDomain(raw)) return 'https://' + raw;
 
       const q = encodeURIComponent(raw);
       const engObj = currentEngineObj(engine);
@@ -7368,6 +7413,10 @@
             chromeExtensions = rtPayload.chrome_extensions;
          if (typeof rtPayload.chrome_ext_engine_active === 'boolean')
             chromeExtEngineActive = rtPayload.chrome_ext_engine_active;
+         if (Array.isArray(rtPayload.adblock_whitelist))
+            adblockWhitelist = rtPayload.adblock_whitelist;
+         if (Array.isArray(rtPayload.site_blacklist))
+            siteBlacklist = rtPayload.site_blacklist;
          cacheSlimRuntime();
          if (
             isInternalAny() &&
@@ -7430,6 +7479,10 @@
          browserProfiles = payload.profiles;
       if (typeof payload.active_profile_id === 'string' && payload.active_profile_id)
          activeProfileId = payload.active_profile_id;
+      if (Array.isArray(payload.adblock_whitelist))
+         adblockWhitelist = payload.adblock_whitelist;
+      if (Array.isArray(payload.site_blacklist))
+         siteBlacklist = payload.site_blacklist;
       cacheSlimRuntime();
       syncAllStyles();
       if (typeof syncHudLocalizationRef === 'function') {
@@ -8824,7 +8877,7 @@
                btn.title = (isZh() ? '运行命令链：' : 'Run chain: ') + ch.name;
                btn.onclick = (ev) => {
                   ev.stopPropagation();
-                  if (typeof executeCommandChainRef !== 'function') buildCommandPaletteList();
+                  if (typeof executeCommandChainRef !== 'function') getPaletteCommands();
                   if (typeof executeCommandChainRef === 'function') executeCommandChainRef(ch);
                };
                pinnedChainsSlot.appendChild(btn);
@@ -10356,7 +10409,8 @@
 
          function applyMediaVolume(val) {
             const maxCap = config.ext_media_booster ? 300 : 100;
-            mediaGainValue = Math.max(0, Math.min(maxCap, Number(val) || 100));
+            const parsed = val === '' || val === null || val === undefined || Number.isNaN(Number(val)) ? 100 : Number(val);
+            mediaGainValue = Math.max(0, Math.min(maxCap, parsed));
             if (IS_HUD_SHELL) {
                remotePageMeta.media_gain = mediaGainValue;
                remotePageMeta.media_muted = mediaIsMuted;
@@ -10665,6 +10719,8 @@
                mediaGainValue = 100;
                volSlider.value = '100';
                applyMediaVolume(100);
+            } else {
+               volSlider.value = String(mediaGainValue);
             }
             presetsRow.style.gridTemplateColumns = boosterOn
                ? 'repeat(5, 1fr)'
@@ -11042,6 +11098,130 @@
             toggleStudioPopover(btnShield, 'boost');
          };
          shieldPageToolsSection.appendChild(btnOpenSiteBoost);
+
+         // Quick Site Allowlist / Blacklist row inside Shield Popover
+         const shieldSiteListRow = document.createElement('div');
+         shieldSiteListRow.style.cssText =
+            'display: flex; align-items: center; gap: 6px; width: 100%; margin-top: 2px;';
+         const btnShieldWhitelist = document.createElement('button');
+         btnShieldWhitelist.type = 'button';
+         btnShieldWhitelist.className = 'fnx-pop-btn';
+         btnShieldWhitelist.style.cssText =
+            'flex: 1; width: auto; min-width: 0; font-size: 11.5px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 4px;';
+         btnShieldWhitelist.onclick = (e) => {
+            e.stopPropagation();
+            const hostDom = resolveSiteOverrideKey();
+            if (!hostDom) return;
+            closeAllNavPopovers();
+            sendIpc({ type: 'SHIELD_TOGGLE_WHITELIST', host: hostDom });
+         };
+         const btnShieldBlacklist = document.createElement('button');
+         btnShieldBlacklist.type = 'button';
+         btnShieldBlacklist.className = 'fnx-pop-btn';
+         btnShieldBlacklist.style.cssText =
+            'width: auto; flex-shrink: 0; padding: 0 10px; font-size: 11.5px; font-weight: 600; color: #f87171; border-color: rgba(248,113,113,0.35);';
+         btnShieldBlacklist.onclick = (e) => {
+            e.stopPropagation();
+            const hostDom = resolveSiteOverrideKey();
+            if (!hostDom) return;
+            closeAllNavPopovers();
+            sendIpc({
+               type: 'SHIELD_ADD_BLACKLIST',
+               host: hostDom,
+               url: canonicalCurrentUrl(),
+            });
+         };
+         shieldSiteListRow.appendChild(btnShieldWhitelist);
+         shieldSiteListRow.appendChild(btnShieldBlacklist);
+         shieldPageToolsSection.appendChild(shieldSiteListRow);
+
+         // Per-Page Blocked Third-Party Domains Inspector (with 1-click single-domain Allow)
+         const shieldBlockedHostsWrap = document.createElement('div');
+         shieldBlockedHostsWrap.style.cssText =
+            'display: none; flex-direction: column; gap: 5px; padding-top: 8px; border-top: 1px solid var(--fnx-border);';
+         const shieldBlockedHostsHead = document.createElement('div');
+         shieldBlockedHostsHead.className = 'fnx-pop-sub';
+         shieldBlockedHostsHead.style.cssText =
+            'display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--fnx-muted);';
+         const shieldBlockedHostsList = document.createElement('div');
+         shieldBlockedHostsList.style.cssText =
+            'display: flex; flex-direction: column; gap: 4px; max-height: 148px; overflow-y: auto; padding-right: 2px;';
+         shieldBlockedHostsWrap.appendChild(shieldBlockedHostsHead);
+         shieldBlockedHostsWrap.appendChild(shieldBlockedHostsList);
+         shieldPageToolsSection.appendChild(shieldBlockedHostsWrap);
+
+         let renderShieldBlockedHostsRef = null;
+         function renderShieldBlockedHosts(pageHost, items) {
+            const zh = isZh();
+            const list = Array.isArray(items) ? items : [];
+            shieldBlockedHostsList.textContent = '';
+            if (!list.length || isInternalAny()) {
+               shieldBlockedHostsWrap.style.display = 'none';
+               return;
+            }
+            let totalHits = 0;
+            for (let i = 0; i < list.length; i++) {
+               totalHits += Number(list[i].count) || 1;
+            }
+            const c = shieldPopoverEl.querySelector('#__fynexo_shield_pop_count__');
+            if (c) {
+               const prev = Number(c.textContent) || 0;
+               if (totalHits > prev) c.textContent = String(totalHits);
+            }
+            shieldBlockedHostsHead.textContent = zh
+               ? `本页已拦截第三方域名 (${list.length})`
+               : `Blocked 3rd-party hosts (${list.length})`;
+            const frag = document.createDocumentFragment();
+            for (let i = 0; i < list.length; i++) {
+               const it = list[i];
+               if (!it || !it.host) continue;
+               const row = document.createElement('div');
+               row.style.cssText =
+                  'display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 6px; border-radius: 6px; background: var(--fnx-bg); border: 1px solid var(--fnx-border);';
+               const left = document.createElement('div');
+               left.style.cssText =
+                  'display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 1px;';
+               const hEl = document.createElement('span');
+               hEl.style.cssText =
+                  'font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: var(--fnx-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
+               hEl.textContent = String(it.host);
+               hEl.title = String(it.host);
+               const metaEl = document.createElement('span');
+               metaEl.style.cssText = 'font-size: 10px; color: var(--fnx-muted);';
+               const reasonLabel =
+                  it.reason === '3p'
+                     ? (zh ? '未知第三方' : 'Unknown 3P')
+                     : (zh ? '广告规则' : 'Ad rule');
+               metaEl.textContent = `${reasonLabel} · ×${Number(it.count) || 1}`;
+               left.append(hEl, metaEl);
+
+               const allowBtn = document.createElement('button');
+               allowBtn.type = 'button';
+               allowBtn.className = 'fnx-pop-btn';
+               allowBtn.style.cssText =
+                  'width: auto; flex-shrink: 0; height: 22px; padding: 0 7px; font-size: 10.5px; font-weight: 600;';
+               allowBtn.textContent = zh ? '放行' : 'Allow';
+               allowBtn.title = zh
+                  ? `仅放行 ${it.host}（保持本页其余未知第三方拦截）`
+                  : `Allow only ${it.host} (keep blocking other 3rd-party scripts)`;
+               allowBtn.onclick = (ev) => {
+                  ev.stopPropagation();
+                  closeAllNavPopovers();
+                  sendIpc({
+                     type: 'SHIELD_ALLOW_THIRD_PARTY_HOST',
+                     host: String(it.host),
+                     page_host: String(pageHost || resolveSiteOverrideKey() || ''),
+                  });
+               };
+               row.append(left, allowBtn);
+               frag.appendChild(row);
+            }
+            shieldBlockedHostsList.appendChild(frag);
+            shieldBlockedHostsWrap.style.display = 'flex';
+            if (IS_HUD_SHELL && typeof syncHudLayoutRef === 'function') syncHudLayoutRef();
+         }
+         renderShieldBlockedHostsRef = renderShieldBlockedHosts;
+
          shieldBody.appendChild(shieldPageToolsSection);
 
          // Popover 3.2: Dedicated Site Info, Security & Permissions (Left Lock Icon)
@@ -12030,15 +12210,30 @@
             shieldHostSub.textContent = internal
                ? (zh ? '系统页面 · 无需拦截' : 'System page · Exempt')
                : displayHost || (zh ? '当前页面' : 'this page');
+            const isSiteWhitelisted = Boolean(
+               !internal &&
+                  displayHost &&
+                  adblockWhitelist.some((d) => {
+                     const c = String(d || '').toLowerCase().replace(/^www\./, '');
+                     const h = displayHost.toLowerCase();
+                     return c && (h === c || h.endsWith('.' + c));
+                  }),
+            );
+            const strictOn = config.adblock_strict_third_party !== false;
+            const popupOn = config.popup_blocker !== false;
             shieldStatusMeta.textContent = internal
                ? (zh ? '已豁免' : 'Exempt')
                : localDev
                  ? (zh ? '本地开发 · 免误拦/免反色' : 'Local Dev · Auto-exempt')
                  : unsafeHttp
                    ? (zh ? 'HTTP 明文连接（不安全）' : 'HTTP Not Secure')
-                   : adOn
-                     ? (zh ? 'HTTPS · 65+ 拦截规则' : 'HTTPS · 65+ rules')
-                     : (zh ? '已暂停' : 'Paused');
+                   : isSiteWhitelisted
+                     ? (zh ? '已在广告白名单 · 放行广告' : 'Whitelisted · Ads allowed')
+                     : adOn
+                       ? (zh
+                          ? (strictOn ? '白名单防广告' : '标准拦截') + (popupOn ? ' · 弹窗拦截' : '')
+                          : (strictOn ? 'Allowlist Shield' : 'Standard') + (popupOn ? ' · Popup Guard' : ''))
+                       : (zh ? '已暂停' : 'Paused');
             shieldStatusMeta.style.color = unsafeHttp ? '#F59E0B' : 'var(--fnx-muted)';
             shieldSwitch.disabled = internal;
             shieldSwitch.classList.toggle('on', !internal && adOn);
@@ -12120,6 +12315,16 @@
                );
                btnOpenSiteBoost.style.cssText =
                   'width: 100%; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 5px; border-color: var(--fnx-accent); color: var(--fnx-fg);';
+               btnShieldWhitelist.textContent = isSiteWhitelisted
+                  ? (zh ? '移出广告白名单' : 'Remove Allowlist')
+                  : (zh ? '信任此站（白名单）' : 'Allowlist Site');
+               btnShieldWhitelist.style.borderColor = isSiteWhitelisted
+                  ? 'var(--fnx-accent)'
+                  : '';
+               btnShieldBlacklist.textContent = zh ? '拉黑此站' : 'Blacklist';
+               btnShieldBlacklist.title = zh
+                  ? '将该网站加入黑名单，彻底禁止访问'
+                  : 'Add this website to Blacklist (completely block access)';
             }
             syncSiteInfoPopoverUI();
 
@@ -12856,6 +13061,12 @@
                   '#__fynexo_shield_pop_count__',
                );
                if (c) c.textContent = String(getDetectedAdCount());
+               const curSiteHost = !isInternalAny() ? resolveSiteOverrideKey() : '';
+               if (curSiteHost) {
+                  sendIpc({ type: 'GET_PAGE_BLOCKED_HOSTS', host: curSiteHost });
+               } else if (typeof renderShieldBlockedHostsRef === 'function') {
+                  renderShieldBlockedHostsRef('', []);
+               }
                positionNavPopover(anchorBtn || btnShield, shieldPopoverEl);
                shieldPopoverEl.style.display = 'flex';
                activeNavPopoverEl = shieldPopoverEl;
@@ -13087,7 +13298,7 @@
          function applyLiveBoostCss(rawCss, persist) {
             const dom = resolveSiteOverrideKey();
             if (!dom || isInternalAny()) return;
-            const cleanCss = String(rawCss || '').replace(/[<>]/g, '').trim();
+            const cleanCss = String(rawCss || '').replace(/</g, '').replace(/@import\b/gi, '').replace(/javascript\s*:/gi, '').replace(/expression\s*\(/gi, '').trim();
             const ruleId = boostRuleIdForHost(dom);
             const cleanDom = dom.replace(/^www\./, '');
             if (!cleanCss) {
@@ -17306,7 +17517,14 @@
             leftPx = Math.max(8, Math.min(leftPx, vw - dropW - 8));
             dropdownEl.style.width = Math.round(dropW) + 'px';
             dropdownEl.style.left = Math.round(leftPx) + 'px';
-            dropdownEl.style.top = Math.round(rect.bottom + 4) + 'px';
+            const dockBottom = String((styles && styles.topbar && styles.topbar.dock_position) || 'top').toLowerCase() === 'bottom';
+            if (dockBottom) {
+               dropdownEl.style.top = 'auto';
+               dropdownEl.style.bottom = Math.max(8, Math.round((window.innerHeight || 720) - rect.top + 4)) + 'px';
+            } else {
+               dropdownEl.style.bottom = 'auto';
+               dropdownEl.style.top = Math.round(rect.bottom + 4) + 'px';
+            }
          }
 
          function deactivateInlineAddressBar() {
@@ -17498,9 +17716,10 @@
 
          function openModalHud(initialScope) {
             if (isInlineActive) deactivateInlineAddressBar();
+            const isPaletteInit = initialScope === 'palette';
             const wantScope = initialScope === 'tabs' ? 'tabs' : 'all';
             const existingInp = shadowRoot.getElementById('__fynexo_input__');
-            if (isModalActive && existingInp && wantScope === 'all') {
+            if (isModalActive && existingInp && wantScope === 'all' && !isPaletteInit) {
                existingInp.focus();
                if (existingInp.value) existingInp.select();
                return;
@@ -17512,13 +17731,19 @@
             const engineBadge = document.createElement('button');
             engineBadge.type = 'button';
             engineBadge.id = '__fynexo_hud_engine__';
-            engineBadge.title = 'Click to switch search engine';
+            engineBadge.title = isPaletteInit
+               ? (isZh() ? '命令面板模式' : 'Command Palette')
+               : wantScope === 'tabs'
+                 ? (isZh() ? '标签搜索模式' : 'Tab Search')
+                 : (isZh() ? '点击切换搜索引擎' : 'Click to switch search engine');
             engineBadge.textContent =
-               wantScope === 'tabs'
-                  ? (isZh() ? '标签搜索' : 'Tabs')
-                  : (currentEngineObj().name || 'Google');
+               isPaletteInit
+                  ? (isZh() ? '命令面板' : 'Commands')
+                  : wantScope === 'tabs'
+                    ? (isZh() ? '标签搜索' : 'Tabs')
+                    : (currentEngineObj().name || 'Google');
             engineBadge.style.cssText =
-               'font-size: 11.5px; font-weight: 500; color: var(--fnx-fg); background: var(--fnx-surface); border: 1px solid var(--fnx-border-hover); padding: 5px 9px; border-radius: 8px; cursor: pointer; white-space: nowrap; flex-shrink: 0;';
+               'font-size: 11.5px; font-weight: 500; color: var(--fnx-fg); background: var(--fnx-surface); border: 1px solid var(--fnx-border-hover); padding: 5px 9px; border-radius: 8px; cursor: ' + (isPaletteInit || wantScope === 'tabs' ? 'default' : 'pointer') + '; white-space: nowrap; flex-shrink: 0;';
             engineBadge.onmousedown = (e) => e.preventDefault();
 
             const input = document.createElement('input');
@@ -17529,9 +17754,11 @@
             input.setAttribute('autocapitalize', 'off');
             input.setAttribute('enterkeyhint', 'go');
             input.placeholder =
-               wantScope === 'tabs'
-                  ? (isZh() ? '搜索所有已打开的标签页（标题、网址、分组名）…' : 'Search all open tabs (title, URL, group)...')
-                  : omniboxPlaceholder(currentEngineObj().name);
+               isPaletteInit
+                  ? (isZh() ? '输入命令关键词（如 截图、分屏、深色、翻译）…' : 'Type a command (e.g. split, dark, translate)...')
+                  : wantScope === 'tabs'
+                    ? (isZh() ? '搜索所有已打开的标签页（标题、网址、分组名）…' : 'Search all open tabs (title, URL, group)...')
+                    : omniboxPlaceholder(currentEngineObj().name);
             input.style.cssText =
                'flex: 1; min-width: 0; background: transparent; border: none; outline: none; color: var(--fnx-fg); letter-spacing: -0.01em; user-select: auto;';
 
@@ -17551,7 +17778,9 @@
             btnGo.onmousedown = (e) => e.preventDefault();
 
             const href = canonicalCurrentUrl();
-            if (
+            if (isPaletteInit) {
+               input.value = '>';
+            } else if (
                wantScope !== 'tabs' &&
                !isInternalAny(href) &&
                !href.startsWith('data:') &&
@@ -17601,6 +17830,10 @@
             };
 
             engineBadge.onclick = () => {
+               if (isPaletteInit || wantScope === 'tabs') {
+                  input.focus();
+                  return;
+               }
                const list = getEngines();
                const curIdx = list.findIndex(
                   (e) => e.id === config.search_engine,
@@ -17640,13 +17873,17 @@
 
             omniFilterScope = wantScope;
             renderHudQuickBar(hudQuick, deactivateModalHud);
-            renderOmniboxSuggestions('', hudSuggest, input, deactivateModalHud);
+            renderOmniboxSuggestions(isPaletteInit ? '>' : '', hudSuggest, input, deactivateModalHud);
             hudRoot.style.display = 'flex';
             updateAddressLabels();
 
             requestAnimationFrame(() => {
                input.focus();
-               if (input.value) input.select();
+               if (isPaletteInit) {
+                  try { input.setSelectionRange(input.value.length, input.value.length); } catch (_) {}
+               } else if (input.value) {
+                  input.select();
+               }
             });
          }
          openModalHudRef = openModalHud;
@@ -17916,6 +18153,26 @@
                   } else {
                      openHud();
                   }
+                  return;
+               }
+               if (
+                  ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key || '').toLowerCase() === 'k') ||
+                  ((e.ctrlKey || e.metaKey) && !e.altKey && e.shiftKey && (e.key || '').toLowerCase() === 'p')
+               ) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (IS_CONTENT_TAB) {
+                     sendIpc({ type: 'HUD_ACTION', action: 'open_command_palette' });
+                  } else {
+                     openModalHud('palette');
+                  }
+                  return;
+               }
+               if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.key === 'F5') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  triggerProgress();
+                  sendIpc({ type: 'RELOAD' });
                   return;
                }
                if (matchesKeybind(e, keybinds.reopen_closed_tab)) {
@@ -20163,6 +20420,7 @@
                   '__fynexo_split_divider__',
                   '__fynexo_vault_pop__',
                   '__fynexo_vault_save_card__',
+                  '__fynexo_popup_blocked_card__',
                ];
                for (let i = 0; i < passiveWidgetIds.length; i++) {
                   const wr = measureVisibleRect(passiveWidgetIds[i], 0, -1, false);
@@ -20181,6 +20439,7 @@
                if (json === lastHudLayoutJson) return;
                lastHudLayoutJson = json;
                sendIpc(payload);
+               if (splitTabId) updateSplitDividerPos();
             }
 
             // Dual-WebView Split Divider (Windows HUD shell)
@@ -20217,17 +20476,20 @@
             let splitDragLastSend = 0;
             function getSplitInsets() {
                const tbR = measureVisibleRect('__fynexo_topbar__', 0, 0, false);
-               const layoutMode = ((styles && styles.topbar && styles.topbar.layout) || 'deck').toLowerCase();
-               const vertSide = String((styles && styles.topbar && styles.topbar.vertical_side) || 'left').toLowerCase();
-               const dockBottom = String((styles && styles.topbar && styles.topbar.dock_position) || 'top').toLowerCase() === 'bottom';
+               const tbCfg = (styles && styles.topbar) || {};
+               const layoutMode = (tbCfg.layout || 'deck').toLowerCase();
+               const vertSide = String(tbCfg.vertical_side || 'left').toLowerCase() === 'right' ? 'right' : 'left';
+               const vertAutoExpand = layoutMode === 'vertical' && !!tbCfg.vertical_auto_expand;
+               const dockBottom = String(tbCfg.dock_position || 'top').toLowerCase() === 'bottom' && !isMobilePlatform();
+               const autoHideCollapsed = !!tbCfg.auto_hide && !isAutoHidePeek && !isMobilePlatform() && !isFullscreen;
                const vertR = layoutMode === 'vertical' ? measureVisibleRect('__fynexo_tab_row__', 0, 0, false) : null;
-               const vertW = vertR && vertR.w > 10 ? vertR.w : 0;
+               const vertW = vertR && vertR.w > 10 ? (vertAutoExpand ? Math.min(52, vertR.w) : vertR.w) : 0;
                const spR = isSidePanelOpen ? measureVisibleRect('__fynexo_side_panel__', 0, 0, false) : null;
                const spSideLeft = String(config.side_panel_side || 'right').toLowerCase() === 'left';
                const leftInset = isFullscreen ? 0 : (vertSide === 'right' ? 0 : vertW) + (spR && spSideLeft ? spR.w : 0);
                const rightInset = isFullscreen ? 0 : (vertSide === 'right' ? vertW : 0) + (spR && !spSideLeft ? spR.w : 0);
-               const topInset = isFullscreen || dockBottom ? 0 : (tbR ? tbR.y + tbR.h : 0);
-               const bottomInset = isFullscreen || !dockBottom ? 0 : (tbR ? tbR.h : 0);
+               const topInset = isFullscreen || dockBottom || autoHideCollapsed ? 0 : (tbR ? tbR.y + tbR.h : 0);
+               const bottomInset = isFullscreen || !dockBottom || autoHideCollapsed ? 0 : (tbR ? tbR.h : 0);
                return { leftInset, rightInset, topInset, bottomInset };
             }
 
@@ -20319,7 +20581,10 @@
                      openHud();
                      break;
                   case 'open_command_palette':
-                     openModalHud();
+                     openModalHud('palette');
+                     break;
+                  case 'toggle_split_view':
+                     sendIpc({ type: 'TOGGLE_SPLIT_VIEW' });
                      break;
                   case 'open_tab_search':
                      openModalHud('tabs');
@@ -21014,7 +21279,7 @@
                   for (let i = 0; i < 15; i++) {
                      const bit = (fmt >> (14 - i)) & 1;
                      mat[fmtCoords1[i][0]][fmtCoords1[i][1]] = bit;
-                     if (i < 8) mat[n - 1 - i][8] = bit;
+                     if (i < 7) mat[n - 1 - i][8] = bit;
                      else mat[8][n - 15 + i] = bit;
                   }
                   return mat;
@@ -21531,7 +21796,7 @@
                   try {
                      if (config.selection_popup === false) return;
                      if (evtTarget && evtTarget.closest && evtTarget.closest('#__fynexo_host__')) return;
-                     if (isEditableTarget(evtTarget || document.activeElement)) { hideSel(); return; }
+                     if (isEditableWebElement(evtTarget || document.activeElement)) { hideSel(); return; }
                      const sel = window.getSelection ? window.getSelection() : null;
                      const txt = sel ? String(sel.toString() || '').trim() : '';
                      if (!sel || sel.isCollapsed || !isEligibleSelTxt(txt)) { hideSel(); return; }
@@ -21545,19 +21810,19 @@
                   if (e && e.button === 2) return;
                   if (config.selection_popup === false) return;
                   if (e && e.target && e.target.closest && e.target.closest('#__fynexo_host__')) return;
-                  if (isEditableTarget(e && e.target)) { hideSel(); return; }
+                  if (isEditableWebElement(e && e.target)) { hideSel(); return; }
                   setTimeout(() => showSelectionBubbleNow(e && e.target), 25);
                }, true);
                document.addEventListener('dblclick', (e) => {
                   if (config.selection_popup === false) return;
                   if (e && e.target && e.target.closest && e.target.closest('#__fynexo_host__')) return;
-                  if (isEditableTarget(e && e.target)) return;
+                  if (isEditableWebElement(e && e.target)) return;
                   setTimeout(() => showSelectionBubbleNow(e && e.target), 30);
                }, true);
                document.addEventListener('keyup', (e) => {
                   if (config.selection_popup === false) return;
                   if (!e || !e.shiftKey || !/^(Arrow|Home|End|Page)/.test(String(e.key || ''))) return;
-                  if (isEditableTarget(e.target)) return;
+                  if (isEditableWebElement(e.target)) return;
                   if (selChangeTimer) clearTimeout(selChangeTimer);
                   selChangeTimer = setTimeout(() => {
                      selChangeTimer = null;
@@ -21581,7 +21846,7 @@
                const dismissSelOutside = (e) => {
                   if (selBox.style.display === 'none') return;
                   const path = e && typeof e.composedPath === 'function' ? e.composedPath() : [];
-                  if (path.includes(selBox)) return;
+                  if (path.includes(selBox) || (e && e.target && e.target.id === '__fynexo_host__')) return;
                   hideSel();
                };
                document.addEventListener('mousedown', dismissSelOutside, true);
@@ -21912,6 +22177,121 @@
       vaultSaveCardEl.append(title, userInput, pwRow, actRow);
       vaultSaveCardEl.style.display = 'flex';
       if (IS_HUD_SHELL && typeof syncHudLayoutRef === 'function') syncHudLayoutRef();
+   });
+
+   // Smart Popup Blocked Interactive Card (allows one-click Allow Once / Trust Site)
+   let popupBlockedCardEl = null;
+   let popupBlockedTimer = null;
+   function closePopupBlockedCard() {
+      if (popupBlockedTimer) {
+         clearTimeout(popupBlockedTimer);
+         popupBlockedTimer = null;
+      }
+      if (popupBlockedCardEl) popupBlockedCardEl.style.display = 'none';
+      if (IS_HUD_SHELL && typeof syncHudLayoutRef === 'function') syncHudLayoutRef();
+   }
+
+   exposeBridge('__fynexo_popup_blocked__', function (data) {
+      if (!shadowRoot || !data) return;
+      const shell = shadowRoot.getElementById('__fynexo_shell__') || shadowRoot;
+      if (!popupBlockedCardEl) {
+         popupBlockedCardEl = document.createElement('div');
+         popupBlockedCardEl.id = '__fynexo_popup_blocked_card__';
+         popupBlockedCardEl.style.cssText =
+            'position:fixed;top:86px;right:18px;z-index:2147483645;width:320px;background:var(--fnx-surface,var(--fnx-panel));border:1px solid var(--fnx-border);border-left:3px solid #f59e0b;border-radius:12px;box-shadow:0 16px 40px rgba(0,0,0,0.48);padding:12px 14px;display:none;flex-direction:column;gap:8px;pointer-events:auto;color:var(--fnx-fg);font-family:var(--fnx-font,sans-serif);';
+         popupBlockedCardEl.onmouseenter = () => {
+            if (popupBlockedTimer) {
+               clearTimeout(popupBlockedTimer);
+               popupBlockedTimer = null;
+            }
+         };
+         popupBlockedCardEl.onmouseleave = () => {
+            if (popupBlockedCardEl && popupBlockedCardEl.style.display === 'flex') {
+               popupBlockedTimer = setTimeout(closePopupBlockedCard, 6000);
+            }
+         };
+         shell.appendChild(popupBlockedCardEl);
+      }
+      if (popupBlockedTimer) clearTimeout(popupBlockedTimer);
+      popupBlockedCardEl.textContent = '';
+
+      const zh = isZh();
+      const srcHost = String(data.source_host || '').trim();
+      const targetUrl = String(data.target_url || '').trim();
+      const targetHost = String(data.target_host || '').trim();
+      const hasHttpTarget = /^https?:\/\//i.test(targetUrl);
+
+      const head = document.createElement('div');
+      head.style.cssText =
+         'font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:space-between;gap:8px;';
+      const tSpan = document.createElement('span');
+      tSpan.textContent = zh
+         ? '已拦截强制弹窗 / 跳转'
+         : 'Blocked forced popup';
+      const xBtn = document.createElement('button');
+      xBtn.type = 'button';
+      xBtn.textContent = '×';
+      xBtn.style.cssText =
+         'border:none;background:transparent;color:inherit;opacity:0.65;font-size:16px;cursor:pointer;line-height:1;padding:0 2px;';
+      xBtn.onclick = closePopupBlockedCard;
+      head.append(tSpan, xBtn);
+
+      const desc = document.createElement('div');
+      desc.style.cssText =
+         'font-size:12px;line-height:1.45;color:var(--fnx-muted);word-break:break-all;';
+      const destLabel = targetHost || (targetUrl === 'about:blank' ? 'about:blank' : '');
+      desc.textContent = zh
+         ? `来源：${srcHost || '当前页面'}` + (destLabel ? ` → 目标：${destLabel}` : '')
+         : `From ${srcHost || 'this page'}` + (destLabel ? ` → ${destLabel}` : '');
+
+      const actRow = document.createElement('div');
+      actRow.style.cssText =
+         'display:flex;align-items:center;justify-content:flex-end;gap:6px;margin-top:2px;flex-wrap:wrap;';
+
+      if (srcHost) {
+         const trustBtn = document.createElement('button');
+         trustBtn.type = 'button';
+         trustBtn.textContent = zh ? '信任此站点' : 'Trust site';
+         trustBtn.style.cssText =
+            'height:28px;padding:0 10px;border-radius:7px;border:1px solid var(--fnx-border);background:transparent;color:inherit;font-size:11.5px;cursor:pointer;';
+         trustBtn.onclick = () => {
+            sendIpc({
+               type: 'SHIELD_TRUST_POPUP_SITE',
+               host: srcHost,
+               url: hasHttpTarget ? targetUrl : '',
+            });
+            closePopupBlockedCard();
+         };
+         actRow.appendChild(trustBtn);
+      }
+
+      if (hasHttpTarget) {
+         const allowBtn = document.createElement('button');
+         allowBtn.type = 'button';
+         allowBtn.textContent = zh ? '允许本次打开' : 'Allow once';
+         allowBtn.style.cssText =
+            'height:28px;padding:0 12px;border-radius:7px;border:none;background:var(--fnx-accent,#6366f1);color:#fff;font-size:12px;font-weight:600;cursor:pointer;';
+         allowBtn.onclick = () => {
+            sendIpc({ type: 'SHIELD_ALLOW_POPUP_ONCE', url: targetUrl });
+            closePopupBlockedCard();
+         };
+         actRow.appendChild(allowBtn);
+      }
+
+      popupBlockedCardEl.append(head, desc, actRow);
+      popupBlockedCardEl.style.display = 'flex';
+      popupBlockedTimer = setTimeout(closePopupBlockedCard, 10000);
+      if (IS_HUD_SHELL && typeof syncHudLayoutRef === 'function') syncHudLayoutRef();
+   });
+
+   exposeBridge('__fynexo_set_page_blocked_hosts__', function (data) {
+      if (!data) return;
+      if (typeof renderShieldBlockedHostsRef === 'function') {
+         renderShieldBlockedHostsRef(
+            String(data.host || ''),
+            Array.isArray(data.items) ? data.items : [],
+         );
+      }
    });
 
    // Embedded / Android cosmetic CSS & form autofill support
