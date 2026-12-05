@@ -505,24 +505,27 @@ pub fn remove_extension_files(entry: &ChromeExtensionEntry) {
 #[cfg(target_os = "windows")]
 fn wininet_fetch_bytes(url: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
     use core::ffi::c_void;
-    use windows::core::{w, HSTRING};
+    use windows::core::HSTRING;
     use windows::Win32::Networking::WinInet::{
-        HttpQueryInfoW, InternetCloseHandle, InternetOpenUrlW, InternetOpenW, InternetReadFile,
-        HTTP_QUERY_FLAG_NUMBER, HTTP_QUERY_STATUS_CODE, INTERNET_FLAG_RELOAD, INTERNET_FLAG_SECURE,
-        INTERNET_OPEN_TYPE_PRECONFIG,
+        HttpQueryInfoW, InternetCloseHandle, InternetOpenUrlW, InternetReadFile,
+        InternetSetOptionW, HTTP_QUERY_FLAG_NUMBER, HTTP_QUERY_STATUS_CODE, INTERNET_FLAG_RELOAD,
+        INTERNET_FLAG_SECURE, INTERNET_OPTION_CONNECT_TIMEOUT, INTERNET_OPTION_RECEIVE_TIMEOUT,
+        INTERNET_OPTION_SEND_TIMEOUT,
     };
 
     unsafe {
-        let h_net = InternetOpenW(
-            w!("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"),
-            INTERNET_OPEN_TYPE_PRECONFIG.0,
-            None,
-            None,
-            0,
+        let h_net = crate::app::sync::open_wininet_handle(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
         );
         if h_net.is_null() {
             return Err("Failed to initialize WinInet session".to_string());
         }
+        let conn_ms: u32 = 15_000;
+        let recv_ms: u32 = 30_000;
+        let opt_len = std::mem::size_of::<u32>() as u32;
+        let _ = InternetSetOptionW(Some(h_net), INTERNET_OPTION_CONNECT_TIMEOUT, Some((&conn_ms as *const u32).cast::<c_void>()), opt_len);
+        let _ = InternetSetOptionW(Some(h_net), INTERNET_OPTION_RECEIVE_TIMEOUT, Some((&recv_ms as *const u32).cast::<c_void>()), opt_len);
+        let _ = InternetSetOptionW(Some(h_net), INTERNET_OPTION_SEND_TIMEOUT, Some((&conn_ms as *const u32).cast::<c_void>()), opt_len);
 
         let url_hs = HSTRING::from(url);
         let h_url = InternetOpenUrlW(

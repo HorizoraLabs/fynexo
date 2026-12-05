@@ -41,12 +41,20 @@ pub fn should_fetch_online_suggestions(raw_query: &str) -> bool {
     {
         return false;
     }
-    // Skip obvious bare domains/URLs without spaces (e.g. "github.com/foo", "example.org").
+    // Skip obvious bare domains/URLs without spaces (e.g. "github.com/foo", "example.org"),
+    // while keeping common developer dotted queries like "node.js", "vue.js", "asp.net", "c++.dev".
     if !q.contains(char::is_whitespace) && q.contains('.') {
-        let host_part = lower.split('/').next().unwrap_or("");
-        if let Some((_, tld)) = host_part.rsplit_once('.') {
-            if tld.len() >= 2 && tld.len() <= 12 && tld.chars().all(|c| c.is_ascii_alphabetic()) {
-                return false;
+        let is_dev_term = matches!(
+            lower.as_str(),
+            "node.js" | "vue.js" | "next.js" | "nuxt.js" | "react.js" | "three.js" | "d3.js"
+                | "express.js" | "nest.js" | "asp.net" | ".net"
+        );
+        if !is_dev_term {
+            let host_part = lower.split('/').next().unwrap_or("");
+            if let Some((_, tld)) = host_part.rsplit_once('.') {
+                if tld.len() >= 2 && tld.len() <= 12 && tld.chars().all(|c| c.is_ascii_alphabetic()) {
+                    return false;
+                }
             }
         }
     }
@@ -83,9 +91,10 @@ enum SuggestProvider {
     Bing,
     DuckDuckGo,
     Baidu,
+    None,
 }
 
-fn resolve_provider(engine_id: &str, engine_url_hint: Option<&str>, zh: bool) -> SuggestProvider {
+fn resolve_provider(engine_id: &str, engine_url_hint: Option<&str>, _zh: bool) -> SuggestProvider {
     let id = engine_id.trim().to_ascii_lowercase();
     let hint = engine_url_hint.unwrap_or("").trim().to_ascii_lowercase();
     if id.contains("baidu") || hint.contains("baidu.com") {
@@ -96,10 +105,9 @@ fn resolve_provider(engine_id: &str, engine_url_hint: Option<&str>, zh: bool) ->
         SuggestProvider::DuckDuckGo
     } else if id.contains("google") || hint.contains("google.") {
         SuggestProvider::Google
-    } else if zh {
-        SuggestProvider::Bing
     } else {
-        SuggestProvider::Google
+        // Privacy-preserving: never leak queries for unrecognized custom search engines to Google/Bing.
+        SuggestProvider::None
     }
 }
 
@@ -129,6 +137,7 @@ pub fn build_suggest_url(
         SuggestProvider::Baidu => {
             format!("https://www.baidu.com/sugrec?prod=pc&wd={}", encoded)
         }
+        SuggestProvider::None => String::new(),
     }
 }
 
@@ -204,22 +213,18 @@ pub fn parse_suggestions_response(body: &[u8], orig_query: &str) -> Vec<String> 
 #[cfg(target_os = "windows")]
 fn wininet_fetch_suggest_bytes(url: &str) -> Result<Vec<u8>, ()> {
     use core::ffi::c_void;
-    use windows::core::{w, HSTRING};
+    use windows::core::HSTRING;
     use windows::Win32::Networking::WinInet::{
-        HttpQueryInfoW, InternetCloseHandle, InternetOpenUrlW, InternetOpenW, InternetReadFile,
+        HttpQueryInfoW, InternetCloseHandle, InternetOpenUrlW, InternetReadFile,
         InternetSetOptionW, HTTP_QUERY_FLAG_NUMBER, HTTP_QUERY_STATUS_CODE,
         INTERNET_FLAG_NO_CACHE_WRITE, INTERNET_FLAG_NO_COOKIES, INTERNET_FLAG_RELOAD,
-        INTERNET_FLAG_SECURE, INTERNET_OPEN_TYPE_PRECONFIG, INTERNET_OPTION_CONNECT_TIMEOUT,
-        INTERNET_OPTION_RECEIVE_TIMEOUT, INTERNET_OPTION_SEND_TIMEOUT,
+        INTERNET_FLAG_SECURE, INTERNET_OPTION_CONNECT_TIMEOUT, INTERNET_OPTION_RECEIVE_TIMEOUT,
+        INTERNET_OPTION_SEND_TIMEOUT,
     };
 
     unsafe {
-        let h_net = InternetOpenW(
-            w!("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"),
-            INTERNET_OPEN_TYPE_PRECONFIG.0,
-            None,
-            None,
-            0,
+        let h_net = super::sync::open_wininet_handle(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
         );
         if h_net.is_null() {
             return Err(());
@@ -311,6 +316,9 @@ pub fn spawn_fetch_suggestions(
         return;
     }
     let url = build_suggest_url(&engine_id, engine_url_hint.as_deref(), &query, zh);
+    if url.is_empty() {
+        return;
+    }
     let ticket = LATEST_SUGGEST_REQ.fetch_add(1, Ordering::SeqCst) + 1;
 
     #[cfg(target_os = "windows")]
@@ -398,5 +406,16 @@ mod tests {
         let ddg_json = br#"[{"phrase":"fynexo browser"},{"phrase":"fynexo github"}]"#;
         let ddg = parse_suggestions_response(ddg_json, "fynexo");
         assert_eq!(ddg, vec!["fynexo browser", "fynexo github"]);
+    }
+
+    #[test]
+    fn custom_unknown_engine_never_leaks_and_dev_terms_fetch_suggestions() {
+        assert_eq!(
+            build_suggest_url("searx-selfhosted", Some("https://search.mycorp.internal/?q={query}"), "secret query", false),
+            ""
+        );
+        assert!(should_fetch_online_suggestions("node.js"));
+        assert!(should_fetch_online_suggestions("vue.js"));
+        assert!(should_fetch_online_suggestions("asp.net"));
     }
 }

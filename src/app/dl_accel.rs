@@ -139,13 +139,12 @@ fn infer_filename_from_url(url: &str) -> String {
 #[cfg(target_os = "windows")]
 pub fn probe_range_support(url: &str, cookie_header: &str) -> Option<u64> {
     use core::ffi::c_void;
-    use windows::core::{w, HSTRING};
+    use windows::core::HSTRING;
     use windows::Win32::Networking::WinInet::{
-        HttpQueryInfoW, InternetCloseHandle, InternetOpenUrlW, InternetOpenW, InternetSetOptionW,
+        HttpQueryInfoW, InternetCloseHandle, InternetOpenUrlW, InternetSetOptionW,
         HTTP_QUERY_CUSTOM, HTTP_QUERY_FLAG_NUMBER, HTTP_QUERY_STATUS_CODE,
         INTERNET_FLAG_NO_CACHE_WRITE, INTERNET_FLAG_NO_COOKIES, INTERNET_FLAG_RELOAD,
-        INTERNET_OPEN_TYPE_PRECONFIG, INTERNET_OPTION_CONNECT_TIMEOUT,
-        INTERNET_OPTION_RECEIVE_TIMEOUT,
+        INTERNET_OPTION_CONNECT_TIMEOUT, INTERNET_OPTION_RECEIVE_TIMEOUT,
     };
 
     if !url.starts_with("http://") && !url.starts_with("https://") {
@@ -153,12 +152,8 @@ pub fn probe_range_support(url: &str, cookie_header: &str) -> Option<u64> {
     }
 
     unsafe {
-        let h_net = InternetOpenW(
-            w!("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"),
-            INTERNET_OPEN_TYPE_PRECONFIG.0,
-            None,
-            None,
-            0,
+        let h_net = super::sync::open_wininet_handle(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
         );
         if h_net.is_null() {
             return None;
@@ -170,20 +165,17 @@ pub fn probe_range_support(url: &str, cookie_header: &str) -> Option<u64> {
         let _ = InternetSetOptionW(Some(h_net), INTERNET_OPTION_RECEIVE_TIMEOUT, Some(ptr), len);
 
         let mut hdrs = String::from("Range: bytes=0-0\r\n");
+        let mut flags = INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_NO_COOKIES;
         if !cookie_header.is_empty() {
             hdrs.push_str("Cookie: ");
             hdrs.push_str(cookie_header);
             hdrs.push_str("\r\n");
+            // Never auto-forward origin cookies to a cross-origin redirect mirror.
+            flags |= windows::Win32::Networking::WinInet::INTERNET_FLAG_NO_AUTO_REDIRECT;
         }
         let hdr_u16: Vec<u16> = hdrs.encode_utf16().collect();
         let url_hs = HSTRING::from(url);
-        let h_url = InternetOpenUrlW(
-            h_net,
-            &url_hs,
-            Some(hdr_u16.as_slice()),
-            INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_NO_COOKIES,
-            None,
-        );
+        let h_url = InternetOpenUrlW(h_net, &url_hs, Some(hdr_u16.as_slice()), flags, None);
         if h_url.is_null() {
             let _ = InternetCloseHandle(h_net);
             return None;
@@ -263,13 +255,12 @@ fn download_segment_worker(
     use core::ffi::c_void;
     use std::fs::OpenOptions;
     use std::io::{Seek, SeekFrom, Write};
-    use windows::core::{w, HSTRING};
+    use windows::core::HSTRING;
     use windows::Win32::Networking::WinInet::{
-        HttpQueryInfoW, InternetCloseHandle, InternetOpenUrlW, InternetOpenW, InternetReadFile,
+        HttpQueryInfoW, InternetCloseHandle, InternetOpenUrlW, InternetReadFile,
         InternetSetOptionW, HTTP_QUERY_FLAG_NUMBER, HTTP_QUERY_STATUS_CODE,
         INTERNET_FLAG_KEEP_CONNECTION, INTERNET_FLAG_NO_CACHE_WRITE, INTERNET_FLAG_NO_COOKIES,
-        INTERNET_FLAG_RELOAD, INTERNET_OPEN_TYPE_PRECONFIG, INTERNET_OPTION_CONNECT_TIMEOUT,
-        INTERNET_OPTION_RECEIVE_TIMEOUT,
+        INTERNET_FLAG_RELOAD, INTERNET_OPTION_CONNECT_TIMEOUT, INTERNET_OPTION_RECEIVE_TIMEOUT,
     };
 
     ensure_wininet_high_concurrency();
@@ -293,12 +284,8 @@ fn download_segment_worker(
         }
 
         let seg_res: Result<(), String> = unsafe {
-            let h_net = InternetOpenW(
-                w!("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"),
-                INTERNET_OPEN_TYPE_PRECONFIG.0,
-                None,
-                None,
-                0,
+            let h_net = super::sync::open_wininet_handle(
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
             );
             if h_net.is_null() {
                 return Err("WinInet unavailable".to_string());
@@ -310,23 +297,19 @@ fn download_segment_worker(
             let _ = InternetSetOptionW(Some(h_net), INTERNET_OPTION_RECEIVE_TIMEOUT, Some(ptr), len);
 
             let mut hdrs = format!("Range: bytes={}-{}\r\n", cur, range_end);
+            let mut flags = INTERNET_FLAG_RELOAD
+                | INTERNET_FLAG_NO_CACHE_WRITE
+                | INTERNET_FLAG_NO_COOKIES
+                | INTERNET_FLAG_KEEP_CONNECTION;
             if !cookie_header.is_empty() {
                 hdrs.push_str("Cookie: ");
                 hdrs.push_str(cookie_header);
                 hdrs.push_str("\r\n");
+                flags |= windows::Win32::Networking::WinInet::INTERNET_FLAG_NO_AUTO_REDIRECT;
             }
             let hdr_u16: Vec<u16> = hdrs.encode_utf16().collect();
             let url_hs = HSTRING::from(url);
-            let h_url = InternetOpenUrlW(
-                h_net,
-                &url_hs,
-                Some(hdr_u16.as_slice()),
-                INTERNET_FLAG_RELOAD
-                    | INTERNET_FLAG_NO_CACHE_WRITE
-                    | INTERNET_FLAG_NO_COOKIES
-                    | INTERNET_FLAG_KEEP_CONNECTION,
-                None,
-            );
+            let h_url = InternetOpenUrlW(h_net, &url_hs, Some(hdr_u16.as_slice()), flags, None);
             if h_url.is_null() {
                 let _ = InternetCloseHandle(h_net);
                 Err("connect failed".to_string())
@@ -670,11 +653,11 @@ fn single_stream_download(
 ) {
     use core::ffi::c_void;
     use std::io::Write;
-    use windows::core::{w, HSTRING};
+    use windows::core::HSTRING;
     use windows::Win32::Networking::WinInet::{
-        HttpQueryInfoW, InternetCloseHandle, InternetOpenUrlW, InternetOpenW, InternetReadFile,
+        HttpQueryInfoW, InternetCloseHandle, InternetOpenUrlW, InternetReadFile,
         HTTP_QUERY_CONTENT_LENGTH, HTTP_QUERY_FLAG_NUMBER, HTTP_QUERY_STATUS_CODE,
-        INTERNET_FLAG_NO_CACHE_WRITE, INTERNET_FLAG_RELOAD, INTERNET_OPEN_TYPE_PRECONFIG,
+        INTERNET_FLAG_NO_CACHE_WRITE, INTERNET_FLAG_RELOAD,
     };
 
     let display_name = dest_path
@@ -705,12 +688,8 @@ fn single_stream_download(
     let mut ok = false;
 
     unsafe {
-        let h_net = InternetOpenW(
-            w!("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0.0.0 Safari/537.36"),
-            INTERNET_OPEN_TYPE_PRECONFIG.0,
-            None,
-            None,
-            0,
+        let h_net = super::sync::open_wininet_handle(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0.0.0 Safari/537.36",
         );
         if !h_net.is_null() {
             let url_hs = HSTRING::from(url.as_str());
@@ -759,12 +738,36 @@ fn single_stream_download(
                                 ok = false;
                                 break;
                             }
-                            while ctrl.paused.load(Ordering::Acquire) {
-                                if ctrl.cancelled.load(Ordering::Acquire) {
-                                    ok = false;
-                                    break;
+                            if ctrl.paused.load(Ordering::Acquire) {
+                                let _ = proxy.send_event(UserEvent::DownloadUpdate {
+                                    id: dl_id,
+                                    name: display_name.clone(),
+                                    status: "paused".to_string(),
+                                    bytes_received: recv,
+                                    total_bytes,
+                                    speed_bps: 0,
+                                    saved_path: None,
+                                    url: None,
+                                });
+                                while ctrl.paused.load(Ordering::Acquire) {
+                                    if ctrl.cancelled.load(Ordering::Acquire) {
+                                        ok = false;
+                                        break;
+                                    }
+                                    std::thread::sleep(std::time::Duration::from_millis(120));
                                 }
-                                std::thread::sleep(std::time::Duration::from_millis(120));
+                                if !ctrl.cancelled.load(Ordering::Acquire) {
+                                    let _ = proxy.send_event(UserEvent::DownloadUpdate {
+                                        id: dl_id,
+                                        name: display_name.clone(),
+                                        status: "downloading".to_string(),
+                                        bytes_received: recv,
+                                        total_bytes,
+                                        speed_bps: 0,
+                                        saved_path: None,
+                                        url: None,
+                                    });
+                                }
                             }
                             if ctrl.cancelled.load(Ordering::Acquire) {
                                 ok = false;

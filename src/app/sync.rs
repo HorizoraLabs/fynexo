@@ -263,6 +263,71 @@ pub(crate) fn https_get_bytes(url: &str, max_bytes: usize) -> Result<Vec<u8>, St
     Err("Too many redirects".to_string())
 }
 
+use std::sync::{LazyLock, RwLock};
+
+static APP_PROXY_STATE: LazyLock<RwLock<(String, String)>> =
+    LazyLock::new(|| RwLock::new(("system".to_string(), String::new())));
+
+/// Updates the shared proxy configuration used by all Rust WinInet HTTP clients
+/// (Translate, Search Suggestions, Cloud Sync, Turbo Downloads, Extension Store, Updater).
+pub fn set_app_proxy(mode: &str, server: &str) {
+    let norm_mode = crate::config::AppConfig::normalize_proxy_mode(mode).to_string();
+    let norm_server = crate::config::AppConfig::sanitize_proxy_server(server);
+    if let Ok(mut g) = APP_PROXY_STATE.write() {
+        *g = (norm_mode, norm_server);
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn format_wininet_proxy(raw: &str) -> String {
+    let s = raw.trim();
+    let low = s.to_ascii_lowercase();
+    if let Some(rest) = low.strip_prefix("socks5://").or_else(|| low.strip_prefix("socks://")) {
+        let host_port = &s[s.len() - rest.len()..];
+        format!("socks={}", host_port.trim_end_matches('/'))
+    } else if let Some(rest) = low.strip_prefix("http://").or_else(|| low.strip_prefix("https://")) {
+        let host_port = &s[s.len() - rest.len()..].trim_end_matches('/');
+        format!("http={};https={}", host_port, host_port)
+    } else {
+        s.to_string()
+    }
+}
+
+/// Opens a WinInet session handle honoring Fynexo's configured `proxy_mode` / `proxy_server`.
+#[cfg(target_os = "windows")]
+pub fn open_wininet_handle(user_agent: &str) -> *mut core::ffi::c_void {
+    use windows::core::{w, HSTRING};
+    use windows::Win32::Networking::WinInet::{
+        InternetOpenW, INTERNET_OPEN_TYPE_DIRECT, INTERNET_OPEN_TYPE_PRECONFIG,
+        INTERNET_OPEN_TYPE_PROXY,
+    };
+
+    let (mode, server) = APP_PROXY_STATE
+        .read()
+        .ok()
+        .map(|g| g.clone())
+        .unwrap_or_else(|| ("system".to_string(), String::new()));
+
+    let ua_hs = HSTRING::from(user_agent);
+    unsafe {
+        if mode == "direct" {
+            InternetOpenW(&ua_hs, INTERNET_OPEN_TYPE_DIRECT.0, None, None, 0)
+        } else if mode == "custom" && !server.is_empty() {
+            let proxy_str = format_wininet_proxy(&server);
+            let proxy_hs = HSTRING::from(proxy_str.as_str());
+            InternetOpenW(
+                &ua_hs,
+                INTERNET_OPEN_TYPE_PROXY.0,
+                &proxy_hs,
+                w!("<local>"),
+                0,
+            )
+        } else {
+            InternetOpenW(&ua_hs, INTERNET_OPEN_TYPE_PRECONFIG.0, None, None, 0)
+        }
+    }
+}
+
 #[cfg(target_os = "windows")]
 fn wininet_https_request(
     method: &str,
@@ -270,8 +335,13 @@ fn wininet_https_request(
     headers: &str,
     body: Option<&[u8]>,
 ) -> Result<(u32, Vec<u8>), String> {
+    let (host, _, _) = parse_https_url(url)?;
+    if !is_public_https_host(&host) {
+        return Err("Sync target must be a public HTTPS host".to_string());
+    }
+    // Disable auto-redirect so Authorization headers can never be forwarded to a different origin.
     let (status, bytes, _) =
-        wininet_https_request_capped(method, url, headers, body, 6 * 1024 * 1024, false)?;
+        wininet_https_request_capped(method, url, headers, body, 6 * 1024 * 1024, true)?;
     Ok((status, bytes))
 }
 
@@ -285,26 +355,20 @@ fn wininet_https_request_capped(
     no_auto_redirect: bool,
 ) -> Result<(u32, Vec<u8>, Option<String>), String> {
     use std::ffi::c_void;
-    use windows::core::{w, HSTRING};
+    use windows::core::HSTRING;
     use windows::Win32::Networking::WinInet::{
         HttpOpenRequestW, HttpQueryInfoW, HttpSendRequestW, InternetCloseHandle, InternetConnectW,
-        InternetOpenW, InternetReadFile, InternetSetOptionW, HTTP_QUERY_FLAG_NUMBER,
-        HTTP_QUERY_LOCATION, HTTP_QUERY_STATUS_CODE, INTERNET_FLAG_NO_AUTO_REDIRECT,
-        INTERNET_FLAG_NO_CACHE_WRITE, INTERNET_FLAG_NO_COOKIES, INTERNET_FLAG_RELOAD,
-        INTERNET_FLAG_SECURE, INTERNET_OPEN_TYPE_PRECONFIG, INTERNET_OPTION_CONNECT_TIMEOUT,
-        INTERNET_OPTION_RECEIVE_TIMEOUT, INTERNET_OPTION_SEND_TIMEOUT, INTERNET_SERVICE_HTTP,
+        InternetReadFile, InternetSetOptionW, HTTP_QUERY_FLAG_NUMBER, HTTP_QUERY_LOCATION,
+        HTTP_QUERY_STATUS_CODE, INTERNET_FLAG_NO_AUTO_REDIRECT, INTERNET_FLAG_NO_CACHE_WRITE,
+        INTERNET_FLAG_NO_COOKIES, INTERNET_FLAG_RELOAD, INTERNET_FLAG_SECURE,
+        INTERNET_OPTION_CONNECT_TIMEOUT, INTERNET_OPTION_RECEIVE_TIMEOUT,
+        INTERNET_OPTION_SEND_TIMEOUT, INTERNET_SERVICE_HTTP,
     };
 
     let (host, port, path) = parse_https_url(url)?;
 
     unsafe {
-        let h_net = InternetOpenW(
-            w!("FynexoSync/1.0"),
-            INTERNET_OPEN_TYPE_PRECONFIG.0,
-            None,
-            None,
-            0,
-        );
+        let h_net = open_wininet_handle("FynexoSync/1.0");
         if h_net.is_null() {
             return Err("WinInet init failed".to_string());
         }
@@ -507,10 +571,21 @@ fn perform_sync_pull(cfg: &SyncTargetConfig) -> Result<CloudSyncBundle, String> 
             }
             let root: serde_json::Value =
                 serde_json::from_slice(&body).map_err(|e| format!("Invalid Gist JSON: {}", e))?;
-            let content = root["files"]["fynexo_sync.json"]["content"]
-                .as_str()
-                .ok_or_else(|| "fynexo_sync.json not found in Gist".to_string())?;
-            serde_json::from_str::<CloudSyncBundle>(content)
+            let file_obj = &root["files"]["fynexo_sync.json"];
+            let truncated = file_obj["truncated"].as_bool().unwrap_or(false);
+            let content_owned: String = if truncated {
+                let raw_url = file_obj["raw_url"]
+                    .as_str()
+                    .ok_or_else(|| "Truncated Gist missing raw_url".to_string())?;
+                let raw_bytes = https_get_bytes(raw_url, 8 * 1024 * 1024)?;
+                String::from_utf8(raw_bytes).map_err(|_| "Invalid UTF-8 in Gist raw_url".to_string())?
+            } else {
+                file_obj["content"]
+                    .as_str()
+                    .ok_or_else(|| "fynexo_sync.json not found in Gist".to_string())?
+                    .to_string()
+            };
+            serde_json::from_str::<CloudSyncBundle>(&content_owned)
                 .map_err(|e| format!("Invalid sync bundle: {}", e))
         }
         _ => {
@@ -523,6 +598,10 @@ fn perform_sync_pull(cfg: &SyncTargetConfig) -> Result<CloudSyncBundle, String> 
                 headers.push_str(&format!("Authorization: Basic {}\r\n", auth));
             }
             let (status, body) = wininet_https_request("GET", cfg.url.trim(), &headers, None)?;
+            if status == 404 {
+                // First-time sync to a fresh WebDAV URL: return an empty bundle so two-way sync proceeds to push cleanly.
+                return Ok(CloudSyncBundle::default());
+            }
             if !(200..300).contains(&status) {
                 return Err(format!("WebDAV HTTP {}", status));
             }

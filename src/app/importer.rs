@@ -437,7 +437,24 @@ mod winsqlite {
             crate::config::now_unix_secs()
         ));
         std::fs::copy(src, &tmp).ok()?;
+        // Also snapshot SQLite WAL/SHM companion files when present (active Chromium/Firefox sessions).
+        let src_str = src.to_string_lossy();
+        let tmp_str = tmp.to_string_lossy();
+        for ext in ["-wal", "-shm"] {
+            let wal_src = std::path::PathBuf::from(format!("{}{}", src_str, ext));
+            if wal_src.exists() {
+                let wal_dst = std::path::PathBuf::from(format!("{}{}", tmp_str, ext));
+                let _ = std::fs::copy(&wal_src, &wal_dst);
+            }
+        }
         Some(tmp)
+    }
+
+    fn remove_db_snapshot(tmp: &Path) {
+        let _ = std::fs::remove_file(tmp);
+        let s = tmp.to_string_lossy();
+        let _ = std::fs::remove_file(format!("{}-wal", s));
+        let _ = std::fs::remove_file(format!("{}-shm", s));
     }
 
     pub fn read_chromium_history(history_path: &Path) -> Vec<HistoryItem> {
@@ -449,7 +466,7 @@ mod winsqlite {
         };
         let mut out = Vec::new();
         if let Ok(path_c) = CString::new(tmp.to_string_lossy().as_bytes()) {
-            let sql_c = c"SELECT url, COALESCE(title, ''), COALESCE(visit_count, 1), COALESCE(last_visit_time, 0) FROM urls WHERE hidden = 0 AND (url LIKE 'https://%' OR url LIKE 'http://%') ORDER BY last_visit_time DESC LIMIT 400";
+            let sql_c = c"SELECT url, COALESCE(title, ''), COALESCE(visit_count, 1), COALESCE(last_visit_time, 0) FROM urls WHERE hidden = 0 AND (url LIKE 'https://%' OR url LIKE 'http://%') ORDER BY last_visit_time DESC LIMIT 1000";
             unsafe {
                 let mut db: *mut c_void = core::ptr::null_mut();
                 if (api.open_v2)(path_c.as_ptr(), &mut db, SQLITE_OPEN_READONLY, core::ptr::null())
@@ -485,7 +502,7 @@ mod winsqlite {
                 }
             }
         }
-        let _ = std::fs::remove_file(&tmp);
+        remove_db_snapshot(&tmp);
         out
     }
 
@@ -577,7 +594,7 @@ mod winsqlite {
                 }
             }
         }
-        let _ = std::fs::remove_file(&tmp);
+        remove_db_snapshot(&tmp);
         (bms, hist)
     }
 }
