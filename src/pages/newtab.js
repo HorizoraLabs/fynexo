@@ -1151,6 +1151,12 @@
                 ntSuggestDebounceTimer = null;
                 if (!ntActiveReq || ntActiveReq.reqId !== reqId) return;
                 if (config.search_suggestions_enabled === false) return;
+                if (
+                    typeof window.__fynexo_try_android_suggest__ === 'function' &&
+                    window.__fynexo_try_android_suggest__(reqId, engId, rawTrim)
+                ) {
+                    return;
+                }
                 sendIpc({
                     type: 'FETCH_SEARCH_SUGGESTIONS',
                     req_id: reqId,

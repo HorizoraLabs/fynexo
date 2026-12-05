@@ -722,9 +722,11 @@ pub fn build_tab_webview(
     #[allow(unused_variables)]
     let proxy_for_nav = event_proxy.clone();
     let page_host_for_nav = Arc::clone(&page_host);
-    let state_for_nav = Arc::clone(app_state);
+    #[cfg(not(target_os = "android"))]
     let tab_id_for_nav = Arc::clone(&bound_tab_id);
+    #[cfg(not(target_os = "android"))]
     let tabs_for_nav = Arc::clone(tab_manager);
+    let last_cleaned_nav: Mutex<Option<(String, std::time::Instant)>> = Mutex::new(None);
     builder = builder.with_navigation_handler(move |url| {
         let lower = url.to_ascii_lowercase();
         let is_view_source = lower
@@ -770,19 +772,37 @@ pub fn build_tab_webview(
         }
 
         if (lower.starts_with("http://") || lower.starts_with("https://"))
-            && state_for_nav.lock_safe().config.clean_urls
+            && adblock::is_clean_urls_enabled()
         {
-            let tid = tab_id_for_nav.load(Ordering::Acquire);
-            let is_active_pane = tid == 0 || tabs_for_nav.lock_safe().active_id == tid;
+            #[cfg(target_os = "android")]
+            let is_active_pane = true;
+            #[cfg(not(target_os = "android"))]
+            let is_active_pane = {
+                let tid = tab_id_for_nav.load(Ordering::Acquire);
+                tid == 0 || tabs_for_nav.lock_safe().active_id == tid
+            };
             if is_active_pane {
                 let base_target = super::url::unwrap_redirect_url(&url).unwrap_or_else(|| url.clone());
                 let cleaned = super::url::sanitize_and_clean_url(&base_target, true);
                 if cleaned != url && super::security::is_safe_navigation_target(&cleaned) {
-                    let _ = proxy_for_nav.send_event(UserEvent::Navigate {
-                        win_id,
-                        url: cleaned,
-                    });
-                    return false;
+                    let is_recent_loop = if let Ok(mut guard) = last_cleaned_nav.lock() {
+                        let repeated = guard.as_ref().is_some_and(|(prev, at)| {
+                            prev == &cleaned && at.elapsed() < std::time::Duration::from_secs(3)
+                        });
+                        if !repeated {
+                            *guard = Some((cleaned.clone(), std::time::Instant::now()));
+                        }
+                        repeated
+                    } else {
+                        false
+                    };
+                    if !is_recent_loop {
+                        let _ = proxy_for_nav.send_event(UserEvent::Navigate {
+                            win_id,
+                            url: cleaned,
+                        });
+                        return false;
+                    }
                 }
             }
         }

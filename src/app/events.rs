@@ -223,6 +223,11 @@ pub enum UserEvent {
     EvalInternalScript { win_id: usize, script: String },
     RequestResourceUsage(usize),
     TrimWorkingSet(usize),
+    ResourceUsageReady {
+        win_id: usize,
+        stats_json: serde_json::Value,
+        toast_msg: Option<String>,
+    },
     SweepIdleTabs,
     InstallChromeExtUnpacked {
         entry: Box<crate::chrome_ext::ChromeExtensionEntry>,

@@ -98,6 +98,18 @@
       __fnxAndroidRaw && typeof __fnxAndroidRaw.syncNavState === 'function'
          ? () => __fnxAndroidRaw.syncNavState(__FNX_BRIDGE_TOKEN)
          : null;
+   const __fnxAndroidGoBack =
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.goBack === 'function'
+         ? () => __fnxAndroidRaw.goBack(__FNX_BRIDGE_TOKEN)
+         : null;
+   const __fnxAndroidGoForward =
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.goForward === 'function'
+         ? () => __fnxAndroidRaw.goForward(__FNX_BRIDGE_TOKEN)
+         : null;
+   const __fnxAndroidReload =
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.reload === 'function'
+         ? () => __fnxAndroidRaw.reload(__FNX_BRIDGE_TOKEN)
+         : null;
    const __fnxAndroidTranslateBatch =
       __fnxAndroidRaw && typeof __fnxAndroidRaw.translateBatch === 'function'
          ? __fnxAndroidRaw.translateBatch.bind(__fnxAndroidRaw)
@@ -5318,10 +5330,7 @@
          label: zh ? '重新加载' : 'Reload',
          shortcut: 'Ctrl+R',
          icon: 'reload',
-         onClick: () => {
-            triggerProgress();
-            sendIpc({ type: 'RELOAD' });
-         },
+         onClick: () => requestPageReload(),
       });
       entries.push({ sep: true });
 
@@ -6212,6 +6221,44 @@
       omniRemoteSuggestCache.set(key, list);
    }
 
+   function buildAndroidSuggestUrl(engineId, query) {
+      const engObj = currentEngineObj(engineId);
+      const id = String(engineId || (engObj && engObj.id) || '').trim().toLowerCase();
+      const hint = String((engObj && engObj.url) || '').trim().toLowerCase();
+      const encoded = encodeURIComponent(String(query || '').trim());
+      if (!encoded) return '';
+      if (id.indexOf('baidu') !== -1 || hint.indexOf('baidu.com') !== -1) {
+         return 'https://www.baidu.com/sugrec?prod=pc&wd=' + encoded;
+      }
+      if (id.indexOf('bing') !== -1 || hint.indexOf('bing.com') !== -1) {
+         return 'https://api.bing.com/osjson.aspx?mkt=' + (isZh() ? 'zh-CN' : 'en-US') + '&query=' + encoded;
+      }
+      if (id.indexOf('duck') !== -1 || id === 'ddg' || hint.indexOf('duckduckgo.com') !== -1) {
+         return 'https://duckduckgo.com/ac/?q=' + encoded + '&type=list';
+      }
+      if (id.indexOf('google') !== -1 || hint.indexOf('google.') !== -1) {
+         return 'https://suggestqueries.google.com/complete/search?client=firefox&hl=' + (isZh() ? 'zh-CN' : 'en') + '&q=' + encoded;
+      }
+      return '';
+   }
+
+   function tryAndroidDirectSuggest(reqId, engId, trimmed) {
+      if (!__FNX_MOBILE_HOST || !__fnxAndroidFetchSuggest) return false;
+      if (config.incognito || config.search_suggestions_enabled === false) return true;
+      const suggestUrl = buildAndroidSuggestUrl(engId, trimmed);
+      if (!suggestUrl) return true;
+      try {
+         __fnxAndroidFetchSuggest(Number(reqId) || 0, suggestUrl, String(engId || 'google'), String(trimmed || ''), __FNX_BRIDGE_TOKEN);
+         return true;
+      } catch (_) {
+         return false;
+      }
+   }
+
+   if (__fnxIsInternalOriginInit) {
+      window.__fynexo_try_android_suggest__ = tryAndroidDirectSuggest;
+   }
+
    function scheduleRemoteSuggestFetch(trimmed, listEl, inputEl, closeFn) {
       if (omniSuggestDebounceTimer) {
          clearTimeout(omniSuggestDebounceTimer);
@@ -6219,6 +6266,7 @@
       }
       if (
          config.incognito ||
+         config.search_suggestions_enabled === false ||
          omniFilterScope !== 'all' ||
          !trimmed ||
          trimmed.length > 120 ||
@@ -6246,6 +6294,7 @@
       omniSuggestDebounceTimer = setTimeout(() => {
          omniSuggestDebounceTimer = null;
          if (!activeOmniSuggestCtx || activeOmniSuggestCtx.reqId !== reqId) return;
+         if (tryAndroidDirectSuggest(reqId, engId, trimmed)) return;
          sendIpc({
             type: 'FETCH_SEARCH_SUGGESTIONS',
             req_id: reqId,
@@ -7303,11 +7352,39 @@
       }
    }
 
+   let lastHistoryNavAt = 0;
    function requestHistoryNav(direction) {
       const isFwd = direction === 'forward';
       if (isFwd ? !navState.canForward : !navState.canBack) return;
+      const now = Date.now();
+      if (__FNX_MOBILE_HOST && now - lastHistoryNavAt < 220) return;
+      lastHistoryNavAt = now;
       triggerProgress();
+      if (__FNX_MOBILE_HOST) {
+         const nativeFn = isFwd ? __fnxAndroidGoForward : __fnxAndroidGoBack;
+         if (nativeFn) {
+            try {
+               nativeFn();
+               return;
+            } catch (_) {}
+         }
+      }
       sendIpc({ type: isFwd ? 'GO_FORWARD' : 'GO_BACK' });
+   }
+
+   let lastPageReloadAt = 0;
+   function requestPageReload() {
+      const now = Date.now();
+      if (__FNX_MOBILE_HOST && now - lastPageReloadAt < 220) return;
+      lastPageReloadAt = now;
+      triggerProgress();
+      if (__FNX_MOBILE_HOST && __fnxAndroidReload) {
+         try {
+            __fnxAndroidReload();
+            return;
+         } catch (_) {}
+      }
+      sendIpc({ type: 'RELOAD' });
    }
 
    function togglePreferences() {
@@ -8721,8 +8798,7 @@
             'reload',
             'Reload (Ctrl+R)',
             () => {
-               triggerProgress();
-               sendIpc({ type: 'RELOAD' });
+               requestPageReload();
             },
          );
          btnReload.id = '__fynexo_btn_reload__';
@@ -14198,8 +14274,7 @@
          mbReload.appendChild(createIcon('reload'));
          mbReload.onclick = (e) => {
             e.stopPropagation();
-            triggerProgress();
-            sendIpc({ type: 'RELOAD' });
+            requestPageReload();
          };
 
          mbPill.appendChild(mbPillTrigger);
@@ -14508,8 +14583,7 @@
                ptrPill.style.opacity = '0';
                setTimeout(() => { ptrPill.style.display = 'none'; }, 180);
                if (fire) {
-                  triggerProgress();
-                  sendIpc({ type: 'RELOAD' });
+                  requestPageReload();
                }
             };
             document.addEventListener('touchend', endPtr, { passive: true });

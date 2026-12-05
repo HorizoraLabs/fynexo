@@ -97,6 +97,8 @@ struct BrowserWindow {
     was_minimized: bool,
     last_maximize_time: std::time::Instant,
     boss_key_state: Option<BossKeySnapshot>,
+    #[cfg(target_os = "android")]
+    last_android_tab_sync_at: Option<std::time::Instant>,
 }
 
 impl BrowserWindow {
@@ -448,6 +450,8 @@ fn spawn_browser_window(
         was_minimized: false,
         last_maximize_time: std::time::Instant::now(),
         boss_key_state: None,
+        #[cfg(target_os = "android")]
+        last_android_tab_sync_at: None,
     })
 }
 
@@ -687,9 +691,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         println!("[Navigation Request w{}]: {} -> {}", win_id, url, target);
                         if is_internal_url(&url) {
                             bw.loading_tabs.remove(&active_id);
+                            #[cfg(not(target_os = "android"))]
                             bw.sync_hud_loading_state(true, &bridge_tok_js);
                         } else {
                             bw.loading_tabs.insert(active_id);
+                            #[cfg(not(target_os = "android"))]
                             bw.sync_hud_loading_state(false, &bridge_tok_js);
                         }
                         if bw.pool.visible_id() != Some(active_id) {
@@ -725,6 +731,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 active_url,
             }) => {
                 if let Some(bw) = windows.get_mut(&win_id) {
+                    #[cfg(not(target_os = "android"))]
                     bw.pool.reset_all();
                     #[cfg(target_os = "windows")]
                     {
@@ -1048,6 +1055,40 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         tm.set_filter_nsfw_session(filter_nsfw_session);
                         tm.set_tab_behavior(&sync_nt_pos, &sync_close_focus);
                     }
+                    #[cfg(target_os = "android")]
+                    {
+                        use std::sync::atomic::{AtomicBool, Ordering};
+                        static LAST_ANDROID_SYNC_CONFIG: Mutex<Option<std::time::Instant>> =
+                            Mutex::new(None);
+                        static PENDING_ANDROID_SYNC_CONFIG: AtomicBool = AtomicBool::new(false);
+                        let throttled = if let Ok(mut guard) = LAST_ANDROID_SYNC_CONFIG.lock() {
+                            if let Some(prev) = *guard {
+                                if prev.elapsed() < std::time::Duration::from_millis(150) {
+                                    true
+                                } else {
+                                    *guard = Some(std::time::Instant::now());
+                                    false
+                                }
+                            } else {
+                                *guard = Some(std::time::Instant::now());
+                                false
+                            }
+                        } else {
+                            false
+                        };
+                        if throttled {
+                            if !PENDING_ANDROID_SYNC_CONFIG.swap(true, Ordering::AcqRel) {
+                                let proxy_delayed = event_proxy_for_run.clone();
+                                std::thread::spawn(move || {
+                                    std::thread::sleep(std::time::Duration::from_millis(150));
+                                    PENDING_ANDROID_SYNC_CONFIG.store(false, Ordering::Release);
+                                    let _ = proxy_delayed.send_event(UserEvent::SyncConfig);
+                                });
+                            }
+                            continue;
+                        }
+                        PENDING_ANDROID_SYNC_CONFIG.store(false, Ordering::Release);
+                    }
                     #[cfg(target_os = "windows")]
                     {
                         os_integration::apply_window_backdrop(
@@ -1178,6 +1219,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         tm.sync_suspended_flags(&live_ids);
                         tm.get_state()
                     };
+                    #[cfg(target_os = "android")]
+                    if bw
+                        .last_android_tab_sync_at
+                        .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(120))
+                    {
+                        bw.last_android_tab_sync_at = None;
+                        return;
+                    }
                     if let Ok(json) = serde_json::to_string(&tab_state) {
                         let script = format!(
                             "window.__fynexo_set_tabs__ && window.__fynexo_set_tabs__({}, {});",
@@ -1255,8 +1304,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         }
                         let nav_js = nav_state_js(wv, &bridge_tok_js);
                         script.push_str(&nav_js);
-                        let _ = wv.evaluate_script(&script);
-                        if tab_id == bw.active_tab_id {
+                        let vault_script_opt = if tab_id == bw.active_tab_id {
                             let (v_host, v_matches) = {
                                 let st = state_for_event.lock_safe();
                                 let h = crate::config::normalize_vault_origin_and_host(&url)
@@ -1265,25 +1313,49 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                 let m = st.vault.match_summaries_for_url(&url);
                                 (h, m)
                             };
-                            let v_payload = serde_json::json!({
-                                "host": v_host,
-                                "matches": v_matches,
-                            });
-                            if let Ok(vp_js) = serde_json::to_string(&v_payload) {
-                                let v_script = format!(
-                                    "window.__fynexo_vault_matches__ && window.__fynexo_vault_matches__({}, {});",
-                                    vp_js, bridge_tok_js
-                                );
-                                bw.eval_hud(&v_script);
+                            if cfg!(target_os = "android") && v_matches.is_empty() {
+                                None
+                            } else {
+                                let v_payload = serde_json::json!({
+                                    "host": v_host,
+                                    "matches": v_matches,
+                                });
+                                serde_json::to_string(&v_payload).ok().map(|vp_js| {
+                                    format!(
+                                        "window.__fynexo_vault_matches__ && window.__fynexo_vault_matches__({}, {});",
+                                        vp_js, bridge_tok_js
+                                    )
+                                })
+                            }
+                        } else {
+                            None
+                        };
+                        #[cfg(not(target_os = "windows"))]
+                        {
+                            if let Some(ref vs) = vault_script_opt {
+                                script.push(' ');
+                                script.push_str(vs);
+                            }
+                            if !script.trim().is_empty() {
+                                let _ = wv.evaluate_script(&script);
                             }
                         }
                         #[cfg(target_os = "windows")]
-                        if tab_id == bw.active_tab_id {
-                            let hud_script = format!(
-                                "{} window.__fynexo_finish_progress__ && window.__fynexo_finish_progress__(false, {});",
-                                nav_js, bridge_tok_js
-                            );
-                            let _ = bw.hud_webview.evaluate_script(&hud_script);
+                        {
+                            if !script.trim().is_empty() {
+                                let _ = wv.evaluate_script(&script);
+                            }
+                            if tab_id == bw.active_tab_id {
+                                let mut hud_script = format!(
+                                    "{} window.__fynexo_finish_progress__ && window.__fynexo_finish_progress__(false, {});",
+                                    nav_js, bridge_tok_js
+                                );
+                                if let Some(ref vs) = vault_script_opt {
+                                    hud_script.push(' ');
+                                    hud_script.push_str(vs);
+                                }
+                                let _ = bw.hud_webview.evaluate_script(&hud_script);
+                            }
                         }
                     }
                     if bw.active_tab_id == tab_id {
@@ -2627,6 +2699,19 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             }
             Event::UserEvent(UserEvent::Reload(win_id)) => {
                 if let Some(bw) = windows.get_mut(&win_id) {
+                    #[cfg(target_os = "android")]
+                    {
+                        static LAST_ANDROID_RELOAD: Mutex<Option<std::time::Instant>> =
+                            Mutex::new(None);
+                        if let Ok(mut guard) = LAST_ANDROID_RELOAD.lock() {
+                            if let Some(prev) = *guard {
+                                if prev.elapsed() < std::time::Duration::from_millis(220) {
+                                    return;
+                                }
+                            }
+                            *guard = Some(std::time::Instant::now());
+                        }
+                    }
                     bw.pool.clear_runtime_hash(bw.active_tab_id);
                     let active_url = bw
                         .tab_manager
@@ -2635,9 +2720,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         .0;
                     if is_internal_url(&active_url) {
                         bw.loading_tabs.remove(&bw.active_tab_id);
+                        #[cfg(not(target_os = "android"))]
                         bw.sync_hud_loading_state(true, &bridge_tok_js);
                     } else {
                         bw.loading_tabs.insert(bw.active_tab_id);
+                        #[cfg(not(target_os = "android"))]
                         bw.sync_hud_loading_state(false, &bridge_tok_js);
                     }
                     if let Some(fg) = bw.pool.get_webview(bw.active_tab_id) {
@@ -2776,13 +2863,23 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 }
             }
             Event::UserEvent(UserEvent::RequestResourceUsage(win_id)) => {
-                if let Some(bw) = windows.get(&win_id) {
-                    let stats_json = build_resource_stats_json(&windows);
-                    let script = format!(
-                        "window.__fynexo_on_resource_stats__ && window.__fynexo_on_resource_stats__({}, {});",
-                        stats_json, bridge_tok_js
-                    );
-                    bw.eval_hud_and_tabs(&script);
+                if windows.contains_key(&win_id) {
+                    let (browser_pids, live_tabs, total_tabs, window_count) =
+                        collect_resource_snapshot_inputs(&windows);
+                    let proxy = event_proxy_for_run.clone();
+                    std::thread::spawn(move || {
+                        let stats_json = compute_resource_stats_json(
+                            &browser_pids,
+                            live_tabs,
+                            total_tabs,
+                            window_count,
+                        );
+                        let _ = proxy.send_event(UserEvent::ResourceUsageReady {
+                            win_id,
+                            stats_json,
+                            toast_msg: None,
+                        });
+                    });
                 }
             }
             Event::UserEvent(UserEvent::TrimWorkingSet(win_id)) => {
@@ -2800,8 +2897,6 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             bw.pool.set_all_memory_low();
                         }
                     }
-                    let trim_pids = collect_webview_browser_pids(&windows);
-                    let _ = force_empty_working_set_with_roots(&trim_pids);
                     if let Some(bw) = windows.get(&win_id) {
                         if let Some(vis) = bw.pool.visible_webview() {
                             let _ = vis.set_memory_usage_level(MemoryUsageLevel::Normal);
@@ -2810,54 +2905,103 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             let _ = sec.set_memory_usage_level(MemoryUsageLevel::Normal);
                         }
                     }
-                    let stats_json = build_resource_stats_json(&windows);
-                    let total_mb = stats_json["total_mb"].as_f64().unwrap_or(0.0);
-                    if let Some(bw) = windows.get(&win_id) {
+                    let (browser_pids, live_tabs, total_tabs, window_count) =
+                        collect_resource_snapshot_inputs(&windows);
+                    let proxy = event_proxy_for_run.clone();
+                    std::thread::spawn(move || {
+                        let _ = force_empty_working_set_with_roots(&browser_pids);
+                        let stats_json = compute_resource_stats_json(
+                            &browser_pids,
+                            live_tabs,
+                            total_tabs,
+                            window_count,
+                        );
+                        let total_mb = stats_json["total_mb"].as_f64().unwrap_or(0.0);
                         let toast_txt = if zh {
                             format!("内存已压缩清理（共 {:.0} MB）", total_mb)
                         } else {
                             format!("Working set trimmed ({:.0} MB total)", total_mb)
                         };
-                        if let Ok(json_msg) = serde_json::to_string(&toast_txt) {
-                            let hud_script = format!(
-                                "window.__fynexo_on_resource_stats__ && window.__fynexo_on_resource_stats__({}, {}); window.__fynexo_toast__ && window.__fynexo_toast__({}, {});",
-                                stats_json, bridge_tok_js, json_msg, bridge_tok_js
-                            );
-                            let _ = bw.hud_webview.evaluate_script(&hud_script);
-                        }
-                        let perf_script = format!(
-                            "window.__fynexo_on_resource_stats__ && window.__fynexo_on_resource_stats__({}, {});",
-                            stats_json, bridge_tok_js
-                        );
-                        if let Some(vis) = bw.pool.visible_webview() {
-                            let _ = vis.evaluate_script(&perf_script);
-                        }
-                    }
+                        let _ = proxy.send_event(UserEvent::ResourceUsageReady {
+                            win_id,
+                            stats_json,
+                            toast_msg: Some(toast_txt),
+                        });
+                    });
                 }
                 #[cfg(not(target_os = "windows"))]
                 {
                     let zh = crate::i18n::is_zh_locale(&state_for_event.lock_safe().config.language);
-                    let stats_json = build_resource_stats_json(&windows);
-                    let total_mb = stats_json["total_mb"].as_f64().unwrap_or(0.0);
-                    let toast_txt = if zh {
-                        if total_mb > 0.5 {
-                            format!("已刷新内存统计（当前约 {:.0} MB，系统自动回收中）", total_mb)
+                    let (browser_pids, live_tabs, total_tabs, window_count) =
+                        collect_resource_snapshot_inputs(&windows);
+                    let proxy = event_proxy_for_run.clone();
+                    std::thread::spawn(move || {
+                        let stats_json = compute_resource_stats_json(
+                            &browser_pids,
+                            live_tabs,
+                            total_tabs,
+                            window_count,
+                        );
+                        let total_mb = stats_json["total_mb"].as_f64().unwrap_or(0.0);
+                        let toast_txt = if zh {
+                            if total_mb > 0.5 {
+                                format!("已刷新内存统计（当前约 {:.0} MB，系统自动回收中）", total_mb)
+                            } else {
+                                "移动端由系统自动管理内存回收".to_string()
+                            }
+                        } else if total_mb > 0.5 {
+                            format!("Memory stats refreshed (~{:.0} MB, OS-managed)", total_mb)
                         } else {
-                            "移动端由系统自动管理内存回收".to_string()
-                        }
-                    } else if total_mb > 0.5 {
-                        format!("Memory stats refreshed (~{:.0} MB, OS-managed)", total_mb)
-                    } else {
-                        "Memory trimming is managed automatically by the OS".to_string()
-                    };
-                    if let Some(bw) = windows.get(&win_id) {
-                        if let Ok(json_msg) = serde_json::to_string(&toast_txt) {
-                            let script = format!(
-                                "window.__fynexo_on_resource_stats__ && window.__fynexo_on_resource_stats__({}, {}); window.__fynexo_toast__ && window.__fynexo_toast__({}, {});",
-                                stats_json, bridge_tok_js, json_msg, bridge_tok_js
+                            "Memory trimming is managed automatically by the OS".to_string()
+                        };
+                        let _ = proxy.send_event(UserEvent::ResourceUsageReady {
+                            win_id,
+                            stats_json,
+                            toast_msg: Some(toast_txt),
+                        });
+                    });
+                }
+            }
+            Event::UserEvent(UserEvent::ResourceUsageReady {
+                win_id,
+                stats_json,
+                toast_msg,
+            }) => {
+                if let Some(bw) = windows.get(&win_id) {
+                    if let Some(toast_txt) = toast_msg {
+                        #[cfg(target_os = "windows")]
+                        {
+                            if let Ok(json_msg) = serde_json::to_string(&toast_txt) {
+                                let hud_script = format!(
+                                    "window.__fynexo_on_resource_stats__ && window.__fynexo_on_resource_stats__({}, {}); window.__fynexo_toast__ && window.__fynexo_toast__({}, {});",
+                                    stats_json, bridge_tok_js, json_msg, bridge_tok_js
+                                );
+                                let _ = bw.hud_webview.evaluate_script(&hud_script);
+                            }
+                            let perf_script = format!(
+                                "window.__fynexo_on_resource_stats__ && window.__fynexo_on_resource_stats__({}, {});",
+                                stats_json, bridge_tok_js
                             );
-                            bw.eval_hud_and_tabs(&script);
+                            if let Some(vis) = bw.pool.visible_webview() {
+                                let _ = vis.evaluate_script(&perf_script);
+                            }
                         }
+                        #[cfg(not(target_os = "windows"))]
+                        {
+                            if let Ok(json_msg) = serde_json::to_string(&toast_txt) {
+                                let script = format!(
+                                    "window.__fynexo_on_resource_stats__ && window.__fynexo_on_resource_stats__({}, {}); window.__fynexo_toast__ && window.__fynexo_toast__({}, {});",
+                                    stats_json, bridge_tok_js, json_msg, bridge_tok_js
+                                );
+                                bw.eval_hud_and_tabs(&script);
+                            }
+                        }
+                    } else {
+                        let script = format!(
+                            "window.__fynexo_on_resource_stats__ && window.__fynexo_on_resource_stats__({}, {});",
+                            stats_json, bridge_tok_js
+                        );
+                        bw.eval_hud_and_tabs(&script);
                     }
                 }
             }
@@ -2885,7 +3029,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     }
                     #[cfg(target_os = "windows")]
                     if any_slept && auto_trim {
-                        let _ = force_empty_working_set();
+                        std::thread::spawn(|| {
+                            let _ = force_empty_working_set();
+                        });
                     }
                     #[cfg(not(target_os = "windows"))]
                     let _ = (any_slept, auto_trim);
@@ -3646,6 +3792,7 @@ fn perform_switch_tab(
             if wv.evaluate_script(&script).is_err() {
                 let _ = wv.load_url(&target);
             }
+            bw.last_android_tab_sync_at = Some(std::time::Instant::now());
         } else {
             let cbounds = bw.content_bounds_val();
             if let Ok(new_tv) = build_tab_webview(
@@ -4007,7 +4154,9 @@ fn collect_webview_browser_pids(windows: &HashMap<usize, BrowserWindow>) -> Vec<
     browser_pids
 }
 
-fn build_resource_stats_json(windows: &HashMap<usize, BrowserWindow>) -> serde_json::Value {
+fn collect_resource_snapshot_inputs(
+    windows: &HashMap<usize, BrowserWindow>,
+) -> (Vec<u32>, usize, usize, usize) {
     #[cfg(target_os = "windows")]
     let browser_pids = collect_webview_browser_pids(windows);
     #[cfg(not(target_os = "windows"))]
@@ -4018,7 +4167,16 @@ fn build_resource_stats_json(windows: &HashMap<usize, BrowserWindow>) -> serde_j
         live_tabs += bw.pool.live_count();
         total_tabs += bw.tab_manager.lock_safe().tabs.len();
     }
-    let snap = get_process_tree_memory_with_roots(&browser_pids);
+    (browser_pids, live_tabs, total_tabs, windows.len())
+}
+
+fn compute_resource_stats_json(
+    browser_pids: &[u32],
+    live_tabs: usize,
+    total_tabs: usize,
+    window_count: usize,
+) -> serde_json::Value {
+    let snap = get_process_tree_memory_with_roots(browser_pids);
     serde_json::json!({
         "host_mb": (snap.host_mb * 10.0).round() / 10.0,
         "webview_mb": (snap.webview_mb * 10.0).round() / 10.0,
@@ -4027,7 +4185,7 @@ fn build_resource_stats_json(windows: &HashMap<usize, BrowserWindow>) -> serde_j
         "process_count": snap.process_count,
         "live_tabs": live_tabs,
         "total_tabs": total_tabs,
-        "window_count": windows.len(),
+        "window_count": window_count,
     })
 }
 
@@ -4291,6 +4449,18 @@ fn navigate_webview_history(bw: &BrowserWindow, forward: bool, bridge_tok_js: &s
     };
     #[cfg(target_os = "android")]
     {
+        // Throttle rapid Rust-side back/forward calls to protect wry's bounded(8) Android MainPipe.
+        static LAST_ANDROID_HIST_NAV: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+        if let Ok(mut guard) = LAST_ANDROID_HIST_NAV.lock() {
+            let now = std::time::Instant::now();
+            if guard
+                .map(|prev| now.duration_since(prev) < std::time::Duration::from_millis(220))
+                .unwrap_or(false)
+            {
+                return;
+            }
+            *guard = Some(now);
+        }
         let ok = if forward {
             fg.go_forward().is_ok()
         } else {

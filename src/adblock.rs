@@ -14,6 +14,7 @@ use crate::config::{
 static ADBLOCK_ENABLED: AtomicBool = AtomicBool::new(true);
 static POPUP_BLOCKER_ENABLED: AtomicBool = AtomicBool::new(true);
 static STRICT_THIRD_PARTY_ENABLED: AtomicBool = AtomicBool::new(true);
+static CLEAN_URLS_ENABLED: AtomicBool = AtomicBool::new(true);
 /// 0 = off (unrestricted), 1 = moderate (default: verified 18+ + allowlist, block gambling & unverified 18+), 2 = strict (safe only)
 static CONTENT_FILTER_MODE: AtomicU8 = AtomicU8::new(1);
 static BLOCKED_COUNT: AtomicUsize = AtomicUsize::new(0);
@@ -958,11 +959,22 @@ pub fn content_filter_mode() -> &'static str {
     }
 }
 
+#[inline]
+pub fn is_clean_urls_enabled() -> bool {
+    CLEAN_URLS_ENABLED.load(Ordering::Relaxed)
+}
+
+#[inline]
+pub fn set_clean_urls_enabled(enabled: bool) {
+    CLEAN_URLS_ENABLED.store(enabled, Ordering::Relaxed);
+}
+
 /// Syncs all shield/filter policy flags & proxy settings from `AppConfig` into lock-free state.
 pub fn sync_policy_from_config(cfg: &crate::config::AppConfig) {
     set_enabled(cfg.adblock);
     set_popup_blocker_enabled(cfg.popup_blocker);
     set_strict_third_party_enabled(cfg.adblock_strict_third_party);
+    set_clean_urls_enabled(cfg.clean_urls);
     set_content_filter_mode(&cfg.content_filter_mode);
     crate::app::sync::set_app_proxy(&cfg.proxy_mode, &cfg.proxy_server);
 }
@@ -2858,5 +2870,17 @@ not a domain line
 
         clear_blocked_hosts_for_page("demo-page.example");
         assert!(get_blocked_hosts_for_page("demo-page.example").is_empty());
+    }
+
+    #[test]
+    fn sync_policy_from_config_updates_clean_urls_atomic() {
+        let mut cfg = crate::config::AppConfig::default();
+        cfg.clean_urls = false;
+        sync_policy_from_config(&cfg);
+        assert!(!is_clean_urls_enabled());
+
+        cfg.clean_urls = true;
+        sync_policy_from_config(&cfg);
+        assert!(is_clean_urls_enabled());
     }
 }
