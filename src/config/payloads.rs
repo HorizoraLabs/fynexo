@@ -81,6 +81,10 @@ pub struct RuntimePayload {
     pub app_version: String,
     #[serde(default)]
     pub vault_count: usize,
+    #[serde(default)]
+    pub shield_pin_set: bool,
+    #[serde(default)]
+    pub shield_pin_unlocked: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -134,6 +138,10 @@ pub struct HudBootPayload<'a> {
     pub shared_tabs: &'a [SharedTabItem],
     #[serde(skip_serializing_if = "<[ReadingListItem]>::is_empty")]
     pub reading_list: &'a [ReadingListItem],
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    pub adblock_whitelist: &'a [String],
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    pub site_blacklist: &'a [String],
 }
 
 pub fn collect_mode_themes<'a>(
@@ -181,6 +189,8 @@ impl<'a> HudBootPayload<'a> {
             active_profile_id: &payload.active_profile_id,
             shared_tabs: &payload.shared_tabs,
             reading_list: &payload.reading_list,
+            adblock_whitelist: &payload.adblock.whitelisted_domains,
+            site_blacklist: &payload.adblock.site_blacklist,
         }
     }
 }
@@ -198,6 +208,8 @@ pub struct ContentBootPayload<'a> {
     pub animation_speed: f32,
     #[serde(skip_serializing_if = "<[String]>::is_empty")]
     pub adblock_whitelist: &'a [String],
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    pub popup_allowed: &'a [String],
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tabs: Option<&'a crate::tabs::TabState>,
 }

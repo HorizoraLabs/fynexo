@@ -209,6 +209,10 @@ fn default_startup_mode() -> String {
     "restore".to_string()
 }
 
+fn default_content_filter_mode() -> String {
+    "moderate".to_string()
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct BrowserModeProfile {
@@ -590,6 +594,20 @@ pub struct AppConfig {
     pub startup_mode: String,
     #[serde(default)]
     pub startup_urls: Vec<String>,
+    /// Smart popup & popunder blocker (blocks click-hijack/about:blank/burst popups).
+    #[serde(default = "default_true")]
+    pub popup_blocker: bool,
+    /// Allowlist-first adblock shield: blocks unknown 3rd-party scripts/XHR/fetch/pings
+    /// unless same-site, verified CDN/infrastructure, or explicitly whitelisted.
+    #[serde(default = "default_true")]
+    pub adblock_strict_third_party: bool,
+    /// Content safety filter for 18+ & gambling websites:
+    /// `"off"` (unrestricted) | `"moderate"` (default: safe + verified 18+ + allowlist, blocks gambling & unverified 18+) | `"strict"` (safe sites only).
+    #[serde(default = "default_content_filter_mode")]
+    pub content_filter_mode: String,
+    /// Optional salted PBKDF2-HMAC-SHA256 hash (`v1:<salt>:<dk>`) locking Content Filter & Blacklist changes.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub shield_pin_hash: String,
 }
 
 impl Default for AppConfig {
@@ -685,6 +703,10 @@ impl Default for AppConfig {
             side_panel_side: default_side_panel_side(),
             startup_mode: default_startup_mode(),
             startup_urls: Vec::new(),
+            popup_blocker: true,
+            adblock_strict_third_party: true,
+            content_filter_mode: default_content_filter_mode(),
+            shield_pin_hash: String::new(),
         }
     }
 }
@@ -699,6 +721,7 @@ impl AppConfig {
         c.sync_url.clear();
         c.proxy_server.clear();
         c.private_history_domains.clear();
+        c.shield_pin_hash.clear();
         c
     }
 
@@ -783,6 +806,14 @@ impl AppConfig {
         }
     }
 
+    pub fn normalize_content_filter_mode(raw: &str) -> &'static str {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "off" | "none" | "unrestricted" => "off",
+            "strict" | "block_all" | "disabled" => "strict",
+            _ => "moderate",
+        }
+    }
+
     pub fn sanitize_perf_fields(&mut self) {
         self.tab_cache_mode = Self::normalize_tab_cache_mode(&self.tab_cache_mode).to_string();
         self.perf_preset = Self::normalize_perf_preset(&self.perf_preset).to_string();
@@ -791,6 +822,8 @@ impl AppConfig {
         self.selection_translate_lang =
             Self::normalize_selection_translate_lang(&self.selection_translate_lang).to_string();
         self.devtools_mode = Self::normalize_devtools_mode(&self.devtools_mode).to_string();
+        self.content_filter_mode =
+            Self::normalize_content_filter_mode(&self.content_filter_mode).to_string();
         if self.tab_sleep_minutes > 240 {
             self.tab_sleep_minutes = 240;
         }

@@ -203,6 +203,66 @@ fn ct_eq_bytes(a: &[u8], b: &[u8]) -> bool {
     a.iter().zip(b.iter()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
+fn encode_hex(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push_str(&format!("{:02x}", b));
+    }
+    out
+}
+
+fn decode_hex(s: &str) -> Option<Vec<u8>> {
+    let s = s.trim();
+    if s.len() % 2 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(s.len() / 2);
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let hi = (bytes[i] as char).to_digit(16)?;
+        let lo = (bytes[i + 1] as char).to_digit(16)?;
+        out.push(((hi << 4) | lo) as u8);
+        i += 2;
+    }
+    Some(out)
+}
+
+/// Validates and hashes a 4–12 character Shield PIN using salted PBKDF2-HMAC-SHA256.
+pub fn hash_shield_pin(raw_pin: &str) -> Option<String> {
+    let pin = raw_pin.trim();
+    if pin.len() < 4 || pin.len() > 12 || !pin.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return None;
+    }
+    let mut salt = [0u8; 16];
+    fill_random(&mut salt);
+    let dk = pbkdf2_hmac_sha256(pin.as_bytes(), &salt, 100_000);
+    Some(format!("v1:{}:{}", encode_hex(&salt), encode_hex(&dk)))
+}
+
+/// Verifies a candidate Shield PIN against a stored `"v1:<salt>:<dk>"` hash in constant time.
+pub fn verify_shield_pin(raw_pin: &str, stored_hash: &str) -> bool {
+    let pin = raw_pin.trim();
+    if pin.is_empty() || stored_hash.trim().is_empty() {
+        return false;
+    }
+    let mut parts = stored_hash.trim().split(':');
+    let Some("v1") = parts.next() else {
+        return false;
+    };
+    let (Some(salt_hex), Some(dk_hex), None) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    let (Some(salt), Some(expected_dk)) = (decode_hex(salt_hex), decode_hex(dk_hex)) else {
+        return false;
+    };
+    if salt.len() != 16 || expected_dk.len() != 32 {
+        return false;
+    }
+    let actual_dk = pbkdf2_hmac_sha256(pin.as_bytes(), &salt, 100_000);
+    ct_eq_bytes(&actual_dk, &expected_dk)
+}
+
 fn fill_random(buf: &mut [u8]) {
     #[cfg(target_os = "windows")]
     {
@@ -494,18 +554,16 @@ pub fn normalize_vault_origin_and_host(raw: &str) -> Option<(String, String)> {
     };
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("").trim();
     let authority_no_user = authority.rsplit('@').next().unwrap_or(authority);
-    let host_raw = authority_no_user
-        .split(':')
-        .next()
-        .unwrap_or("")
-        .trim()
-        .to_ascii_lowercase();
+    let host_raw = if let Some(after_open) = authority_no_user.strip_prefix('[') {
+        after_open.split(']').next().unwrap_or("")
+    } else {
+        authority_no_user.split(':').next().unwrap_or("")
+    }
+    .trim()
+    .to_ascii_lowercase();
     let host = host_raw.trim_start_matches("www.").trim_matches('.').to_string();
     if host.is_empty() || host.len() > 253 || host == "fynexo.localhost" {
         return None;
-    }
-    if scheme == "http" && host != "localhost" && host != "127.0.0.1" && !host.starts_with("192.168.") && !host.starts_with("10.") {
-        // Still allow manual storage for http:// sites, origin preserved
     }
     let origin = format!("{}://{}", scheme, authority_no_user.to_ascii_lowercase());
     Some((origin, host))
@@ -522,9 +580,14 @@ fn is_safe_autofill_url(raw_url: &str) -> bool {
         if authority.contains('@') {
             return false;
         }
-        let host = authority.split(':').next().unwrap_or("");
+        let host = if let Some(after_open) = authority.strip_prefix('[') {
+            after_open.split(']').next().unwrap_or("")
+        } else {
+            authority.split(':').next().unwrap_or("")
+        };
         return host == "localhost"
             || host == "127.0.0.1"
+            || host == "::1"
             || host.starts_with("192.168.")
             || host.starts_with("10.");
     }
@@ -568,9 +631,8 @@ pub fn unprotect_secret_from_disk(stored: &str) -> String {
     trimmed.to_string()
 }
 
-/// Multi-tenant hosting & common public two-label suffixes where subdomain credentials
-/// must NEVER cross tenant boundaries.
-const MULTI_TENANT_SUFFIXES: &[&str] = &[
+/// Multi-tenant hosting platforms where subdomain credentials must NEVER cross tenant boundaries.
+const MULTI_TENANT_HOSTING: &[&str] = &[
     "github.io",
     "gitlab.io",
     "pages.dev",
@@ -591,6 +653,13 @@ const MULTI_TENANT_SUFFIXES: &[&str] = &[
     "notion.site",
     "glitch.me",
     "replit.dev",
+    "myshopify.com",
+    "supabase.co",
+    "railway.app",
+];
+
+/// Common 2-label public suffixes where the registrable root has 3 labels (e.g. `example.co.uk`).
+const TWO_LABEL_PUBLIC_SUFFIXES: &[&str] = &[
     "co.uk",
     "org.uk",
     "ac.uk",
@@ -607,13 +676,9 @@ const MULTI_TENANT_SUFFIXES: &[&str] = &[
     "com.tw",
     "com.sg",
     "co.kr",
+    "com.br",
+    "co.in",
 ];
-
-fn is_multi_tenant_or_public_suffix(host: &str) -> bool {
-    MULTI_TENANT_SUFFIXES
-        .iter()
-        .any(|&s| host == s || host.ends_with(&format!(".{}", s)))
-}
 
 fn host_matches(entry_host: &str, page_host: &str) -> bool {
     let eh = entry_host.trim().to_ascii_lowercase();
@@ -626,14 +691,37 @@ fn host_matches(entry_host: &str, page_host: &str) -> bool {
     if eh == ph {
         return true;
     }
-    // Multi-tenant hosting platforms & public 2-label suffixes require exact host match.
-    if is_multi_tenant_or_public_suffix(eh) || is_multi_tenant_or_public_suffix(ph) {
+    // Multi-tenant hosting platforms strictly require exact host match.
+    if MULTI_TENANT_HOSTING
+        .iter()
+        .any(|&s| eh == s || eh.ends_with(&format!(".{}", s)) || ph == s || ph.ends_with(&format!(".{}", s)))
+    {
         return false;
     }
-    // Only allow a registrable 2-label root entry (e.g. `github.com`) to match its subdomains
-    // (`gist.github.com`); never leak a subdomain credential up to its parent domain.
     let eh_labels = eh.split('.').count();
-    eh_labels == 2 && ph.ends_with(&format!(".{}", eh))
+    let is_two_label_psl = TWO_LABEL_PUBLIC_SUFFIXES
+        .iter()
+        .any(|&s| eh == s || eh.ends_with(&format!(".{}", s)));
+    // Only allow a registrable root entry (`github.com` [2 labels] or `example.co.uk` [3 labels])
+    // to match its subdomains; never match bare `co.uk` or leak subdomain credentials upward.
+    let expected_root_labels = if is_two_label_psl { 3 } else { 2 };
+    eh_labels == expected_root_labels && ph.ends_with(&format!(".{}", eh))
+}
+
+fn unbiased_random_index(bound: usize) -> usize {
+    if bound <= 1 {
+        return 0;
+    }
+    let limit = (256 / bound) * bound;
+    let mut b = [0u8; 8];
+    loop {
+        fill_random(&mut b);
+        for &byte in &b {
+            if (byte as usize) < limit {
+                return (byte as usize) % bound;
+            }
+        }
+    }
 }
 
 pub fn generate_strong_password(len: usize, include_symbols: bool) -> String {
@@ -651,25 +739,18 @@ pub fn generate_strong_password(len: usize, include_symbols: bool) -> String {
         pool.extend_from_slice(SYMBOLS);
     }
 
-    let mut rnd = vec![0u8; target_len + 16];
-    fill_random(&mut rnd);
-
     let mut chars = Vec::with_capacity(target_len);
-    chars.push(UPPER[rnd[0] as usize % UPPER.len()] as char);
-    chars.push(LOWER[rnd[1] as usize % LOWER.len()] as char);
-    chars.push(DIGITS[rnd[2] as usize % DIGITS.len()] as char);
+    chars.push(UPPER[unbiased_random_index(UPPER.len())] as char);
+    chars.push(LOWER[unbiased_random_index(LOWER.len())] as char);
+    chars.push(DIGITS[unbiased_random_index(DIGITS.len())] as char);
     if include_symbols {
-        chars.push(SYMBOLS[rnd[3] as usize % SYMBOLS.len()] as char);
+        chars.push(SYMBOLS[unbiased_random_index(SYMBOLS.len())] as char);
     }
-    let mut ri = 4;
     while chars.len() < target_len {
-        let b = rnd[ri % rnd.len()];
-        chars.push(pool[b as usize % pool.len()] as char);
-        ri += 1;
+        chars.push(pool[unbiased_random_index(pool.len())] as char);
     }
-    // Fisher-Yates shuffle using remaining OS random bytes
     for i in (1..chars.len()).rev() {
-        let j = (rnd[(ri + i) % rnd.len()] as usize) % (i + 1);
+        let j = unbiased_random_index(i + 1);
         chars.swap(i, j);
     }
     chars.into_iter().collect()
@@ -710,6 +791,11 @@ impl PasswordVault {
         key
     }
 
+    fn backup_corrupt_vault(path: &std::path::Path) {
+        let bak = path.with_extension(format!("corrupt-{}.bak", crate::config::now_unix_secs()));
+        let _ = fs::copy(path, &bak);
+    }
+
     pub fn load() -> Self {
         let path = Self::vault_path();
         if !path.exists() {
@@ -719,18 +805,22 @@ impl PasswordVault {
             return Self::default();
         };
         let Ok(env) = serde_json::from_str::<EncryptedVaultFile>(&raw) else {
+            Self::backup_corrupt_vault(&path);
             return Self::default();
         };
         let master_key: [u8; 32] = {
             #[cfg(target_os = "windows")]
             {
                 let Ok(dpapi_blob) = b64_decode(&env.dpapi_key_b64) else {
+                    Self::backup_corrupt_vault(&path);
                     return Self::default();
                 };
                 let Ok(key_bytes) = dpapi::unprotect(&dpapi_blob) else {
+                    Self::backup_corrupt_vault(&path);
                     return Self::default();
                 };
                 if key_bytes.len() != 32 {
+                    Self::backup_corrupt_vault(&path);
                     return Self::default();
                 }
                 let mut k = [0u8; 32];
@@ -747,12 +837,17 @@ impl PasswordVault {
             b64_decode(&env.ciphertext_b64),
             b64_decode(&env.mac_b64),
         ) else {
+            Self::backup_corrupt_vault(&path);
             return Self::default();
         };
         let Ok(plain) = decrypt_etm(&master_key, &nonce, &ct, &mac) else {
+            Self::backup_corrupt_vault(&path);
             return Self::default();
         };
-        serde_json::from_slice::<PasswordVault>(&plain).unwrap_or_default()
+        serde_json::from_slice::<PasswordVault>(&plain).unwrap_or_else(|_| {
+            Self::backup_corrupt_vault(&path);
+            Self::default()
+        })
     }
 
     pub fn save(&self) -> Result<(), String> {
@@ -1385,5 +1480,32 @@ mod tests {
         assert!(p.chars().any(|c| c.is_ascii_lowercase()));
         assert!(p.chars().any(|c| c.is_ascii_digit()));
         assert!(p.chars().any(|c| "!@#$%^&*-_=+?".contains(c)));
+    }
+
+    #[test]
+    fn shield_pin_hash_and_verify_roundtrip() {
+        assert!(hash_shield_pin("123").is_none()); // too short
+        assert!(hash_shield_pin("1234567890123").is_none()); // too long
+        assert!(hash_shield_pin("12 34").is_none()); // non-alphanumeric
+
+        let h1 = hash_shield_pin("2580").expect("valid pin");
+        let h2 = hash_shield_pin("2580").expect("valid pin");
+        assert!(h1.starts_with("v1:"));
+        assert_ne!(h1, h2); // distinct random salts
+        assert!(verify_shield_pin("2580", &h1));
+        assert!(!verify_shield_pin("2581", &h1));
+        assert!(!verify_shield_pin("", &h1));
+        assert!(!verify_shield_pin("2580", "invalid-format"));
+    }
+
+    #[test]
+    fn two_label_psl_and_ipv6_normalization_work() {
+        assert!(host_matches("example.co.uk", "login.example.co.uk"));
+        assert!(!host_matches("co.uk", "example.co.uk"));
+        assert!(host_matches("shop.com.cn", "pay.shop.com.cn"));
+        assert!(is_safe_autofill_url("http://[::1]:8080/login"));
+        let (origin, host) = normalize_vault_origin_and_host("http://[::1]:8080/login").expect("ipv6");
+        assert_eq!(origin, "http://[::1]:8080");
+        assert_eq!(host, "::1");
     }
 }

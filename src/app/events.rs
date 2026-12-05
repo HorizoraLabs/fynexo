@@ -173,6 +173,16 @@ pub enum UserEvent {
         silent: bool,
         message: String,
     },
+    PopupBlocked {
+        win_id: usize,
+        source_host: String,
+        target_url: String,
+    },
+    PageBlockedHostsResult {
+        win_id: usize,
+        host: String,
+        items: Vec<crate::adblock::BlockedHostItem>,
+    },
     #[cfg(target_os = "android")]
     AndroidCloudSyncHttp {
         action: String,

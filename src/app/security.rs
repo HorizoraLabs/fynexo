@@ -244,6 +244,7 @@ fn is_content_tab_allowed_command(cmd: &str) -> bool {
             | "VAULT_CHECK_ORIGIN"
             | "VAULT_CAPTURE_SUBMIT"
             | "ADBLOCK_ADD_COSMETIC_RULE"
+            | "POPUP_BLOCKED"
             | "BOSS_KEY_TOGGLE"
             | "SET_SELECTION_TRANSLATE_LANG"
     )
@@ -339,6 +340,15 @@ fn is_hud_allowed_command(cmd: &str) -> bool {
             | "VAULT_SAVE_DECISION"
             | "ADBLOCK_ADD_COSMETIC_RULE"
             | "ADBLOCK_REMOVE_COSMETIC_RULE"
+            | "POPUP_BLOCKED"
+            | "SHIELD_ALLOW_POPUP_ONCE"
+            | "SHIELD_TRUST_POPUP_SITE"
+            | "SHIELD_TOGGLE_WHITELIST"
+            | "SHIELD_ALLOW_THIRD_PARTY_HOST"
+            | "GET_PAGE_BLOCKED_HOSTS"
+            | "SHIELD_ADD_BLACKLIST"
+            | "SHIELD_REMOVE_BLACKLIST"
+            | "SHIELD_ADD_CONTENT_ALLOW"
             | "GET_TABS"
             | "PATCH_HUD_PREFS"
             | "GET_CONFIG"
@@ -443,6 +453,7 @@ fn is_exact_internal_target(lower: &str) -> bool {
         "fynexo://history",
         "fynexo://bookmarks",
         "fynexo://downloads",
+        "fynexo://blocked",
     ] {
         if let Some(rest) = lower.strip_prefix(prefix) {
             if rest.is_empty()
@@ -554,6 +565,7 @@ pub fn resolve_internal_route(host: &str, path: &str) -> Option<&'static str> {
         "history" => Some("history"),
         "bookmarks" => Some("bookmarks"),
         "downloads" => Some("downloads"),
+        "blocked" => Some("blocked"),
         "" | "newtab" => Some("newtab"),
         "hud" => Some("hud"),
         _ => None,

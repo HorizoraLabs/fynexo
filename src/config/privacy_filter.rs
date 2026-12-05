@@ -14,8 +14,131 @@ use std::sync::OnceLock;
 use super::app::AppConfig;
 
 static ADULT_DOMAIN_SET: OnceLock<HashSet<&'static str>> = OnceLock::new();
+static VERIFIED_ADULT_SET: OnceLock<HashSet<&'static str>> = OnceLock::new();
+static GAMBLING_DOMAIN_SET: OnceLock<HashSet<&'static str>> = OnceLock::new();
 
-const ADULT_TLDS: &[&str] = &["xxx", "adult", "porn", "sex", "sexy"];
+const ADULT_TLDS: &[&str] = &["xxx", "adult", "porn", "sex", "sexy", "cam", "cams"];
+const GAMBLING_TLDS: &[&str] = &["bet", "casino", "poker", "bingo", "lotto"];
+
+/// Curated mainstream, established HTTPS 18+ platforms allowed under `"moderate"`
+/// (Verified Only) content filter mode while unverified adult sites & all gambling sites are blocked.
+pub const VERIFIED_ADULT_DOMAINS: &[&str] = &[
+    "pornhub.com",
+    "xvideos.com",
+    "xhamster.com",
+    "onlyfans.com",
+    "fansly.com",
+    "dlsite.com",
+    "dmm.co.jp",
+    "fanza.co.jp",
+    "e-hentai.org",
+    "exhentai.org",
+    "nhentai.net",
+    "danbooru.donmai.us",
+    "gelbooru.com",
+    "hanime.tv",
+    "fakku.net",
+    "chaturbate.com",
+    "redgifs.com",
+    "literotica.com",
+    "javdb.com",
+    "javlibrary.com",
+    "missav.ws",
+    "missav.ai",
+    "rule34.xxx",
+    "e621.net",
+    "furaffinity.net",
+    "nutaku.net",
+    "f95zone.to",
+];
+
+/// Curated gambling, online casino, sportsbook, and betting domains (always blocked in
+/// `"moderate"` and `"strict"` content filter modes).
+pub const CURATED_GAMBLING_DOMAINS: &[&str] = &[
+    "stake.com",
+    "stake.us",
+    "bet365.com",
+    "bet365.es",
+    "1xbet.com",
+    "22bet.com",
+    "betway.com",
+    "draftkings.com",
+    "fanduel.com",
+    "pokerstars.com",
+    "888casino.com",
+    "888poker.com",
+    "888sport.com",
+    "williamhill.com",
+    "ladbrokes.com",
+    "bwin.com",
+    "unibet.com",
+    "pinnacle.com",
+    "bovada.lv",
+    "roobet.com",
+    "bc.game",
+    "rollbit.com",
+    "duelbits.com",
+    "cloudbet.com",
+    "betfair.com",
+    "paddypower.com",
+    "skybet.com",
+    "coral.co.uk",
+    "betmgm.com",
+    "caesars.com",
+    "bodog.eu",
+    "mybookie.ag",
+    "betonline.ag",
+    "sportsbet.com.au",
+    "tab.com.au",
+    "188bet.com",
+    "dafabet.com",
+    "fun88.com",
+    "w88.com",
+    "m88.com",
+    "sbobet.com",
+    "vbet.com",
+    "melbet.com",
+    "mostbet.com",
+    "parimatch.com",
+    "betwinner.com",
+    "linebet.com",
+    "megapari.com",
+    "1win.pro",
+    "1win.com",
+    "casumo.com",
+    "leovegas.com",
+    "mrgreen.com",
+    "rizk.com",
+    "bitstarz.com",
+    "7bitcasino.com",
+    "fortunejack.com",
+    "mbitcasino.io",
+    "vulkanvegas.com",
+    "ggpoker.com",
+    "partypoker.com",
+    "betsson.com",
+    "betsafe.com",
+    "nordicbet.com",
+    "betclic.com",
+    "winamax.fr",
+    "marathonbet.com",
+    "fonbet.com",
+    "leon.bet",
+    "pin-up.casino",
+    "pin-up.bet",
+    "k8.io",
+    "shuffle.com",
+    "gamdom.com",
+    "csgoroll.com",
+    "csgoempire.com",
+    "clash.gg",
+    "rainbet.com",
+    "metaspins.com",
+    "wild.io",
+    "jackbit.com",
+    "sportsbet.io",
+    "bitcasino.io",
+];
 
 const CURATED_ADULT_DOMAINS: &[&str] = &[
     // Major adult video platforms
@@ -191,6 +314,313 @@ const CURATED_ADULT_DOMAINS: &[&str] = &[
 
 fn adult_domains() -> &'static HashSet<&'static str> {
     ADULT_DOMAIN_SET.get_or_init(|| CURATED_ADULT_DOMAINS.iter().copied().collect())
+}
+
+fn verified_adult_domains() -> &'static HashSet<&'static str> {
+    VERIFIED_ADULT_SET.get_or_init(|| VERIFIED_ADULT_DOMAINS.iter().copied().collect())
+}
+
+fn gambling_domains() -> &'static HashSet<&'static str> {
+    GAMBLING_DOMAIN_SET.get_or_init(|| CURATED_GAMBLING_DOMAINS.iter().copied().collect())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContentCategory {
+    Safe,
+    VerifiedAdult,
+    UnverifiedAdult,
+    Gambling,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContentAccessDecision {
+    Allow,
+    BlockBlacklist,
+    BlockGambling,
+    BlockAdultUnverified,
+    BlockAdultStrict,
+}
+
+impl ContentAccessDecision {
+    pub fn is_blocked(self) -> bool {
+        !matches!(self, Self::Allow)
+    }
+
+    pub fn reason_code(self) -> &'static str {
+        match self {
+            Self::Allow => "",
+            Self::BlockBlacklist => "blacklist",
+            Self::BlockGambling => "gambling",
+            Self::BlockAdultUnverified => "adult_unverified",
+            Self::BlockAdultStrict => "adult_strict",
+        }
+    }
+}
+
+fn domain_set_contains_host(host: &str, set: &HashSet<&'static str>) -> bool {
+    let mut current = host;
+    loop {
+        if set.contains(current) {
+            return true;
+        }
+        match current.find('.') {
+            Some(dot) => {
+                let next = &current[dot + 1..];
+                if !next.contains('.') {
+                    break;
+                }
+                current = next;
+            }
+            None => break,
+        }
+    }
+    false
+}
+
+fn owned_set_contains_host(host: &str, set: &HashSet<String>) -> bool {
+    if set.is_empty() || host.is_empty() {
+        return false;
+    }
+    let mut current = host;
+    loop {
+        if set.contains(current) {
+            return true;
+        }
+        match current.find('.') {
+            Some(dot) => {
+                let next = &current[dot + 1..];
+                if !next.contains('.') {
+                    break;
+                }
+                current = next;
+            }
+            None => break,
+        }
+    }
+    false
+}
+
+fn host_matches_gambling_heuristic(host: &str) -> bool {
+    if let Some(tld) = host.rsplit('.').next() {
+        if GAMBLING_TLDS.contains(&tld) {
+            return true;
+        }
+    }
+    if domain_set_contains_host(host, gambling_domains()) {
+        return true;
+    }
+    // Check individual DNS labels for unmistakable gambling keywords (never matches "alphabet" or "better").
+    for label in host.split('.') {
+        if label.is_empty() {
+            continue;
+        }
+        const STRONG_GAMBLING_SUBSTR: &[&str] = &[
+            "casino",
+            "gambling",
+            "sportsbook",
+            "baccarat",
+            "roulette",
+            "jackpot",
+            "slotmachine",
+            "onlinebet",
+            "betting",
+            "bocai",
+            "duchang",
+            "qipai",
+            "xiazhu",
+            "kaiyun",
+            "leyubet",
+        ];
+        if STRONG_GAMBLING_SUBSTR.iter().any(|kw| label.contains(kw)) {
+            return true;
+        }
+        // Match numeric betting brand patterns like "bet365", "bet88", "188bet", "1xbet", "bet999", "win888"
+        if let Some(rest) = label.strip_prefix("bet") {
+            if !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()) {
+                return true;
+            }
+        }
+        if let Some(prefix) = label.strip_suffix("bet") {
+            if !prefix.is_empty()
+                && prefix.bytes().any(|b| b.is_ascii_digit())
+                && prefix.bytes().all(|b| b.is_ascii_alphanumeric())
+            {
+                return true;
+            }
+        }
+        if let Some(rest) = label.strip_prefix("slots") {
+            if rest.is_empty() || rest.bytes().all(|b| b.is_ascii_digit()) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn host_matches_unverified_adult_heuristic(host: &str) -> bool {
+    // Check DNS labels for unmistakable explicit adult brand/trap tokens (zero false positives
+    // on geographic/academic/medical words like essex, sussex, scunthorpe, mayoclinic, etc.).
+    const STRONG_ADULT_SUBSTR: &[&str] = &[
+        "porn",
+        "hentai",
+        "xvideo",
+        "xnxx",
+        "xhamster",
+        "javhd",
+        "javbus",
+        "javfree",
+        "javmost",
+        "sexcam",
+        "camgirl",
+        "livecam",
+        "stripchat",
+        "chaturbate",
+        "bongacams",
+        "adultvideo",
+        "nsfw",
+        "erotic",
+        "sexvideo",
+        "sexhd",
+        "fuck",
+        "milf",
+        "shemale",
+        "blowjob",
+        "handjob",
+        "creampie",
+        "gangbang",
+        "nudevideo",
+        "freeuse",
+        "camwhore",
+        "booru",
+    ];
+    for label in host.split('.') {
+        if label.is_empty() {
+            continue;
+        }
+        if STRONG_ADULT_SUBSTR.iter().any(|kw| label.contains(kw)) {
+            return true;
+        }
+        // Exact label match for "xxx" or "r18"
+        if matches!(label, "xxx" | "r18" | "18av" | "av18" | "sexgames") {
+            return true;
+        }
+    }
+    false
+}
+
+/// Classifies a normalized lowercase hostname into Safe / VerifiedAdult / UnverifiedAdult / Gambling.
+pub fn classify_content_category(host: &str) -> ContentCategory {
+    let clean = host.trim().to_ascii_lowercase();
+    let clean = clean.trim_end_matches('.');
+    if clean.is_empty() || clean == "localhost" || clean == "fynexo.localhost" {
+        return ContentCategory::Safe;
+    }
+    if host_matches_gambling_heuristic(clean) {
+        return ContentCategory::Gambling;
+    }
+    if domain_set_contains_host(clean, verified_adult_domains()) {
+        return ContentCategory::VerifiedAdult;
+    }
+    if host_is_builtin_adult(clean) || host_matches_unverified_adult_heuristic(clean) {
+        return ContentCategory::UnverifiedAdult;
+    }
+    ContentCategory::Safe
+}
+
+/// Evaluates whether a URL may be visited under the active Site Blacklist, Content Safety Filter,
+/// and optional community Gambling / Adult subscription domain sets.
+/// - `site_blacklist` ALWAYS takes highest priority (completely blocks access regardless of mode).
+/// - `content_filter_mode`:
+///   - `"off"`: unrestricted (allows all 18+ and gambling sites).
+///   - `"moderate"` (default): blocks gambling (built-in + subscribed) & unverified 18+ sites
+///     (built-in + subscribed + RTA meta); allows safe sites, built-in verified 18+ platforms,
+///     and user `content_allowlist`.
+///   - `"strict"`: blocks ALL 18+ (verified + unverified + subscribed + RTA meta) and ALL gambling sites.
+pub fn evaluate_site_access_with_lists(
+    url: &str,
+    nsfw_meta: bool,
+    content_filter_mode: &str,
+    site_blacklist: &HashSet<String>,
+    content_allowlist: &HashSet<String>,
+    sub_gambling: &HashSet<String>,
+    sub_adult: &HashSet<String>,
+) -> ContentAccessDecision {
+    let Some(host) = extract_host(url) else {
+        return ContentAccessDecision::Allow;
+    };
+    if host == "fynexo.localhost" || host == "localhost" || host == "127.0.0.1" {
+        return ContentAccessDecision::Allow;
+    }
+
+    // 1. User Site Blacklist always wins — completely blocks access.
+    if owned_set_contains_host(&host, site_blacklist) {
+        return ContentAccessDecision::BlockBlacklist;
+    }
+
+    // 2. Content Safety Filter
+    let mode = AppConfig::normalize_content_filter_mode(content_filter_mode);
+    if mode == "off" {
+        return ContentAccessDecision::Allow;
+    }
+
+    let cat = classify_content_category(&host);
+    let in_sub_gambling = owned_set_contains_host(&host, sub_gambling);
+    let in_sub_adult = owned_set_contains_host(&host, sub_adult);
+
+    match mode {
+        "strict" => {
+            if matches!(cat, ContentCategory::Gambling) || in_sub_gambling {
+                ContentAccessDecision::BlockGambling
+            } else if matches!(
+                cat,
+                ContentCategory::VerifiedAdult | ContentCategory::UnverifiedAdult
+            ) || in_sub_adult
+                || nsfw_meta
+            {
+                ContentAccessDecision::BlockAdultStrict
+            } else {
+                ContentAccessDecision::Allow
+            }
+        }
+        _ => {
+            // "moderate" (default): user allowlist & verified 18+ platforms take priority over community adult lists;
+            // gambling (built-in or subscribed) and unverified 18+ (built-in, subscribed, or RTA meta) are blocked.
+            if owned_set_contains_host(&host, content_allowlist) {
+                return ContentAccessDecision::Allow;
+            }
+            if matches!(cat, ContentCategory::Gambling) || in_sub_gambling {
+                return ContentAccessDecision::BlockGambling;
+            }
+            if matches!(cat, ContentCategory::VerifiedAdult) {
+                return ContentAccessDecision::Allow;
+            }
+            if matches!(cat, ContentCategory::UnverifiedAdult) || in_sub_adult || nsfw_meta {
+                ContentAccessDecision::BlockAdultUnverified
+            } else {
+                ContentAccessDecision::Allow
+            }
+        }
+    }
+}
+
+/// Convenience wrapper for `evaluate_site_access_with_lists` without external subscription sets.
+pub fn evaluate_site_access(
+    url: &str,
+    nsfw_meta: bool,
+    content_filter_mode: &str,
+    site_blacklist: &HashSet<String>,
+    content_allowlist: &HashSet<String>,
+) -> ContentAccessDecision {
+    let empty = HashSet::new();
+    evaluate_site_access_with_lists(
+        url,
+        nsfw_meta,
+        content_filter_mode,
+        site_blacklist,
+        content_allowlist,
+        &empty,
+        &empty,
+    )
 }
 
 /// Normalize a user-supplied domain rule (strips scheme, path, port, leading `*.` / `.` / `www.`).
@@ -521,5 +951,236 @@ mod tests {
             "sub.test.org:8443".to_string(),
         ]);
         assert_eq!(res, vec!["example.com".to_string(), "sub.test.org".to_string()]);
+    }
+
+    #[test]
+    fn content_filter_moderate_allows_verified_and_blocks_gambling_and_unverified_adult() {
+        let bl = HashSet::new();
+        let mut allow = HashSet::new();
+        allow.insert("custom-nsfw.example".to_string());
+
+        // Safe sites (including edge words like alphabet, better, essex, sussex) -> Allow
+        for safe_u in [
+            "https://github.com/horizoralabs/fynexo",
+            "https://alphabet.com/",
+            "https://better.com/",
+            "https://www.essex.ac.uk/",
+            "https://www.sussex.ac.uk/",
+            "https://www.mayoclinic.org/",
+            "https://www.youtube.com/watch?v=123",
+        ] {
+            assert_eq!(
+                evaluate_site_access(safe_u, false, "moderate", &bl, &allow),
+                ContentAccessDecision::Allow,
+                "false positive on {safe_u}"
+            );
+        }
+
+        // Gambling sites -> always blocked in moderate
+        for gamb_u in [
+            "https://stake.com/casino",
+            "https://www.bet365.com/",
+            "https://lucky.casino/slots",
+            "https://win.bet/sports",
+            "https://188bet.example.com/",
+            "https://my-supercasino.org/",
+        ] {
+            assert_eq!(
+                evaluate_site_access(gamb_u, false, "moderate", &bl, &allow),
+                ContentAccessDecision::BlockGambling,
+                "expected gambling block for {gamb_u}"
+            );
+        }
+
+        // Verified 18+ platforms -> allowed in moderate
+        for ver_u in [
+            "https://www.pornhub.com/",
+            "https://www.dlsite.com/home/",
+            "https://nhentai.net/g/1/",
+        ] {
+            assert_eq!(
+                evaluate_site_access(ver_u, false, "moderate", &bl, &allow),
+                ContentAccessDecision::Allow,
+                "verified 18+ should be allowed in moderate: {ver_u}"
+            );
+        }
+
+        // Unverified 18+ sites & RTA meta -> blocked in moderate
+        for unver_u in [
+            "https://sketchy-trap.xxx/watch",
+            "https://91porn.com/index.php",
+            "https://free-javhd-pop.xyz/",
+        ] {
+            assert_eq!(
+                evaluate_site_access(unver_u, false, "moderate", &bl, &allow),
+                ContentAccessDecision::BlockAdultUnverified,
+                "unverified 18+ should be blocked in moderate: {unver_u}"
+            );
+        }
+        assert_eq!(
+            evaluate_site_access("https://unknown-indie.example/", true, "moderate", &bl, &allow),
+            ContentAccessDecision::BlockAdultUnverified
+        );
+        // User content allowlist permits domain in moderate
+        assert_eq!(
+            evaluate_site_access("https://custom-nsfw.example/gallery", true, "moderate", &bl, &allow),
+            ContentAccessDecision::Allow
+        );
+    }
+
+    #[test]
+    fn content_filter_strict_blocks_all_adult_and_gambling() {
+        let bl = HashSet::new();
+        let mut allow = HashSet::new();
+        allow.insert("pornhub.com".to_string());
+
+        assert_eq!(
+            evaluate_site_access("https://www.pornhub.com/", false, "strict", &bl, &allow),
+            ContentAccessDecision::BlockAdultStrict
+        );
+        assert_eq!(
+            evaluate_site_access("https://www.dlsite.com/", false, "strict", &bl, &allow),
+            ContentAccessDecision::BlockAdultStrict
+        );
+        assert_eq!(
+            evaluate_site_access("https://sketchy.xxx/", false, "strict", &bl, &allow),
+            ContentAccessDecision::BlockAdultStrict
+        );
+        assert_eq!(
+            evaluate_site_access("https://unknown-site.example/", true, "strict", &bl, &allow),
+            ContentAccessDecision::BlockAdultStrict
+        );
+        assert_eq!(
+            evaluate_site_access("https://bet365.com/", false, "strict", &bl, &allow),
+            ContentAccessDecision::BlockGambling
+        );
+        assert_eq!(
+            evaluate_site_access("https://docs.rs/", false, "strict", &bl, &allow),
+            ContentAccessDecision::Allow
+        );
+    }
+
+    #[test]
+    fn content_filter_off_and_site_blacklist_precedence() {
+        let mut bl = HashSet::new();
+        bl.insert("blocked-forever.example".to_string());
+        let allow = HashSet::new();
+
+        // Mode off allows adult and gambling
+        assert_eq!(
+            evaluate_site_access("https://bet365.com/", false, "off", &bl, &allow),
+            ContentAccessDecision::Allow
+        );
+        assert_eq!(
+            evaluate_site_access("https://sketchy.xxx/", true, "off", &bl, &allow),
+            ContentAccessDecision::Allow
+        );
+        // Site Blacklist ALWAYS blocks even in "off" mode and matches subdomains
+        assert_eq!(
+            evaluate_site_access("https://sub.blocked-forever.example/page", false, "off", &bl, &allow),
+            ContentAccessDecision::BlockBlacklist
+        );
+    }
+
+    #[test]
+    fn community_gambling_and_adult_lists_integrate_with_moderate_and_strict() {
+        let bl = HashSet::new();
+        let allow = HashSet::new();
+        let mut sub_gambling = HashSet::new();
+        sub_gambling.insert("xk928a.top".to_string());
+        let mut sub_adult = HashSet::new();
+        sub_adult.insert("z8812q.xyz".to_string());
+        sub_adult.insert("pornhub.com".to_string()); // overlaps with verified 18+
+
+        // Gibberish community gambling domain blocked in moderate & strict, allowed in off
+        assert_eq!(
+            evaluate_site_access_with_lists(
+                "https://www.xk928a.top/lobby",
+                false,
+                "moderate",
+                &bl,
+                &allow,
+                &sub_gambling,
+                &sub_adult
+            ),
+            ContentAccessDecision::BlockGambling
+        );
+        assert_eq!(
+            evaluate_site_access_with_lists(
+                "https://www.xk928a.top/lobby",
+                false,
+                "strict",
+                &bl,
+                &allow,
+                &sub_gambling,
+                &sub_adult
+            ),
+            ContentAccessDecision::BlockGambling
+        );
+        assert_eq!(
+            evaluate_site_access_with_lists(
+                "https://www.xk928a.top/lobby",
+                false,
+                "off",
+                &bl,
+                &allow,
+                &sub_gambling,
+                &sub_adult
+            ),
+            ContentAccessDecision::Allow
+        );
+
+        // Gibberish community adult domain blocked in moderate & strict
+        assert_eq!(
+            evaluate_site_access_with_lists(
+                "https://z8812q.xyz/video",
+                false,
+                "moderate",
+                &bl,
+                &allow,
+                &sub_gambling,
+                &sub_adult
+            ),
+            ContentAccessDecision::BlockAdultUnverified
+        );
+        assert_eq!(
+            evaluate_site_access_with_lists(
+                "https://z8812q.xyz/video",
+                false,
+                "strict",
+                &bl,
+                &allow,
+                &sub_gambling,
+                &sub_adult
+            ),
+            ContentAccessDecision::BlockAdultStrict
+        );
+
+        // Verified 18+ platform remains ALLOWED in moderate even when listed in community NSFW list,
+        // and remains BLOCKED in strict
+        assert_eq!(
+            evaluate_site_access_with_lists(
+                "https://www.pornhub.com/",
+                false,
+                "moderate",
+                &bl,
+                &allow,
+                &sub_gambling,
+                &sub_adult
+            ),
+            ContentAccessDecision::Allow
+        );
+        assert_eq!(
+            evaluate_site_access_with_lists(
+                "https://www.pornhub.com/",
+                false,
+                "strict",
+                &bl,
+                &allow,
+                &sub_gambling,
+                &sub_adult
+            ),
+            ContentAccessDecision::BlockAdultStrict
+        );
     }
 }

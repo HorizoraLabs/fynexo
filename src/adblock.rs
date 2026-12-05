@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, RwLock};
 use std::time::SystemTime;
 
@@ -12,7 +12,198 @@ use crate::config::{
 };
 
 static ADBLOCK_ENABLED: AtomicBool = AtomicBool::new(true);
+static POPUP_BLOCKER_ENABLED: AtomicBool = AtomicBool::new(true);
+static STRICT_THIRD_PARTY_ENABLED: AtomicBool = AtomicBool::new(true);
+/// 0 = off (unrestricted), 1 = moderate (default: verified 18+ + allowlist, block gambling & unverified 18+), 2 = strict (safe only)
+static CONTENT_FILTER_MODE: AtomicU8 = AtomicU8::new(1);
 static BLOCKED_COUNT: AtomicUsize = AtomicUsize::new(0);
+
+/// Built-in curated safe third-party CDN, media, font, auth, captcha, and payment root domains.
+/// Used by Allowlist-First Shield (`adblock_strict_third_party`) so normal websites keep full
+/// functionality while unknown/rotating third-party ad/popunder/tracker scripts & fetches are
+/// blocked by default without requiring the user to maintain a blocklist.
+pub const SAFE_THIRD_PARTY_DOMAINS: &[&str] = &[
+    // Google / YouTube / Fonts / Captcha (note: ad endpoints like youtube.com/pagead/* & doubleclick.net are still blocked first)
+    "google.com",
+    "youtube.com",
+    "gstatic.com",
+    "googleapis.com",
+    "googleusercontent.com",
+    "ggpht.com",
+    "ytimg.com",
+    "googlevideo.com",
+    "youtube-nocookie.com",
+    "recaptcha.net",
+    "gvt1.com",
+    "gvt2.com",
+    "firebaseapp.com",
+    "firebasestorage.googleapis.com",
+    // GitHub / GitLab / Dev CDNs
+    "github.com",
+    "githubassets.com",
+    "githubusercontent.com",
+    "gitlab-static.net",
+    "jsdelivr.net",
+    "unpkg.com",
+    "esm.sh",
+    "esm.run",
+    "skypack.dev",
+    "cdnjs.cloudflare.com",
+    "cloudflare.com",
+    "challenges.cloudflare.com",
+    "hcaptcha.com",
+    "bootstrapcdn.com",
+    "fontawesome.com",
+    "jquery.com",
+    "tailwindcss.com",
+    "bootcdn.net",
+    "staticfile.org",
+    "loli.net",
+    "npmmirror.com",
+    // Cloud storage & global CDNs
+    "cloudfront.net",
+    "amazonaws.com",
+    "akamaized.net",
+    "akamaihd.net",
+    "akamai.net",
+    "fastly.net",
+    "fastlylb.net",
+    "azureedge.net",
+    "msecnd.net",
+    "aspnetcdn.com",
+    "windows.net",
+    "b-cdn.net",
+    "bunny.net",
+    "imgix.net",
+    "cloudinary.com",
+    "kxcdn.net",
+    "stackpathcdn.com",
+    "edgecastcdn.net",
+    "hwcdn.net",
+    "r2.dev",
+    "digitaloceanspaces.com",
+    "pages.dev",
+    "vercel.app",
+    "netlify.app",
+    // Major platforms & social media assets
+    "fbcdn.net",
+    "cdninstagram.com",
+    "twimg.com",
+    "redd.it",
+    "redditstatic.com",
+    "redditmedia.com",
+    "wikimedia.org",
+    "wikipedia.org",
+    "vimeocdn.com",
+    "vimeo.com",
+    "nflxvideo.net",
+    "nflxext.com",
+    "nflximg.net",
+    "scdn.co",
+    "spotifycdn.com",
+    "discordapp.com",
+    "discordapp.net",
+    "discord.gg",
+    "steamstatic.com",
+    "steamcontent.com",
+    "twitchcdn.net",
+    "jtvnw.net",
+    "ttvnw.net",
+    "mzstatic.com",
+    "apple.com",
+    "cdn-apple.com",
+    "icloud.com",
+    "s-microsoft.com",
+    "office.net",
+    "live.com",
+    "microsoft.com",
+    "microsoftonline.com",
+    "gravatar.com",
+    "imgur.com",
+    "wp.com",
+    "wordpress.com",
+    "typekit.net",
+    "shopifycdn.com",
+    "squarespace-cdn.com",
+    "wixstatic.com",
+    "website-files.com",
+    "algolia.net",
+    "algolianet.com",
+    "mapbox.com",
+    "openstreetmap.org",
+    "slack-edge.com",
+    "slack-imgs.com",
+    "atl-paas.net",
+    "atlassian.net",
+    // Auth & Payments
+    "stripe.com",
+    "stripecdn.com",
+    "paypal.com",
+    "paypalobjects.com",
+    "alipayobjects.com",
+    "alipay.com",
+    "auth0.com",
+    "clerk.accounts.dev",
+    "okta.com",
+    "appleid.apple.com",
+    // CJK / APAC major platform asset CDNs
+    "bilibili.com",
+    "qq.com",
+    "hdslb.com",
+    "bilivideo.com",
+    "bilivideo.cn",
+    "biliapi.net",
+    "biliapi.com",
+    "alicdn.com",
+    "aliyuncs.com",
+    "tbcdn.cn",
+    "taobaocdn.com",
+    "gtimg.com",
+    "qpic.cn",
+    "myqcloud.com",
+    "qcloud.com",
+    "bdstatic.com",
+    "bcebos.com",
+    "byteimg.com",
+    "bytecdn.cn",
+    "pstatp.com",
+    "douyinpic.com",
+    "douyinvod.com",
+    "tiktokcdn.com",
+    "tiktokv.com",
+    "muscdn.com",
+    "sinaimg.cn",
+    "weibocdn.com",
+    "zhimg.com",
+    "xhscdn.com",
+    "126.net",
+    "127.net",
+    "360buyimg.com",
+    "pddpic.com",
+    "meituan.net",
+    "dpfile.com",
+    "doubanio.com",
+    "csdnimg.cn",
+    "cnblogscdn.com",
+    "qiniucdn.com",
+    "qnssl.com",
+    "upyun.com",
+    "ksyun.com",
+    "pximg.net",
+    "nimg.jp",
+    "yimg.com",
+    "pstatic.net",
+    "kakaocdn.net",
+    "daumcdn.net",
+    "line-scdn.net",
+    "media-amazon.com",
+    "images-amazon.com",
+    "ebayimg.com",
+    "ebaystatic.com",
+    "dmcdn.net",
+    "mozilla.net",
+    "mozilla.org",
+];
 
 /// Curated zero-false-positive advertising, popunder, and telemetry root domains.
 /// Never includes CDNs, auth providers, video streams, or font hosts.
@@ -83,6 +274,18 @@ pub const AD_DOMAINS: &[&str] = &[
     "miaozhen.com",
 ];
 
+fn default_sub_kind() -> String {
+    "adblock".to_string()
+}
+
+pub fn normalize_subscription_kind(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "gambling" | "bet" => "gambling",
+        "adult" | "nsfw" | "18+" => "adult",
+        _ => "adblock",
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
 #[serde(default)]
 pub struct AdblockSubscription {
@@ -97,6 +300,9 @@ pub struct AdblockSubscription {
     pub last_error: String,
     #[serde(default)]
     pub builtin: bool,
+    /// Subscription category: `"adblock"` (default) | `"gambling"` | `"adult"`.
+    #[serde(default = "default_sub_kind")]
+    pub kind: String,
 }
 
 pub fn default_adblock_subscriptions() -> Vec<AdblockSubscription> {
@@ -111,6 +317,7 @@ pub fn default_adblock_subscriptions() -> Vec<AdblockSubscription> {
             last_updated: 0,
             last_error: String::new(),
             builtin: true,
+            kind: "adblock".to_string(),
         },
         AdblockSubscription {
             id: "easylist".to_string(),
@@ -122,6 +329,7 @@ pub fn default_adblock_subscriptions() -> Vec<AdblockSubscription> {
             last_updated: 0,
             last_error: String::new(),
             builtin: true,
+            kind: "adblock".to_string(),
         },
         AdblockSubscription {
             id: "easyprivacy".to_string(),
@@ -133,6 +341,7 @@ pub fn default_adblock_subscriptions() -> Vec<AdblockSubscription> {
             last_updated: 0,
             last_error: String::new(),
             builtin: true,
+            kind: "adblock".to_string(),
         },
         AdblockSubscription {
             id: "easylist_china".to_string(),
@@ -144,6 +353,31 @@ pub fn default_adblock_subscriptions() -> Vec<AdblockSubscription> {
             last_updated: 0,
             last_error: String::new(),
             builtin: true,
+            kind: "adblock".to_string(),
+        },
+        AdblockSubscription {
+            id: "hagezi_gambling".to_string(),
+            name: "HaGeZi Gambling Blocklist (社区赌博网站拦截库)".to_string(),
+            url: "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/domains/gambling.mini.txt".to_string(),
+            enabled: true,
+            rule_count: 0,
+            cosmetic_count: 0,
+            last_updated: 0,
+            last_error: String::new(),
+            builtin: true,
+            kind: "gambling".to_string(),
+        },
+        AdblockSubscription {
+            id: "hagezi_nsfw".to_string(),
+            name: "HaGeZi NSFW / 18+ Blocklist (社区未验证 18+ 拦截库)".to_string(),
+            url: "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/domains/nsfw.txt".to_string(),
+            enabled: true,
+            rule_count: 0,
+            cosmetic_count: 0,
+            last_updated: 0,
+            last_error: String::new(),
+            builtin: true,
+            kind: "adult".to_string(),
         },
     ]
 }
@@ -157,6 +391,15 @@ pub struct AdblockConfig {
     pub cosmetic_rules: Vec<String>,
     #[serde(default = "default_adblock_subscriptions")]
     pub subscriptions: Vec<AdblockSubscription>,
+    /// Sites trusted to open popups / new windows freely.
+    #[serde(default)]
+    pub popup_allowed_domains: Vec<String>,
+    /// Site Blacklist: domains completely blocked from visiting/accessing at all.
+    #[serde(default)]
+    pub site_blacklist: Vec<String>,
+    /// Extra 18+ domains allowed under `"moderate"` (Verified Only) content filter mode.
+    #[serde(default)]
+    pub content_filter_allowlist: Vec<String>,
 }
 
 impl Default for AdblockConfig {
@@ -166,6 +409,9 @@ impl Default for AdblockConfig {
             whitelisted_domains: Vec::new(),
             cosmetic_rules: Vec::new(),
             subscriptions: default_adblock_subscriptions(),
+            popup_allowed_domains: Vec::new(),
+            site_blacklist: Vec::new(),
+            content_filter_allowlist: Vec::new(),
         }
     }
 }
@@ -293,6 +539,36 @@ impl AdblockConfig {
         }
         self.whitelisted_domains = clean_white;
 
+        let mut clean_popup = Vec::with_capacity(self.popup_allowed_domains.len());
+        for d in &self.popup_allowed_domains {
+            if let Some(norm) = normalize_domain_entry(d) {
+                if !clean_popup.contains(&norm) {
+                    clean_popup.push(norm);
+                }
+            }
+        }
+        self.popup_allowed_domains = clean_popup;
+
+        let mut clean_blacklist = Vec::with_capacity(self.site_blacklist.len());
+        for d in &self.site_blacklist {
+            if let Some(norm) = normalize_domain_entry(d) {
+                if !clean_blacklist.contains(&norm) {
+                    clean_blacklist.push(norm);
+                }
+            }
+        }
+        self.site_blacklist = clean_blacklist;
+
+        let mut clean_content_allow = Vec::with_capacity(self.content_filter_allowlist.len());
+        for d in &self.content_filter_allowlist {
+            if let Some(norm) = normalize_domain_entry(d) {
+                if !clean_content_allow.contains(&norm) {
+                    clean_content_allow.push(norm);
+                }
+            }
+        }
+        self.content_filter_allowlist = clean_content_allow;
+
         let mut clean_cosmetic = Vec::with_capacity(self.cosmetic_rules.len());
         for r in &self.cosmetic_rules {
             if let Some(norm) = sanitize_cosmetic_rule(r) {
@@ -315,6 +591,9 @@ impl AdblockConfig {
             }
             self.subscriptions
                 .retain(|s| !s.id.trim().is_empty() && s.url.trim().starts_with("https://"));
+            for s in &mut self.subscriptions {
+                s.kind = normalize_subscription_kind(&s.kind).to_string();
+            }
         }
     }
 
@@ -391,12 +670,107 @@ impl AdblockConfig {
 struct DynamicAdblockState {
     custom_blocked: HashSet<String>,
     whitelisted: HashSet<String>,
+    popup_allowed: HashSet<String>,
+    site_blacklist: HashSet<String>,
+    content_filter_allowlist: HashSet<String>,
     sub_blocked: HashSet<String>,
     sub_exceptions: HashSet<String>,
+    sub_gambling: HashSet<String>,
+    sub_adult: HashSet<String>,
     sub_domain_cosmetic: HashMap<String, Vec<String>>,
     sub_cosmetic_exceptions: HashMap<String, HashSet<String>>,
     user_domain_cosmetic: HashMap<String, Vec<String>>,
     user_global_cosmetic: Vec<String>,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub struct BlockedHostItem {
+    pub host: String,
+    pub count: usize,
+    pub reason: String,
+}
+
+static PAGE_BLOCKED_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+static PAGE_BLOCKED_HOSTS: LazyLock<RwLock<HashMap<String, (u64, Vec<BlockedHostItem>)>>> =
+    LazyLock::new(|| RwLock::new(HashMap::new()));
+
+/// Records a blocked subresource host against the active tab's page host so the Shield popover
+/// can inspect and allow individual false-positive third-party domains with 1 click.
+pub fn record_blocked_for_page(page_host: &str, req_host: &str, reason: &str) {
+    let page = page_host
+        .trim()
+        .to_ascii_lowercase()
+        .trim_start_matches("www.")
+        .to_string();
+    let target = req_host
+        .trim()
+        .to_ascii_lowercase()
+        .trim_start_matches("www.")
+        .to_string();
+    if page.is_empty() || target.is_empty() || page == "localhost" || page.starts_with("fynexo.") {
+        return;
+    }
+    let seq = PAGE_BLOCKED_SEQ.fetch_add(1, Ordering::Relaxed);
+    if let Ok(mut map) = PAGE_BLOCKED_HOSTS.write() {
+        if map.len() >= 32 && !map.contains_key(&page) {
+            if let Some(lru_key) = map
+                .iter()
+                .min_by_key(|(_, (s, _))| *s)
+                .map(|(k, _)| k.clone())
+            {
+                map.remove(&lru_key);
+            }
+        }
+        let (last_seq, entries) = map.entry(page).or_insert_with(|| (seq, Vec::new()));
+        *last_seq = seq;
+        if let Some(existing) = entries.iter_mut().find(|e| e.host == target) {
+            existing.count = existing.count.saturating_add(1);
+            if reason == "blacklist" || (reason == "ad" && existing.reason == "3p") {
+                existing.reason = reason.to_string();
+            }
+        } else if entries.len() < 24 {
+            entries.push(BlockedHostItem {
+                host: target,
+                count: 1,
+                reason: reason.to_string(),
+            });
+        }
+    }
+}
+
+/// Returns up to 12 recently blocked third-party/ad hosts on `page_host`, sorted by hit count desc.
+pub fn get_blocked_hosts_for_page(page_host: &str) -> Vec<BlockedHostItem> {
+    let page = page_host
+        .trim()
+        .to_ascii_lowercase()
+        .trim_start_matches("www.")
+        .to_string();
+    if page.is_empty() {
+        return Vec::new();
+    }
+    let mut list = PAGE_BLOCKED_HOSTS
+        .read()
+        .ok()
+        .and_then(|map| map.get(&page).map(|(_, v)| v.clone()))
+        .unwrap_or_default();
+    list.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.host.cmp(&b.host)));
+    list.truncate(12);
+    list
+}
+
+/// Clears recorded blocked hosts for a page (e.g. after whitelisting or reloading).
+pub fn clear_blocked_hosts_for_page(page_host: &str) {
+    let page = page_host
+        .trim()
+        .to_ascii_lowercase()
+        .trim_start_matches("www.")
+        .to_string();
+    if page.is_empty() {
+        return;
+    }
+    if let Ok(mut map) = PAGE_BLOCKED_HOSTS.write() {
+        map.remove(&page);
+    }
 }
 
 static ACTIVE_PAGE_HOST: LazyLock<RwLock<String>> = LazyLock::new(|| RwLock::new(String::new()));
@@ -495,6 +869,13 @@ pub fn parse_filter_list_text(text: &str) -> ParsedFilterList {
                     }
                 }
             }
+            continue;
+        }
+        // Plain one-domain-per-line format (HaGeZi / OISD `domains/*.txt`): `casino-xyz.top`
+        if !line.contains([' ', '\t', '/', '*', '$', '^', '@', '#', '!', '|']) {
+            if let Some(norm) = normalize_domain_entry(line) {
+                out.blocked_domains.insert(norm);
+            }
         }
     }
     out
@@ -503,6 +884,14 @@ pub fn parse_filter_list_text(text: &str) -> ParsedFilterList {
 static AD_DOMAIN_SET: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
     let mut set = HashSet::with_capacity(AD_DOMAINS.len() * 2);
     for &d in AD_DOMAINS {
+        set.insert(d);
+    }
+    set
+});
+
+static SAFE_THIRD_PARTY_SET: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
+    let mut set = HashSet::with_capacity(SAFE_THIRD_PARTY_DOMAINS.len() * 2);
+    for &d in SAFE_THIRD_PARTY_DOMAINS {
         set.insert(d);
     }
     set
@@ -525,6 +914,57 @@ pub fn set_enabled(enabled: bool) {
 #[inline]
 pub fn is_enabled() -> bool {
     ADBLOCK_ENABLED.load(Ordering::Relaxed)
+}
+
+#[inline]
+pub fn set_popup_blocker_enabled(enabled: bool) {
+    POPUP_BLOCKER_ENABLED.store(enabled, Ordering::Relaxed);
+}
+
+#[inline]
+pub fn is_popup_blocker_enabled() -> bool {
+    POPUP_BLOCKER_ENABLED.load(Ordering::Relaxed)
+}
+
+#[inline]
+pub fn set_strict_third_party_enabled(enabled: bool) {
+    let prev = STRICT_THIRD_PARTY_ENABLED.swap(enabled, Ordering::AcqRel);
+    if prev != enabled {
+        ADBLOCK_FILTER_GEN.fetch_add(1, Ordering::AcqRel);
+    }
+}
+
+#[inline]
+pub fn is_strict_third_party_enabled() -> bool {
+    STRICT_THIRD_PARTY_ENABLED.load(Ordering::Relaxed)
+}
+
+#[inline]
+pub fn set_content_filter_mode(mode: &str) {
+    let code = match crate::config::AppConfig::normalize_content_filter_mode(mode) {
+        "off" => 0,
+        "strict" => 2,
+        _ => 1,
+    };
+    CONTENT_FILTER_MODE.store(code, Ordering::Relaxed);
+}
+
+#[inline]
+pub fn content_filter_mode() -> &'static str {
+    match CONTENT_FILTER_MODE.load(Ordering::Relaxed) {
+        0 => "off",
+        2 => "strict",
+        _ => "moderate",
+    }
+}
+
+/// Syncs all shield/filter policy flags & proxy settings from `AppConfig` into lock-free state.
+pub fn sync_policy_from_config(cfg: &crate::config::AppConfig) {
+    set_enabled(cfg.adblock);
+    set_popup_blocker_enabled(cfg.popup_blocker);
+    set_strict_third_party_enabled(cfg.adblock_strict_third_party);
+    set_content_filter_mode(&cfg.content_filter_mode);
+    crate::app::sync::set_app_proxy(&cfg.proxy_mode, &cfg.proxy_server);
 }
 
 #[inline]
@@ -570,6 +1010,8 @@ fn compile_user_cosmetic(
 pub fn sync_dynamic_lists(cfg: &AdblockConfig) {
     let mut sub_blocked = HashSet::new();
     let mut sub_exceptions = HashSet::new();
+    let mut sub_gambling = HashSet::new();
+    let mut sub_adult = HashSet::new();
     let mut sub_domain_cosmetic: HashMap<String, Vec<String>> = HashMap::new();
     let mut sub_cosmetic_exceptions: HashMap<String, HashSet<String>> = HashMap::new();
 
@@ -580,18 +1022,28 @@ pub fn sync_dynamic_lists(cfg: &AdblockConfig) {
         let cache = AdblockConfig::subscription_cache_path(&sub.id);
         if let Ok(raw) = fs::read_to_string(&cache) {
             let parsed = parse_filter_list_text(&raw);
-            sub_blocked.extend(parsed.blocked_domains);
-            sub_exceptions.extend(parsed.exception_domains);
-            for (h, sels) in parsed.domain_cosmetic {
-                let entry = sub_domain_cosmetic.entry(h).or_default();
-                for s in sels {
-                    if entry.len() < 60 && !entry.iter().any(|x| x == &s) {
-                        entry.push(s);
+            match normalize_subscription_kind(&sub.kind) {
+                "gambling" => {
+                    sub_gambling.extend(parsed.blocked_domains);
+                }
+                "adult" => {
+                    sub_adult.extend(parsed.blocked_domains);
+                }
+                _ => {
+                    sub_blocked.extend(parsed.blocked_domains);
+                    sub_exceptions.extend(parsed.exception_domains);
+                    for (h, sels) in parsed.domain_cosmetic {
+                        let entry = sub_domain_cosmetic.entry(h).or_default();
+                        for s in sels {
+                            if entry.len() < 60 && !entry.iter().any(|x| x == &s) {
+                                entry.push(s);
+                            }
+                        }
+                    }
+                    for (h, ex) in parsed.cosmetic_exceptions {
+                        sub_cosmetic_exceptions.entry(h).or_default().extend(ex);
                     }
                 }
-            }
-            for (h, ex) in parsed.cosmetic_exceptions {
-                sub_cosmetic_exceptions.entry(h).or_default().extend(ex);
             }
         }
     }
@@ -609,18 +1061,43 @@ pub fn sync_dynamic_lists(cfg: &AdblockConfig) {
             .iter()
             .filter_map(|d| normalize_domain_entry(d))
             .collect();
+        let popup_allowed: HashSet<String> = cfg
+            .popup_allowed_domains
+            .iter()
+            .filter_map(|d| normalize_domain_entry(d))
+            .collect();
+        let site_blacklist: HashSet<String> = cfg
+            .site_blacklist
+            .iter()
+            .filter_map(|d| normalize_domain_entry(d))
+            .collect();
+        let content_filter_allowlist: HashSet<String> = cfg
+            .content_filter_allowlist
+            .iter()
+            .filter_map(|d| normalize_domain_entry(d))
+            .collect();
 
         let has_subs = !sub_blocked.is_empty();
         HAS_SUBSCRIPTION_DOMAINS.store(has_subs, Ordering::Relaxed);
         HAS_DYNAMIC_RULES.store(
-            !custom_blocked.is_empty() || !whitelisted.is_empty() || has_subs,
+            !custom_blocked.is_empty()
+                || !whitelisted.is_empty()
+                || !popup_allowed.is_empty()
+                || !site_blacklist.is_empty()
+                || !content_filter_allowlist.is_empty()
+                || has_subs,
             Ordering::Relaxed,
         );
         *guard = Arc::new(DynamicAdblockState {
             custom_blocked,
             whitelisted,
+            popup_allowed,
+            site_blacklist,
+            content_filter_allowlist,
             sub_blocked,
             sub_exceptions,
+            sub_gambling,
+            sub_adult,
             sub_domain_cosmetic,
             sub_cosmetic_exceptions,
             user_domain_cosmetic,
@@ -842,18 +1319,19 @@ pub fn set_active_page_url(url: &str) {
     }
 }
 
-/// Zero-allocation host extractor from an HTTP(S) URL.
+/// Zero-allocation host extractor from an HTTP(S) URL (handles IPv6 brackets like `[::1]:8080`).
 pub fn extract_host(url: &str) -> Option<&str> {
     let rest = url
         .strip_prefix("https://")
         .or_else(|| url.strip_prefix("http://"))?;
     let authority = rest.split(['/', '?', '#']).next()?;
     let host_port = authority.rsplit('@').next().unwrap_or(authority);
-    let host = host_port
-        .split(':')
-        .next()
-        .unwrap_or(host_port)
-        .trim_end_matches('.');
+    let host = if let Some(after_open) = host_port.strip_prefix('[') {
+        after_open.split(']').next().unwrap_or("")
+    } else {
+        host_port.split(':').next().unwrap_or(host_port)
+    }
+    .trim_end_matches('.');
     if host.is_empty() {
         None
     } else {
@@ -1024,6 +1502,179 @@ pub fn should_block_url(url: &str) -> bool {
     should_block_url_for_page(url, None)
 }
 
+/// Extracts the registrable domain (`eTLD+1`, handling common 2-label public suffixes like `.co.uk`,
+/// `.com.cn`, `.co.jp`, `.github.io`, `.pages.dev`) for reliable same-site vs third-party checks.
+pub fn registrable_domain(raw_host: &str) -> &str {
+    let host = raw_host.trim().trim_end_matches('.');
+    if host.is_empty() || !host.contains('.') {
+        return host;
+    }
+    // IPv4 literal — compare exact host
+    if host.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+        return host;
+    }
+    let parts: Vec<&str> = host.split('.').collect();
+    if parts.len() <= 2 {
+        return host;
+    }
+    let last2_start = host.len() - parts[parts.len() - 1].len() - parts[parts.len() - 2].len() - 1;
+    let last2 = &host[last2_start..];
+    const MULTI_PART_SUFFIXES: &[&str] = &[
+        "co.uk", "org.uk", "ac.uk", "gov.uk", "co.jp", "ne.jp", "or.jp", "ac.jp", "co.kr",
+        "com.cn", "net.cn", "org.cn", "gov.cn", "edu.cn", "com.tw", "org.tw", "com.hk",
+        "com.au", "net.au", "org.au", "com.br", "com.sg", "com.my", "co.nz", "co.in",
+        "com.mx", "com.tr", "com.ua", "com.vn", "co.th", "co.id", "co.za", "com.ar",
+        "github.io", "gitlab.io", "pages.dev", "vercel.app", "netlify.app", "web.app",
+    ];
+    if MULTI_PART_SUFFIXES.iter().any(|s| last2.eq_ignore_ascii_case(s)) {
+        let last3_start = last2_start - parts[parts.len() - 3].len() - 1;
+        &host[last3_start..]
+    } else {
+        last2
+    }
+}
+
+/// Returns true when two hosts share the same registrable site (`eTLD+1`).
+pub fn is_same_site(host_a: &str, host_b: &str) -> bool {
+    let a = host_a.trim().to_ascii_lowercase();
+    let b = host_b.trim().to_ascii_lowercase();
+    if a.is_empty() || b.is_empty() {
+        return false;
+    }
+    registrable_domain(&a) == registrable_domain(&b)
+}
+
+fn is_safe_third_party_host(lower_host: &str) -> bool {
+    let mut cur = lower_host;
+    loop {
+        if SAFE_THIRD_PARTY_SET.contains(cur) {
+            return true;
+        }
+        match cur.find('.') {
+            Some(idx) => {
+                cur = &cur[idx + 1..];
+                if !cur.contains('.') {
+                    break;
+                }
+            }
+            None => break,
+        }
+    }
+    false
+}
+
+/// Returns true when `page_host` is exempt from adblock (internal/localhost or user whitelist).
+pub fn is_page_whitelisted(page_host: &str) -> bool {
+    let clean = page_host.trim().to_ascii_lowercase();
+    if clean.is_empty() || clean == "localhost" || clean == "127.0.0.1" || clean.starts_with("fynexo.") {
+        return true;
+    }
+    if let Ok(guard) = DYNAMIC_ADBLOCK.read() {
+        matches_domain_set(&clean, &guard.whitelisted)
+    } else {
+        false
+    }
+}
+
+/// Returns true when `page_host` is trusted to open popups / new windows freely.
+pub fn is_popup_allowed_for_host(page_host: &str) -> bool {
+    let clean = page_host.trim().to_ascii_lowercase();
+    if clean.is_empty() || clean == "localhost" || clean == "127.0.0.1" || clean.starts_with("fynexo.") {
+        return true;
+    }
+    if let Ok(guard) = DYNAMIC_ADBLOCK.read() {
+        matches_domain_set(&clean, &guard.popup_allowed)
+            || matches_domain_set(&clean, &guard.whitelisted)
+    } else {
+        false
+    }
+}
+
+/// Returns true when `host` is in the user's Site Blacklist (completely inaccessible).
+pub fn is_site_blacklisted(host: &str) -> bool {
+    let clean = host.trim().to_ascii_lowercase();
+    if clean.is_empty() || clean == "localhost" || clean == "127.0.0.1" || clean.starts_with("fynexo.") {
+        return false;
+    }
+    if let Ok(guard) = DYNAMIC_ADBLOCK.read() {
+        matches_domain_set(&clean, &guard.site_blacklist)
+    } else {
+        false
+    }
+}
+
+/// Evaluates whether navigating to `url` is allowed under the Site Blacklist, Content Safety Filter,
+/// and any subscribed community Gambling / Adult domain lists.
+pub fn check_navigation_access(
+    url: &str,
+    nsfw_meta: bool,
+) -> crate::config::ContentAccessDecision {
+    let mode = content_filter_mode();
+    let snap = DYNAMIC_ADBLOCK.read().ok().map(|g| Arc::clone(&*g));
+    if let Some(s) = snap {
+        crate::config::evaluate_site_access_with_lists(
+            url,
+            nsfw_meta,
+            mode,
+            &s.site_blacklist,
+            &s.content_filter_allowlist,
+            &s.sub_gambling,
+            &s.sub_adult,
+        )
+    } else {
+        let empty = HashSet::new();
+        crate::config::evaluate_site_access(url, nsfw_meta, mode, &empty, &empty)
+    }
+}
+
+/// Allowlist-First Shield check for third-party subresources (`SCRIPT`, `XHR`, `FETCH`, `PING`, `OTHER`).
+/// When `adblock` AND `adblock_strict_third_party` are enabled, blocks any third-party host that is
+/// NOT same-site as `page_host`, NOT in the built-in Safe CDN/Infrastructure Allowlist, and NOT in
+/// the user's `whitelisted_domains`.
+pub fn should_block_third_party_subresource(url: &str, page_host: &str) -> bool {
+    if !is_enabled() || !is_strict_third_party_enabled() {
+        return false;
+    }
+    let page_lower = page_host.trim().to_ascii_lowercase();
+    if page_lower.is_empty()
+        || page_lower == "localhost"
+        || page_lower == "127.0.0.1"
+        || page_lower.starts_with("fynexo.")
+    {
+        return false;
+    }
+    let Some(req_host) = extract_host(url) else {
+        return false;
+    };
+    let req_lower = req_host.to_ascii_lowercase();
+    if req_lower.is_empty()
+        || req_lower == "localhost"
+        || req_lower == "127.0.0.1"
+        || req_lower.starts_with("fynexo.")
+    {
+        return false;
+    }
+    // Same-site first-party resource -> allowed (known ad paths already handled by should_block_url_for_page)
+    if is_same_site(&req_lower, &page_lower) {
+        return false;
+    }
+    // User whitelist (either current page OR target 3rd-party host) -> allowed
+    if let Ok(guard) = DYNAMIC_ADBLOCK.read() {
+        if !guard.whitelisted.is_empty()
+            && (matches_domain_set(&page_lower, &guard.whitelisted)
+                || matches_domain_set(&req_lower, &guard.whitelisted))
+        {
+            return false;
+        }
+    }
+    // Built-in safe CDN / auth / payment / platform asset host -> allowed
+    if is_safe_third_party_host(&req_lower) {
+        return false;
+    }
+    // Unknown third-party script/XHR/fetch/ping -> BLOCKED by default!
+    true
+}
+
 #[cfg(target_os = "windows")]
 pub fn sync_windows_custom_filters(webview: &wry::WebView, cfg: &AdblockConfig) {
     use webview2_com::Microsoft::Web::WebView2::Win32::{
@@ -1051,18 +1702,38 @@ pub fn sync_windows_custom_filters(webview: &wry::WebView, cfg: &AdblockConfig) 
                 );
             }
         }
-        // When subscription domain lists are active, register a targeted sub-resource wildcard
-        // (skipping DOCUMENT, MEDIA, FONT, STYLESHEET so page navigation & video streams pay zero IPC cost).
-        if has_subscription_domains() {
+        for domain in &cfg.site_blacklist {
+            if let Some(clean) = normalize_domain_entry(domain) {
+                let sub_pattern = HSTRING::from(format!("*://*.{}/*", clean));
+                let root_pattern = HSTRING::from(format!("*://{}/*", clean));
+                let _ = core_wv.AddWebResourceRequestedFilter(
+                    &sub_pattern,
+                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+                );
+                let _ = core_wv.AddWebResourceRequestedFilter(
+                    &root_pattern,
+                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+                );
+            }
+        }
+        // Register targeted sub-resource wildcards when subscription domain lists OR
+        // Allowlist-First Strict 3rd-Party Shield are active (skips DOCUMENT/MEDIA/FONT/STYLESHEET
+        // so top-level navigation and media streams pay zero IPC cost).
+        if has_subscription_domains() || is_strict_third_party_enabled() {
             for ctx in [
                 COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT,
-                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE,
                 COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST,
                 COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH,
                 COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING,
                 COREWEBVIEW2_WEB_RESOURCE_CONTEXT_OTHER,
             ] {
                 let _ = core_wv.AddWebResourceRequestedFilter(w!("*://*/*"), ctx);
+            }
+            if has_subscription_domains() {
+                let _ = core_wv.AddWebResourceRequestedFilter(
+                    w!("*://*/*"),
+                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE,
+                );
             }
         }
     }
@@ -1116,9 +1787,13 @@ pub fn attach_windows_adblock(
         let mut token: i64 = 0;
         let _ = core_wv.add_WebResourceRequested(
             &WebResourceRequestedEventHandler::create(Box::new(move |sender, args| {
-                if !is_enabled() {
-                    return Ok(());
-                }
+                use webview2_com::Microsoft::Web::WebView2::Win32::{
+                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH,
+                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_OTHER,
+                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING,
+                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT,
+                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST,
+                };
                 let Some(args) = args else {
                     return Ok(());
                 };
@@ -1126,6 +1801,26 @@ pub fn attach_windows_adblock(
                 let mut uri_pwstr = PWSTR::null();
                 req.Uri(&mut uri_pwstr)?;
                 let uri = take_pwstr(uri_pwstr);
+
+                // 1. User Site Blacklist & Content Filter block subresources too (even if adblock is paused)
+                let req_host_opt = extract_host(&uri);
+                let access = check_navigation_access(&uri, false);
+                if access.is_blocked() {
+                    record_block();
+                    if let Ok(resp) = env.CreateWebResourceResponse(
+                        None,
+                        403,
+                        w!("Forbidden"),
+                        w!("Cache-Control: no-store"),
+                    ) {
+                        let _ = args.SetResponse(&resp);
+                    }
+                    return Ok(());
+                }
+
+                if !is_enabled() {
+                    return Ok(());
+                }
 
                 let mut tab_host = page_host
                     .read()
@@ -1144,8 +1839,28 @@ pub fn attach_windows_adblock(
                     }
                 }
 
+                let mut block_reason: Option<&'static str> = None;
                 if should_block_url_for_page(&uri, Some(&tab_host)) {
+                    block_reason = Some("ad");
+                } else if is_strict_third_party_enabled() {
+                    let mut res_ctx = COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL;
+                    if args.ResourceContext(&mut res_ctx).is_ok() {
+                        let is_strict_ctx = res_ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT
+                            || res_ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST
+                            || res_ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH
+                            || res_ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING
+                            || res_ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_OTHER;
+                        if is_strict_ctx && should_block_third_party_subresource(&uri, &tab_host) {
+                            block_reason = Some("3p");
+                        }
+                    }
+                }
+
+                if let Some(reason) = block_reason {
                     record_block();
+                    if let Some(rh) = req_host_opt {
+                        record_blocked_for_page(&tab_host, rh, reason);
+                    }
                     if let Ok(resp) = env.CreateWebResourceResponse(
                         None,
                         204,
@@ -2059,5 +2774,89 @@ news.example.com##div{background:url(evil)}
             resolve_windows_accelerator_action(&kb, b'A' as u32, false, false, false),
             None
         );
+    }
+
+    #[test]
+    fn allowlist_first_blocks_unknown_third_party_but_allows_same_site_cdn_and_whitelist() {
+        set_enabled(true);
+        set_strict_third_party_enabled(true);
+        let mut cfg = AdblockConfig::default();
+        cfg.whitelisted_domains = vec!["trusted-blog.example".to_string()];
+        sync_dynamic_lists(&cfg);
+
+        // Unknown rotating 3rd-party ad script -> BLOCKED by default!
+        assert!(should_block_third_party_subresource(
+            "https://rotator-9821.xyz/popunder.js",
+            "free-mp3-dl.example"
+        ));
+        // Same-site subdomain -> ALLOWED
+        assert!(!should_block_third_party_subresource(
+            "https://api.free-mp3-dl.example/convert.js",
+            "www.free-mp3-dl.example"
+        ));
+        // Multi-part suffix same-site vs cross-site
+        assert!(!should_block_third_party_subresource(
+            "https://cdn.shop.co.uk/app.js",
+            "www.shop.co.uk"
+        ));
+        assert!(should_block_third_party_subresource(
+            "https://evil-ads.co.uk/track.js",
+            "www.shop.co.uk"
+        ));
+        // Verified safe CDNs -> ALLOWED
+        assert!(!should_block_third_party_subresource(
+            "https://cdn.jsdelivr.net/npm/vue/dist/vue.global.js",
+            "free-mp3-dl.example"
+        ));
+        assert!(!should_block_third_party_subresource(
+            "https://www.gstatic.com/recaptcha/releases/api.js",
+            "free-mp3-dl.example"
+        ));
+        assert!(!should_block_third_party_subresource(
+            "https://s1.hdslb.com/bfs/static/app.js",
+            "www.bilibili.com"
+        ));
+        // User-whitelisted page -> ALLOWED
+        assert!(!should_block_third_party_subresource(
+            "https://rotator-9821.xyz/widget.js",
+            "trusted-blog.example"
+        ));
+
+        // Reset global state cleanly
+        sync_dynamic_lists(&AdblockConfig::default());
+    }
+
+    #[test]
+    fn parse_filter_list_text_parses_plain_domain_per_line_lists() {
+        let hagezi_sample = r#"
+# HaGeZi Gambling Blocklist
+xk928a.top
+lucky-spin88.xyz
+0.0.0.0 casino-old.example
+! comment line
+not a domain line
+"#;
+        let parsed = parse_filter_list_text(hagezi_sample);
+        assert!(parsed.blocked_domains.contains("xk928a.top"));
+        assert!(parsed.blocked_domains.contains("lucky-spin88.xyz"));
+        assert!(parsed.blocked_domains.contains("casino-old.example"));
+    }
+
+    #[test]
+    fn per_page_blocked_hosts_tracker_dedups_sorts_and_clears() {
+        clear_blocked_hosts_for_page("demo-page.example");
+        record_blocked_for_page("www.demo-page.example", "rotator-a.xyz", "3p");
+        record_blocked_for_page("demo-page.example", "rotator-b.xyz", "3p");
+        record_blocked_for_page("demo-page.example", "rotator-b.xyz", "3p");
+        record_blocked_for_page("demo-page.example", "doubleclick.net", "ad");
+
+        let list = get_blocked_hosts_for_page("www.demo-page.example");
+        assert_eq!(list.len(), 3);
+        assert_eq!(list[0].host, "rotator-b.xyz");
+        assert_eq!(list[0].count, 2);
+        assert_eq!(list[0].reason, "3p");
+
+        clear_blocked_hosts_for_page("demo-page.example");
+        assert!(get_blocked_hosts_for_page("demo-page.example").is_empty());
     }
 }

@@ -30,18 +30,26 @@ pub fn to_webview_url(url: &str) -> String {
         || base.eq_ignore_ascii_case("http://fynexo.localhost/downloads")
     {
         Some("downloads")
+    } else if base.eq_ignore_ascii_case("fynexo://blocked")
+        || base.starts_with("fynexo://blocked?")
+        || base.starts_with("fynexo://blocked/")
+        || base.eq_ignore_ascii_case("http://fynexo.localhost/blocked")
+        || base.starts_with("http://fynexo.localhost/blocked?")
+    {
+        Some("blocked")
     } else {
         None
     };
 
     if let Some(route) = internal_route {
+        let query = base.find('?').map(|q| &base[q..]).unwrap_or("");
         #[cfg(any(target_os = "windows", target_os = "android"))]
         {
-            return format!("http://fynexo.localhost/{}{}", route, frag);
+            return format!("http://fynexo.localhost/{}{}{}", route, query, frag);
         }
         #[cfg(not(any(target_os = "windows", target_os = "android")))]
         {
-            return format!("fynexo://localhost/{}{}", route, frag);
+            return format!("fynexo://localhost/{}{}{}", route, query, frag);
         }
     }
     trimmed.to_string()
@@ -65,6 +73,7 @@ pub fn normalize_logical_url(url: &str) -> String {
             "history" => Some("fynexo://history"),
             "bookmarks" => Some("fynexo://bookmarks"),
             "downloads" => Some("fynexo://downloads"),
+            "blocked" => Some("fynexo://blocked"),
             _ => None,
         }
     };
@@ -81,6 +90,12 @@ pub fn normalize_logical_url(url: &str) -> String {
                 "history" => return "fynexo://history".to_string(),
                 "bookmarks" => return "fynexo://bookmarks".to_string(),
                 "downloads" => return "fynexo://downloads".to_string(),
+                "blocked" => {
+                    if let Some(q_idx) = trimmed.find('?') {
+                        return format!("fynexo://blocked{}", &trimmed[q_idx..]);
+                    }
+                    return "fynexo://blocked".to_string();
+                }
                 "newtab" => return "fynexo://newtab".to_string(),
                 "localhost" => {
                     if let Some(canon) = route_from_path(path_part) {
@@ -104,6 +119,11 @@ pub fn normalize_logical_url(url: &str) -> String {
             let host = authority.split(':').next().unwrap_or("");
             if host == "fynexo.localhost" {
                 if let Some(canon) = route_from_path(path_part) {
+                    if canon == "fynexo://blocked" {
+                        if let Some(q_idx) = trimmed.find('?') {
+                            return format!("fynexo://blocked{}", &trimmed[q_idx..]);
+                        }
+                    }
                     return canon.to_string();
                 }
             }
@@ -121,6 +141,8 @@ pub fn is_internal_url(url: &str) -> bool {
         || norm == "fynexo://history"
         || norm == "fynexo://bookmarks"
         || norm == "fynexo://downloads"
+        || norm == "fynexo://blocked"
+        || norm.starts_with("fynexo://blocked?")
 }
 
 fn percent_decode_url_param(input: &str) -> String {
@@ -170,11 +192,12 @@ fn split_http_url(url: &str) -> Option<ParsedHttpUrl<'_>> {
         None => (before_q, ""),
     };
     let host_no_user = authority.rsplit('@').next().unwrap_or(authority);
-    let host = host_no_user
-        .split(':')
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase();
+    let host = if let Some(after_open) = host_no_user.strip_prefix('[') {
+        after_open.split(']').next().unwrap_or("")
+    } else {
+        host_no_user.split(':').next().unwrap_or("")
+    }
+    .to_ascii_lowercase();
     if host.is_empty() {
         return None;
     }
