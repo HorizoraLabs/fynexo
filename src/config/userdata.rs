@@ -510,6 +510,7 @@ impl UserData {
                 json.into_bytes(),
                 std::time::Duration::ZERO,
             );
+            #[cfg(test)]
             crate::util::flush_pending_writes();
         }
     }
@@ -531,6 +532,7 @@ impl UserData {
                 json.into_bytes(),
                 std::time::Duration::ZERO,
             );
+            #[cfg(test)]
             crate::util::flush_pending_writes();
         }
     }
@@ -987,6 +989,7 @@ impl UserData {
                 json.into_bytes(),
                 std::time::Duration::ZERO,
             );
+            #[cfg(test)]
             crate::util::flush_pending_writes();
         }
     }
@@ -1045,7 +1048,7 @@ impl UserData {
         let mut added = 0usize;
         for item in remote {
             let trimmed = item.url.trim();
-            if trimmed.is_empty() {
+            if trimmed.is_empty() || !crate::app::security::is_safe_bookmark_url(trimmed) {
                 continue;
             }
             let key = normalize_url_key(trimmed);
@@ -1168,12 +1171,13 @@ impl UserData {
 
     pub fn save_reading_list(&self) {
         let slice = &self.reading_list[..self.reading_list.len().min(300)];
-        if let Ok(json) = serde_json::to_string_pretty(slice) {
+        if let Ok(json) = serde_json::to_string(slice) {
             crate::util::schedule_atomic_write(
                 Self::reading_list_path(),
                 json.into_bytes(),
                 std::time::Duration::ZERO,
             );
+            #[cfg(test)]
             crate::util::flush_pending_writes();
         }
     }

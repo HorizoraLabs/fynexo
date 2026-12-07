@@ -282,7 +282,10 @@
             ].forEach(([id, label, num]) => {
                 const b = document.createElement('button');
                 b.type = 'button';
-                b.className = 'ht-chip' + (scopeFilter === id ? ' active' : '');
+                const isAct = scopeFilter === id;
+                b.setAttribute('role', 'tab');
+                b.setAttribute('aria-selected', isAct ? 'true' : 'false');
+                b.className = 'ht-chip' + (isAct ? ' active' : '');
                 b.appendChild(document.createTextNode(label));
                 const n = document.createElement('span');
                 n.className = 'ht-chip-num';
@@ -510,6 +513,8 @@
                         const isSel = selectedUrls.has(h.url);
                         const row = document.createElement('div');
                         row.className = 'ht-row' + (isSel ? ' selected' : '');
+                        row.setAttribute('role', 'button');
+                        row.tabIndex = 0;
 
                         if (batchMode) {
                             const cb = document.createElement('input');
@@ -566,7 +571,9 @@
                         const bmBtn = document.createElement('button');
                         bmBtn.type = 'button';
                         bmBtn.className = 'ht-act-btn' + (saved ? ' saved' : '');
-                        bmBtn.title = saved ? (zh ? '取消收藏' : 'Remove shortcut') : (zh ? '添加到快捷方式' : 'Save to shortcuts');
+                        const bmLbl = saved ? (zh ? '取消收藏' : 'Remove shortcut') : (zh ? '添加到快捷方式' : 'Save to shortcuts');
+                        bmBtn.title = bmLbl;
+                        bmBtn.setAttribute('aria-label', bmLbl);
                         bmBtn.appendChild(createActionSvg('star', saved));
                         bmBtn.onclick = (e) => {
                             e.stopPropagation();
@@ -576,7 +583,9 @@
                         const ntBtn = document.createElement('button');
                         ntBtn.type = 'button';
                         ntBtn.className = 'ht-act-btn';
-                        ntBtn.title = zh ? '在后台新标签页打开' : 'Open in new tab';
+                        const ntLbl = zh ? '在后台新标签页打开' : 'Open in new tab';
+                        ntBtn.title = ntLbl;
+                        ntBtn.setAttribute('aria-label', ntLbl);
                         ntBtn.appendChild(createActionSvg('newtab', false));
                         ntBtn.onclick = (e) => {
                             e.stopPropagation();
@@ -586,7 +595,9 @@
                         const delBtn = document.createElement('button');
                         delBtn.type = 'button';
                         delBtn.className = 'ht-act-btn del';
-                        delBtn.title = zh ? '删除此条记录' : 'Delete item';
+                        const delLbl = zh ? '删除此条记录' : 'Delete item';
+                        delBtn.title = delLbl;
+                        delBtn.setAttribute('aria-label', delLbl);
                         delBtn.appendChild(createActionSvg('del', false));
                         delBtn.onclick = (e) => {
                             e.stopPropagation();
@@ -602,7 +613,7 @@
                         acts.appendChild(delBtn);
                         row.appendChild(acts);
 
-                        row.onclick = () => {
+                        const activateHtRow = () => {
                             if (batchMode) {
                                 if (selectedUrls.has(h.url)) selectedUrls.delete(h.url);
                                 else selectedUrls.add(h.url);
@@ -610,6 +621,13 @@
                                 return;
                             }
                             sendIpc({ type: 'NAVIGATE', url: h.url });
+                        };
+                        row.onclick = activateHtRow;
+                        row.onkeydown = (e) => {
+                            if (e.target === row && (e.key === 'Enter' || e.key === ' ')) {
+                                e.preventDefault();
+                                activateHtRow();
+                            }
                         };
 
                         listEl.appendChild(row);
@@ -673,8 +691,23 @@
             }
             renderAll();
         };
+        let delSelArmTimer = null;
         btnDeleteSelected.onclick = () => {
             if (selectedUrls.size === 0) return;
+            const zh = isZh();
+            if (!btnDeleteSelected.classList.contains('confirming')) {
+                btnDeleteSelected.classList.add('confirming');
+                btnDeleteSelected.textContent = zh ? '再次点击确认' : 'Click to confirm';
+                if (delSelArmTimer) clearTimeout(delSelArmTimer);
+                delSelArmTimer = setTimeout(() => {
+                    btnDeleteSelected.classList.remove('confirming');
+                    btnDeleteSelected.textContent = zh ? '删除所选' : 'Delete selected';
+                }, 3500);
+                return;
+            }
+            btnDeleteSelected.classList.remove('confirming');
+            if (delSelArmTimer) clearTimeout(delSelArmTimer);
+            btnDeleteSelected.textContent = zh ? '删除所选' : 'Delete selected';
             const urls = Array.from(selectedUrls);
             const keys = new Set(urls.map(normalizeUrlKey));
             historyItems = historyItems.filter((h) => !keys.has(normalizeUrlKey(h.url)));

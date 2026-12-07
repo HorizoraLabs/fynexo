@@ -1,16 +1,32 @@
 // Shared Smart Force Dark media/SVG preservation engine.
 // Spliced at build time into both runtime.js (Embedded/Android) and content_agent.js (Windows Dual-WebView).
-function isPageAlreadyDark() {
+let _fnxDarkCacheHref = '';
+let _fnxDarkCacheVal = false;
+let _fnxDarkCacheTs = 0;
+
+function isPageAlreadyDark(forceRefresh) {
    try {
+      const curHref = String((window.location && window.location.href) || '');
+      const now = Date.now();
+      if (!forceRefresh && curHref === _fnxDarkCacheHref && now - _fnxDarkCacheTs < 4000) {
+         return _fnxDarkCacheVal;
+      }
+
       const meta = document.querySelector('meta[name="color-scheme"]');
       if (meta) {
          const c = (meta.getAttribute('content') || '').toLowerCase();
-         if (c.includes('dark') && !c.includes('light')) return true;
+         if (c.includes('dark') && !c.includes('light')) {
+            _fnxDarkCacheHref = curHref;
+            _fnxDarkCacheVal = true;
+            _fnxDarkCacheTs = now;
+            return true;
+         }
       }
 
       const pr = document.getElementById('__fynexo_page_rules__');
-      const wasDisabled = pr ? pr.disabled : false;
-      if (pr) pr.disabled = true;
+      const needsDisable =
+         !!pr && !pr.disabled && typeof pr.textContent === 'string' && pr.textContent.indexOf('invert(') !== -1;
+      if (needsDisable) pr.disabled = true;
 
       const parseLum = (colorStr, requireOpaque) => {
          const m = String(colorStr || '').match(
@@ -54,7 +70,10 @@ function isPageAlreadyDark() {
          }
       }
 
-      if (pr) pr.disabled = wasDisabled;
+      if (needsDisable) pr.disabled = false;
+      _fnxDarkCacheHref = curHref;
+      _fnxDarkCacheVal = dark;
+      _fnxDarkCacheTs = now;
       return dark;
    } catch (_) {
       return false;
@@ -137,6 +156,7 @@ function scanForceDarkMediaNodes(roots, depth) {
       H5: 1, H6: 1, B: 1, STRONG: 1, CODE: 1, PRE: 1, SMALL: 1, TR: 1, TD: 1, TH: 1,
       IMG: 1, VIDEO: 1, CANVAS: 1, IFRAME: 1, SOURCE: 1, PICTURE: 1, INPUT: 1, TEXTAREA: 1,
    };
+   const writes = [];
    const inspectEl = (el) => {
       if (budget <= 0) {
          hitBudget = true;
@@ -155,9 +175,9 @@ function scanForceDarkMediaNodes(roots, depth) {
             return;
          }
          if (isColorfulSvg(el)) {
-            el.setAttribute('data-fnx-color-svg', '1');
+            if (!el.hasAttribute('data-fnx-color-svg')) writes.push([el, 'data-fnx-color-svg', '1']);
          } else if (el.hasAttribute('data-fnx-color-svg')) {
-            el.removeAttribute('data-fnx-color-svg');
+            writes.push([el, 'data-fnx-color-svg', null]);
          }
          return;
       }
@@ -169,11 +189,11 @@ function scanForceDarkMediaNodes(roots, depth) {
          return;
       }
       if (!bg || bg === 'none' || bg.indexOf('url(') === -1) {
-         if (el.hasAttribute('data-fnx-bg-img')) el.removeAttribute('data-fnx-bg-img');
+         if (el.hasAttribute('data-fnx-bg-img')) writes.push([el, 'data-fnx-bg-img', null]);
          return;
       }
       if (el.parentElement && el.parentElement.closest && el.parentElement.closest('[data-fnx-bg-img="1"]')) {
-         if (el.hasAttribute('data-fnx-bg-img')) el.removeAttribute('data-fnx-bg-img');
+         if (el.hasAttribute('data-fnx-bg-img')) writes.push([el, 'data-fnx-bg-img', null]);
          return;
       }
       try {
@@ -186,7 +206,7 @@ function scanForceDarkMediaNodes(roots, depth) {
             return;
          }
       } catch (_) {}
-      el.setAttribute('data-fnx-bg-img', '1');
+      if (!el.hasAttribute('data-fnx-bg-img')) writes.push([el, 'data-fnx-bg-img', '1']);
    };
 
    for (let rIdx = 0; rIdx < roots.length && budget > 0; rIdx++) {
@@ -204,6 +224,11 @@ function scanForceDarkMediaNodes(roots, depth) {
          }
          inspectEl(all[i]);
       }
+   }
+   for (let i = 0; i < writes.length; i++) {
+      const [el, attr, val] = writes[i];
+      if (val === null) el.removeAttribute(attr);
+      else el.setAttribute(attr, val);
    }
    if (hitBudget && (depth || 0) < 5 && !forceDarkChunkTimer) {
       forceDarkChunkTimer = setTimeout(() => {
@@ -250,39 +275,29 @@ function syncForceDarkMediaObserver(active) {
    if (document.body) scanForceDarkMediaNodes([document.body]);
    if (typeof MutationObserver === 'function' && document.documentElement) {
       const pending = new Set();
-      const pendingAttr = new Set();
       forceDarkObs = new MutationObserver((muts) => {
          if (!forceDarkActive) return;
          for (let i = 0; i < muts.length; i++) {
             const m = muts[i];
-            if (m.type === 'attributes' && m.target && m.target.nodeType === 1) {
-               const t = m.target;
-               if (t === document.documentElement || t === document.body || t.id === '__fynexo_host__') continue;
-               if (forceDarkChecked) forceDarkChecked.delete(t);
-               pendingAttr.add(t);
-            } else if (m.addedNodes && m.addedNodes.length) {
+            if (m.addedNodes && m.addedNodes.length) {
                for (let j = 0; j < m.addedNodes.length; j++) {
                   const n = m.addedNodes[j];
                   if (n && n.nodeType === 1 && n.id !== '__fynexo_host__') pending.add(n);
                }
             }
          }
-         if ((!pending.size && !pendingAttr.size) || forceDarkScanTimer) return;
+         if (!pending.size || forceDarkScanTimer) return;
          forceDarkScanTimer = setTimeout(() => {
             forceDarkScanTimer = null;
             const batch = Array.from(pending);
             pending.clear();
-            pendingAttr.forEach((el) => batch.push({ __fnxShallow: true, el }));
-            pendingAttr.clear();
             scanForceDarkMediaNodes(batch);
-         }, 220);
+         }, 260);
       });
       try {
          forceDarkObs.observe(document.documentElement, {
             childList: true,
             subtree: true,
-            attributes: true,
-            attributeFilter: ['style', 'class'],
          });
       } catch (_) {}
    }

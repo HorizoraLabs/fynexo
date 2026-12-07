@@ -3960,6 +3960,59 @@
             setPlainRowI18n(document.getElementById('btnImportAllBrowsers'), '一键导入全部', 'Import all');
             applySelectOptionsI18n('qsReaderTheme', { auto: '纸张：跟随主题', paper: '纸张：纯白', sepia: '纸张：暖黄护眼', dark: '纸张：暗夜' }, { auto: 'Theme: Auto', paper: 'Theme: Paper', sepia: 'Theme: Sepia', dark: 'Theme: Dark' }, zhTokens);
             applySelectOptionsI18n('qsReaderFont', { sans: '字体：无衬线', serif: '字体：衬线体', mono: '字体：等宽' }, { sans: 'Font: Sans', serif: 'Font: Serif', mono: 'Font: Mono' }, zhTokens);
+            applySelectOptionsI18n('selPageFontPreset', {
+                '': '跟随网页默认',
+                "system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif": '系统现代无衬线',
+                "'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif": '清雅中文无衬线',
+                "'Noto Serif SC', 'Songti SC', Georgia, serif": '沉浸阅读衬线体',
+                "'JetBrains Mono', Consolas, monospace": '代码等宽字体',
+                '__custom__': '自定义字体…'
+            }, {
+                '': 'Site default',
+                "system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif": 'System Sans (Modern)',
+                "'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif": 'Clean CJK Sans',
+                "'Noto Serif SC', 'Songti SC', Georgia, serif": 'Reading Serif',
+                "'JetBrains Mono', Consolas, monospace": 'Monospace',
+                '__custom__': 'Custom font...'
+            }, zhTokens);
+            applySelectOptionsI18n('selMinFontSize', { '0': '最小字号：关', '12': '12 px', '13': '13 px', '14': '14 px', '15': '15 px', '16': '16 px', '18': '18 px' }, { '0': 'Min: Off', '12': '12 px', '13': '13 px', '14': '14 px', '15': '15 px', '16': '16 px', '18': '18 px' }, zhTokens);
+            applySelectOptionsI18n('selDownloadThreads', { '4': '4 线程', '8': '8 线程', '12': '12 线程', '16': '16 线程' }, { '4': '4 threads', '8': '8 threads', '12': '12 threads', '16': '16 threads' }, zhTokens);
+            applySelectOptionsI18n('selTranslateProvider', { google: 'Google 翻译', bing: '必应翻译 (Bing)', youdao: '有道翻译' }, { google: 'Google Translate', bing: 'Bing Translator', youdao: 'Youdao Translate' }, zhTokens);
+            applySelectOptionsI18n('selTabSleepMinutes', { '5': '空闲 5 分钟后', '15': '空闲 15 分钟后', '30': '空闲 30 分钟后', '60': '空闲 60 分钟后', '0': '永不休眠' }, { '5': 'After 5 minutes', '15': 'After 15 minutes', '30': 'After 30 minutes', '60': 'After 60 minutes', '0': 'Never sleep' }, zhTokens);
+            applySelectOptionsI18n('selSyncInterval', { '5': '5 分钟', '15': '15 分钟', '30': '30 分钟', '60': '60 分钟' }, { '5': '5 min', '15': '15 min', '30': '30 min', '60': '60 min' }, zhTokens);
+            applySelectOptionsI18n('qsUiFontSansPreset', {
+                '': '系统默认 (Inter / Segoe UI)',
+                "'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif": '清雅中文无衬线',
+                "'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', sans-serif": '鸿蒙 / 小米 Sans',
+                "'LXGW WenKai', 'Noto Serif SC', Georgia, serif": '霞鹜文楷 / 衬线',
+                "'JetBrains Mono', 'Cascadia Code', Consolas, monospace": '终端等宽界面',
+                '__custom__': '自定义字体栈…'
+            }, {
+                '': 'System Default (Inter / Segoe UI)',
+                "'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif": 'Clean CJK Sans',
+                "'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', sans-serif": 'HarmonyOS / MiSans',
+                "'LXGW WenKai', 'Noto Serif SC', Georgia, serif": 'Editorial / WenKai',
+                "'JetBrains Mono', 'Cascadia Code', Consolas, monospace": 'Terminal Mono UI',
+                '__custom__': 'Custom font stack...'
+            }, zhTokens);
+            applySelectOptionsI18n('qsBackdropSel', { none: '窗口材质：关闭', mica: 'Win11 Mica 云母', acrylic: 'Win11 亚克力', tabbed: 'Mica Tabbed' }, { none: 'Backdrop: Off', mica: 'Win11 Mica', acrylic: 'Win11 Acrylic', tabbed: 'Mica Tabbed' }, zhTokens);
+            [
+                ['inputDownloadsDir', '默认系统下载目录', 'Default system Downloads folder'],
+                ['inpSelActLabel', '动作名称（如：查词典）', 'Action label (e.g. Dictionary)'],
+                ['inputShieldPin1', '输入 4–12 位数字/字母 PIN', 'Enter 4–12 char PIN'],
+                ['inputShieldPin2', '再次确认 PIN', 'Confirm PIN'],
+                ['inputVaultNote', '备注（可选）', 'Note (optional)'],
+                ['inputSyncToken', '访问令牌 / 应用密码', 'Access token / App password'],
+                ['pubExtName', '扩展名称', 'Extension name'],
+                ['pubExtAuthor', '作者名', 'Author'],
+                ['pubExtDesc', '一句话简介', 'Short description'],
+                ['qsUiFontSans', "无衬线字体（如 'Inter', 'Microsoft YaHei', sans-serif）", "Sans font (e.g. 'Inter', 'Microsoft YaHei', sans-serif)"],
+                ['qsUiFontMono', "等宽字体（如 'JetBrains Mono', Consolas, monospace）", "Mono font (e.g. 'JetBrains Mono', 'Cascadia Code', monospace)"],
+                ['qsBrandName', '品牌名（Fynexo）', 'Brand (Fynexo)'],
+            ].forEach(([id, zhPh, enPh]) => {
+                const el = document.getElementById(id);
+                if (el) el.placeholder = zhTokens ? zhPh : enPh;
+            });
             setPlainRowI18n(document.getElementById('lblWheelTabs'), '滚轮切标签', 'Wheel switch');
             setPlainRowI18n(document.getElementById('lblHoverCard'), '悬停预览', 'Hover preview');
             setPlainRowI18n(document.getElementById('lblFullUrl'), '完整网址', 'Full URL');
@@ -4006,8 +4059,14 @@
             setInputIfNotFocused('qsNtBlur', String(nt.background_blur || 0));
 
             const editor = document.getElementById('jsonEditor');
-            if (document.activeElement !== editor) {
-                editor.value = JSON.stringify(styles, null, 2);
+            const stylesSec = document.getElementById('sec-styles');
+            if (editor && document.activeElement !== editor) {
+                if (stylesSec && stylesSec.classList.contains('active')) {
+                    editor.value = JSON.stringify(styles, null, 2);
+                    jsonEditorDirty = false;
+                } else {
+                    jsonEditorDirty = true;
+                }
             }
             setJsonStatus(false, isZh()
                 ? '就绪 — 可直接在右侧修改 JSON（Ctrl+S 生效）。'
@@ -4407,9 +4466,36 @@
         document.getElementById('btnZoomReset').onclick = () => sendIpc({ type: 'SET_ZOOM', zoom: 1.0 });
         document.getElementById('btnZoomIn').onclick = () => sendIpc({ type: 'SET_ZOOM', delta: 0.1 });
 
+        function bindTwoClickConfirm(btnId, onConfirm) {
+            const btn = document.getElementById(btnId);
+            if (!btn) return;
+            let armed = false;
+            let timer = null;
+            let origText = '';
+            const reset = () => {
+                armed = false;
+                if (timer) {
+                    clearTimeout(timer);
+                    timer = null;
+                }
+                if (origText) btn.textContent = origText;
+            };
+            btn.onclick = () => {
+                if (!armed) {
+                    armed = true;
+                    origText = btn.textContent || '';
+                    btn.textContent = isZh() ? '再次点击确认' : 'Click to confirm';
+                    timer = setTimeout(reset, 3500);
+                    return;
+                }
+                reset();
+                onConfirm();
+            };
+        }
+
         bindJsonFilePicker('btnImportShortcuts', 'fileImportShortcuts', 'IMPORT_SHORTCUTS_JSON', { merge: true });
         document.getElementById('btnExportShortcuts').onclick = () => sendIpc({ type: 'EXPORT_SHORTCUTS' });
-        document.getElementById('btnResetShortcuts').onclick = () => sendIpc({ type: 'RESET_SHORTCUTS' });
+        bindTwoClickConfirm('btnResetShortcuts', () => sendIpc({ type: 'RESET_SHORTCUTS' }));
         document.getElementById('btnAddShortcut').onclick = () => {
             const u = document.getElementById('inputScUrl').value.trim();
             const t = document.getElementById('inputScTitle').value.trim();
@@ -5062,14 +5148,14 @@
                 : (isZh() ? '已立即关闭控制台 JS 执行与原生 DevTools' : 'Console JS Eval & Native DevTools disabled'));
         };
 
-        document.getElementById('btnClearHistory').onclick = () => {
+        bindTwoClickConfirm('btnClearHistory', () => {
             sendIpc({ type: 'CLEAR_HISTORY' });
             historyEntries = [];
             historyCount = 0;
             renderHistoryTable();
             syncFormControls();
-        };
-        document.getElementById('btnClearSiteData').onclick = () => { sendIpc({ type: 'CLEAR_SITE_DATA' }); };
+        });
+        bindTwoClickConfirm('btnClearSiteData', () => { sendIpc({ type: 'CLEAR_SITE_DATA' }); });
         document.getElementById('btnOpenDataDir').onclick = () => sendIpc({ type: 'OPEN_DATA_DIR' });
         document.getElementById('btnOpenDownloadsDir').onclick = () => sendIpc({ type: 'OPEN_DOWNLOADS_DIR' });
 
@@ -5590,7 +5676,7 @@
 
         bindJsonFilePicker('btnImportRules', 'fileImportRules', 'IMPORT_RULES_JSON');
         document.getElementById('btnExportRules').onclick = () => sendIpc({ type: 'EXPORT_RULES' });
-        document.getElementById('btnResetRules').onclick = () => sendIpc({ type: 'RESET_RULES' });
+        bindTwoClickConfirm('btnResetRules', () => sendIpc({ type: 'RESET_RULES' }));
         document.getElementById('btnNewRule').onclick = () => openRuleEditor(null);
 
         const btnImportUs = document.getElementById('btnImportUserscript');
@@ -5799,7 +5885,7 @@
 
         bindJsonFilePicker('btnImportKeybinds', 'fileImportKeybinds', 'IMPORT_KEYBINDS_JSON');
         document.getElementById('btnExportKeybinds').onclick = () => sendIpc({ type: 'EXPORT_KEYBINDS' });
-        document.getElementById('btnResetKeybinds').onclick = () => sendIpc({ type: 'RESET_KEYBINDS' });
+        bindTwoClickConfirm('btnResetKeybinds', () => sendIpc({ type: 'RESET_KEYBINDS' }));
 
         document.getElementById('qsDeskTopToggle').onclick = () => {
             styles.topbar = styles.topbar || {};
@@ -7074,6 +7160,9 @@
                 return;
             }
 
+            if (dirtySections && dirtySections.size > 0) {
+                Array.from(dirtySections).forEach((id) => renderSectionById(id));
+            }
             isSettingsSearchActive = true;
             document.documentElement.dataset.settingsSearch = 'active';
             const isMobilePlat = document.documentElement.dataset.fnxPlatform === 'mobile';
@@ -7376,6 +7465,9 @@
             window.scrollTo(0, 0);
             const wsEl = document.querySelector('.workspace');
             if (wsEl) wsEl.scrollTop = 0;
+            if (typeof flushDirtySettingsSection === 'function') {
+                flushDirtySettingsSection(target.id);
+            }
             if (target.id === 'sec-performance') {
                 sendIpc({ type: 'GET_RESOURCE_USAGE' });
             } else if (target.id === 'sec-passwords') {
@@ -7701,7 +7793,21 @@
         }
         const historySearchInp = document.getElementById('inputHistorySearch');
         if (historySearchInp) {
-            historySearchInp.addEventListener('input', () => renderHistoryTable());
+            let histSearchTimer = null;
+            historySearchInp.addEventListener('input', () => {
+                if (histSearchTimer) {
+                    clearTimeout(histSearchTimer);
+                    histSearchTimer = null;
+                }
+                if (!historySearchInp.value) {
+                    renderHistoryTable();
+                    return;
+                }
+                histSearchTimer = setTimeout(() => {
+                    histSearchTimer = null;
+                    renderHistoryTable();
+                }, 120);
+            });
         }
 
         function renderProfilesTable() {
@@ -7830,10 +7936,7 @@
                 box.appendChild(row);
             });
         }
-        const btnClearAllPermsEl = document.getElementById('btnClearAllPerms');
-        if (btnClearAllPermsEl) {
-            btnClearAllPermsEl.onclick = () => sendIpc({ type: 'CLEAR_SITE_PERMISSIONS' });
-        }
+        bindTwoClickConfirm('btnClearAllPerms', () => sendIpc({ type: 'CLEAR_SITE_PERMISSIONS' }));
 
         // =========================================================================
         // Adblock Subscriptions, Cosmetic Rules, Password Vault & Browser Migration
@@ -8646,26 +8749,93 @@
             };
         }
 
-        function renderAllSections() {
-            renderProfilesTable();
-            renderSitePermissionsTable();
-            renderWorkspacesTable();
-            renderHistoryTable();
-            renderThemeGrid();
-            renderColorTokensStudio();
-            renderToolbarOrderStudio();
-            renderModeProfilesSection();
-            renderEngineTable();
-            renderBangsTable();
-            renderShortcutsTable();
-            renderAdblockDomainLists();
-            renderVaultSection();
-            renderDetectedBrowsersList();
-            renderBuiltinExtensions();
-            renderChromeExtensionsPane();
-            renderSiteRulesList();
-            renderCloudExtensions();
-            renderKeybindsGrid();
+        var jsonEditorDirty = false;
+        var dirtySections = new Set();
+        var ALL_LAZY_SECTION_IDS = [
+            'sec-appearance',
+            'sec-general',
+            'sec-modes',
+            'sec-search',
+            'sec-bookmarks',
+            'sec-rules',
+            'sec-passwords',
+            'sec-privacy',
+            'sec-extensions',
+            'sec-styles',
+            'sec-shortcuts',
+        ];
+
+        function renderSectionById(secId) {
+            if (dirtySections) dirtySections.delete(secId);
+            switch (secId) {
+                case 'sec-appearance':
+                    renderThemeGrid();
+                    renderColorTokensStudio();
+                    break;
+                case 'sec-general':
+                    renderProfilesTable();
+                    renderWorkspacesTable();
+                    break;
+                case 'sec-modes':
+                    renderModeProfilesSection();
+                    break;
+                case 'sec-search':
+                    renderEngineTable();
+                    renderBangsTable();
+                    break;
+                case 'sec-bookmarks':
+                    renderShortcutsTable();
+                    break;
+                case 'sec-rules':
+                    renderAdblockDomainLists();
+                    break;
+                case 'sec-passwords':
+                    renderVaultSection();
+                    break;
+                case 'sec-privacy':
+                    renderSitePermissionsTable();
+                    renderHistoryTable();
+                    renderDetectedBrowsersList();
+                    break;
+                case 'sec-extensions':
+                    renderBuiltinExtensions();
+                    renderChromeExtensionsPane();
+                    renderSiteRulesList();
+                    renderCloudExtensions();
+                    break;
+                case 'sec-styles':
+                    renderToolbarOrderStudio();
+                    if (jsonEditorDirty && jsonEditorEl && document.activeElement !== jsonEditorEl) {
+                        jsonEditorEl.value = JSON.stringify(styles, null, 2);
+                        jsonEditorDirty = false;
+                    }
+                    break;
+                case 'sec-shortcuts':
+                    renderKeybindsGrid();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        function flushDirtySettingsSection(secId) {
+            if (!secId || !dirtySections) return;
+            if (dirtySections.has(secId) || (secId === 'sec-styles' && jsonEditorDirty)) {
+                renderSectionById(secId);
+            }
+        }
+
+        function renderAllSections(onlyActive) {
+            if (onlyActive) {
+                ALL_LAZY_SECTION_IDS.forEach((id) => dirtySections.add(id));
+                const activeEls = document.querySelectorAll('.sec-block.active');
+                activeEls.forEach((el) => {
+                    if (el && el.id) renderSectionById(el.id);
+                });
+            } else {
+                dirtySections.clear();
+                ALL_LAZY_SECTION_IDS.forEach((id) => renderSectionById(id));
+            }
             applySettingsSurface();
             syncFormControls();
         }
@@ -8675,8 +8845,14 @@
             if (payload.config) config = Object.assign(config, payload.config);
             if (payload.styles) {
                 styles = payload.styles;
+                const stylesSec = document.getElementById('sec-styles');
                 if (document.activeElement !== jsonEditorEl) {
-                    jsonEditorEl.value = JSON.stringify(styles, null, 2);
+                    if (stylesSec && stylesSec.classList.contains('active')) {
+                        jsonEditorEl.value = JSON.stringify(styles, null, 2);
+                        jsonEditorDirty = false;
+                    } else {
+                        jsonEditorDirty = true;
+                    }
                 }
             }
             if (payload.active_theme) activeTheme = payload.active_theme;
@@ -8705,7 +8881,7 @@
                 historyEntries = payload.history;
                 historyCount = historyEntries.length;
             }
-            renderAllSections();
+            renderAllSections(true);
         };
 
-        renderAllSections();
+        renderAllSections(false);

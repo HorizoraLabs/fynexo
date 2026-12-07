@@ -494,7 +494,12 @@
             const cols = Number(nt.shortcuts_columns) || 0;
             const fixedCols = cols >= 2 && cols <= 6;
             grid.classList.toggle('bm-grid--fixed', fixedCols);
-            grid.style.gridTemplateColumns = fixedCols ? `repeat(${cols}, minmax(0, 1fr))` : '';
+            if (fixedCols) {
+                grid.style.setProperty('--nt-bm-cols', String(cols));
+            } else {
+                grid.style.removeProperty('--nt-bm-cols');
+            }
+            grid.style.gridTemplateColumns = '';
 
             const customCssEl = document.getElementById('__fynexo_newtab_custom_css__');
             if (customCssEl) customCssEl.textContent = nt.custom_css || '';
@@ -595,7 +600,13 @@
                 const elTh = document.getElementById('ntStatTheme');
                 if (elAds) elAds.textContent = String(blockedAds || 0);
                 if (elBm) elBm.textContent = String(bookmarks.length || 0);
-                if (elTh) elTh.textContent = String(config.theme || 'dark');
+                if (elTh) {
+                    const thId = String(config.theme || 'dark').toLowerCase();
+                    const zhMap = { dark: '暗夜', light: '浅色', oled: '纯黑', nord: '北欧', matrix: '黑客绿', twilight: '暮光', forest: '森林', sunset: '落日' };
+                    elTh.textContent = zh
+                        ? (zhMap[thId] || thId)
+                        : (thId ? thId.charAt(0).toUpperCase() + thId.slice(1) : 'Dark');
+                }
                 const lAds = document.getElementById('ntStatAdsLbl');
                 const lBm = document.getElementById('ntStatBmLbl');
                 const lTh = document.getElementById('ntStatThemeLbl');
@@ -640,6 +651,7 @@
 
             const scLbl = document.getElementById('ntShortcutsLabel');
             if (scLbl) scLbl.textContent = zh ? '常用网站' : 'Shortcuts';
+            if (typeof syncBmEditUi === 'function') syncBmEditUi();
             const btnManageBm = document.getElementById('btnManageBm');
             if (btnManageBm) btnManageBm.textContent = zh ? '管理' : 'Manage';
             const btnToggleAdd = document.getElementById('btnToggleAddBm');
@@ -769,11 +781,39 @@
                 card.title = bm.url || '';
                 card.setAttribute('role', 'button');
                 card.tabIndex = 0;
-                card.onclick = () => sendIpc({ type: 'NAVIGATE', url: bm.url });
+                let lpTimer = null;
+                let lpTriggered = false;
+                card.addEventListener('touchstart', () => {
+                    lpTriggered = false;
+                    if (bmEditing) return;
+                    lpTimer = setTimeout(() => {
+                        lpTimer = null;
+                        lpTriggered = true;
+                        setBmEditing(true);
+                    }, 480);
+                }, { passive: true });
+                const cancelLp = () => {
+                    if (lpTimer) {
+                        clearTimeout(lpTimer);
+                        lpTimer = null;
+                    }
+                };
+                card.addEventListener('touchmove', cancelLp, { passive: true });
+                card.addEventListener('touchend', cancelLp, { passive: true });
+                card.addEventListener('touchcancel', cancelLp, { passive: true });
+                card.onclick = (e) => {
+                    if (lpTriggered) {
+                        lpTriggered = false;
+                        if (e) e.preventDefault();
+                        return;
+                    }
+                    if (bmEditing) return;
+                    sendIpc({ type: 'NAVIGATE', url: bm.url });
+                };
                 card.onkeydown = (e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        sendIpc({ type: 'NAVIGATE', url: bm.url });
+                        if (!bmEditing) sendIpc({ type: 'NAVIGATE', url: bm.url });
                     }
                 };
 
@@ -829,7 +869,22 @@
 
         function cleanHistoryTitle(rawTitle, rawUrl) {
             const stripped = String(rawTitle || '').trim().replace(/^\(\d+\+?\)\s*/, '').trim();
-            return stripped || formatHost(rawUrl);
+            const low = stripped.toLowerCase();
+            if (
+                !stripped ||
+                low === 'notification' ||
+                low === 'notifications' ||
+                low === 'untitled' ||
+                low === 'new tab' ||
+                low === 'loading' ||
+                low === 'loading...' ||
+                low === 'redirect' ||
+                low === 'redirecting' ||
+                low === 'about:blank'
+            ) {
+                return formatHost(rawUrl) || stripped;
+            }
+            return stripped;
         }
 
         function isNoisyRecentPage(rawUrl, cleanTitle) {
@@ -857,13 +912,22 @@
             return false;
         }
 
+        let _dedupeCacheItems = null;
+        let _dedupeCacheLen = -1;
+        let _dedupeCacheFirst = '';
+        let _dedupeCacheOut = [];
         function dedupeHistoryItems(items) {
+            const arr = Array.isArray(items) ? items : [];
+            const firstKey = arr.length > 0 && arr[0] ? `${arr[0].url || ''}|${arr[0].visited_at || 0}` : '';
+            if (arr === _dedupeCacheItems && arr.length === _dedupeCacheLen && firstKey === _dedupeCacheFirst) {
+                return _dedupeCacheOut;
+            }
             const seenUrls = new Set();
             const seenTitles = new Set();
             const hostCounts = Object.create(null);
             const out = [];
-            for (let i = 0; i < items.length; i++) {
-                const item = items[i];
+            for (let i = 0; i < arr.length; i++) {
+                const item = arr[i];
                 if (!item || !item.url) continue;
                 const urlKey = canonicalHistoryUrl(item.url);
                 if (!urlKey || seenUrls.has(urlKey)) continue;
@@ -878,6 +942,10 @@
                 if (hostKey) hostCounts[hostKey] = (hostCounts[hostKey] || 0) + 1;
                 out.push(item);
             }
+            _dedupeCacheItems = arr;
+            _dedupeCacheLen = arr.length;
+            _dedupeCacheFirst = firstKey;
+            _dedupeCacheOut = out;
             return out;
         }
 
@@ -1182,6 +1250,20 @@
             }
         };
 
+        function syncDropdownOpenClass() {
+            const sOpen = !!(suggestEl && suggestEl.style.display && suggestEl.style.display !== 'none');
+            const eOpen = !!(typeof engineMenuEl !== 'undefined' && engineMenuEl && engineMenuEl.classList.contains('open'));
+            if (document.documentElement) {
+                document.documentElement.classList.toggle('nt-dropdown-open', sOpen || eOpen);
+            }
+        }
+
+        function setSuggestVisible(visible) {
+            if (!suggestEl) return;
+            suggestEl.style.display = visible ? 'flex' : 'none';
+            syncDropdownOpenClass();
+        }
+
         function renderSuggestions(opts) {
             const preserveSelection = !!(opts && opts.preserveSelection);
             const prevIdx = preserveSelection ? ntSuggestIdx : -1;
@@ -1195,7 +1277,7 @@
             if (!q && !ntSuggestOpenOnEmpty) {
                 ntSuggestItems = [];
                 ntSuggestIdx = -1;
-                suggestEl.style.display = 'none';
+                setSuggestVisible(false);
                 return;
             }
 
@@ -1428,11 +1510,11 @@
 
             const showFilters = !isPalette && !isBang && (ntSuggestItems.length > 0 || ntFilterScope !== 'all');
             if (ntSuggestItems.length === 0 && !showFilters) {
-                suggestEl.style.display = 'none';
+                setSuggestVisible(false);
                 return;
             }
 
-            suggestEl.style.display = 'flex';
+            setSuggestVisible(true);
             const frag = document.createDocumentFragment();
             ntSuggestItems.forEach((it, idx) => {
                 const btn = document.createElement('button');
@@ -1621,6 +1703,7 @@
             if (!engineMenuEl || !engineBtnEl) return;
             engineMenuEl.classList.remove('open');
             engineBtnEl.setAttribute('aria-expanded', 'false');
+            syncDropdownOpenClass();
         }
 
         function renderEngineMenu() {
@@ -1663,14 +1746,28 @@
             if (!engineMenuEl || !engineBtnEl) return;
             const willOpen = !engineMenuEl.classList.contains('open');
             if (willOpen) {
-                suggestEl.style.display = 'none';
+                setSuggestVisible(false);
                 ntSuggestIdx = -1;
                 renderEngineMenu();
                 engineMenuEl.classList.add('open');
                 engineBtnEl.setAttribute('aria-expanded', 'true');
+                syncDropdownOpenClass();
             } else {
                 closeEngineMenu();
             }
+        }
+
+        if (suggestEl) {
+            suggestEl.addEventListener('pointerdown', (e) => { e.stopPropagation(); });
+            suggestEl.addEventListener('mousedown', (e) => { e.stopPropagation(); });
+            suggestEl.addEventListener('touchstart', (e) => { e.stopPropagation(); }, { passive: true });
+            suggestEl.addEventListener('click', (e) => { e.stopPropagation(); });
+        }
+        if (engineMenuEl) {
+            engineMenuEl.addEventListener('pointerdown', (e) => { e.stopPropagation(); });
+            engineMenuEl.addEventListener('mousedown', (e) => { e.stopPropagation(); });
+            engineMenuEl.addEventListener('touchstart', (e) => { e.stopPropagation(); }, { passive: true });
+            engineMenuEl.addEventListener('click', (e) => { e.stopPropagation(); });
         }
 
         searchInput.addEventListener('pointerdown', () => {
@@ -1713,7 +1810,7 @@
             if (e.key === 'Escape') {
                 closeEngineMenu();
                 ntSuggestOpenOnEmpty = false;
-                suggestEl.style.display = 'none';
+                setSuggestVisible(false);
                 ntSuggestIdx = -1;
                 searchInput.blur();
                 return;
@@ -1765,8 +1862,21 @@
             closeEngineMenu();
         });
         document.addEventListener('visibilitychange', () => {
-            if (document.hidden) document.documentElement.classList.remove('nt-alt-held');
+            if (document.hidden) {
+                document.documentElement.classList.remove('nt-alt-held');
+            } else {
+                updateClock();
+                if (typeof scheduleNextClockTick === 'function') scheduleNextClockTick();
+            }
         });
+        window.addEventListener('focus', () => {
+            updateClock();
+            if (typeof scheduleNextClockTick === 'function') scheduleNextClockTick();
+        }, { passive: true });
+        window.addEventListener('pageshow', () => {
+            updateClock();
+            if (typeof scheduleNextClockTick === 'function') scheduleNextClockTick();
+        }, { passive: true });
         document.addEventListener('mousedown', (e) => {
             if (!e.altKey) document.documentElement.classList.remove('nt-alt-held');
         });
@@ -1775,7 +1885,7 @@
             if (!e.target.closest || !e.target.closest('.nt-search-wrap')) {
                 ntSuggestOpenOnEmpty = false;
                 ntFilterScope = 'all';
-                suggestEl.style.display = 'none';
+                setSuggestVisible(false);
                 closeEngineMenu();
             } else if (!e.target.closest('#ntEngineBtn') && !e.target.closest('#ntEngineMenu')) {
                 closeEngineMenu();
@@ -1795,6 +1905,40 @@
             e.stopPropagation();
             toggleEngineMenu();
         };
+
+        var bmEditing = false;
+        function syncBmEditUi() {
+            const grid = document.getElementById('bmGrid');
+            const btnEdit = document.getElementById('btnEditBm');
+            const zh = isZh();
+            if (grid) grid.classList.toggle('bm-editing', !!bmEditing);
+            if (btnEdit) {
+                btnEdit.classList.toggle('active', !!bmEditing);
+                btnEdit.textContent = bmEditing ? (zh ? '完成' : 'Done') : (zh ? '编辑' : 'Edit');
+            }
+        }
+        function setBmEditing(next) {
+            bmEditing = !!next;
+            syncBmEditUi();
+        }
+        const btnEditBmEl = document.getElementById('btnEditBm');
+        if (btnEditBmEl) {
+            btnEditBmEl.onclick = (e) => {
+                if (e && e.stopPropagation) e.stopPropagation();
+                setBmEditing(!bmEditing);
+            };
+        }
+        document.addEventListener('click', (e) => {
+            if (bmEditing && (!e.target.closest || !e.target.closest('#shortcutsSection'))) {
+                setBmEditing(false);
+            }
+        });
+        document.addEventListener('keydown', (e) => {
+            if (bmEditing && e.key === 'Escape') {
+                setBmEditing(false);
+            }
+        });
+        syncBmEditUi();
 
         const addBar = document.getElementById('addBmBar');
         const addTitle = document.getElementById('addBmTitle');
@@ -1970,6 +2114,12 @@
             const nt = (styles && styles.newtab) || {};
             document.documentElement.classList.toggle('zero-fx', !!config.enforce_perf);
             document.documentElement.classList.toggle('reduce-motion', !!config.reduce_animations);
+            const btnEl = document.getElementById('ntCustomizeBtn');
+            if (btnEl) {
+                const cTitle = zh ? '定制起始页' : 'Customize Start Page';
+                btnEl.title = cTitle;
+                btnEl.setAttribute('aria-label', cTitle);
+            }
             const btnLbl = document.getElementById('ntCustomizeBtnLabel');
             if (btnLbl) btnLbl.textContent = zh ? '定制起始页' : 'Customize';
             const tEl = document.getElementById('ntCustTitle');
@@ -2094,7 +2244,15 @@
             let sliderSaveTimer = null;
             const scheduleSliderPref = (patch) => {
                 styles.newtab = Object.assign({}, styles.newtab || {}, patch);
-                applySurface();
+                const root = document.documentElement;
+                if (patch.background_dim !== undefined) {
+                    const dimVal = Math.max(0, Math.min(85, Number(patch.background_dim) || 0)) / 100;
+                    root.style.setProperty('--nt-wallpaper-dim', String(dimVal));
+                }
+                if (patch.background_blur !== undefined) {
+                    const blurVal = Math.max(0, Math.min(24, Number(patch.background_blur) || 0));
+                    root.style.setProperty('--nt-wallpaper-blur', `${blurVal}px`);
+                }
                 if (sliderSaveTimer) clearTimeout(sliderSaveTimer);
                 sliderSaveTimer = setTimeout(() => {
                     sliderSaveTimer = null;
@@ -2436,7 +2594,23 @@
             });
         }
 
-        setInterval(updateClock, 15000);
+        var _clockTickTimer = null;
+        function scheduleNextClockTick() {
+            if (_clockTickTimer) {
+                clearTimeout(_clockTickTimer);
+                _clockTickTimer = null;
+            }
+            const nowMs = Date.now();
+            const delay = Math.max(250, 60000 - (nowMs % 60000) + 40);
+            _clockTickTimer = setTimeout(() => {
+                _clockTickTimer = null;
+                updateClock();
+                scheduleNextClockTick();
+            }, delay);
+            if (_clockTickTimer && typeof _clockTickTimer.unref === 'function') _clockTickTimer.unref();
+        }
+        updateClock();
+        scheduleNextClockTick();
 
         window.__fynexo_on_settings_runtime__ = function(payload) {
             if (!payload) return;
@@ -2451,6 +2625,7 @@
             applySurface();
             renderBookmarks();
             renderHistory();
+            syncBmEditUi();
             if (typeof syncNewtabCustomizerUI === 'function') syncNewtabCustomizerUI();
             syncOnboardingVisibility();
         };
@@ -2458,6 +2633,7 @@
         applySurface();
         renderBookmarks();
         renderHistory();
+        if (typeof syncNewtabCustomizerUI === 'function') syncNewtabCustomizerUI();
         syncOnboardingVisibility();
         if (window.innerWidth > 768 && (!obOverlay || obOverlay.style.display === 'none')) {
             requestAnimationFrame(() => searchInput.focus());

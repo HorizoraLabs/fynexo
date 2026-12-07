@@ -327,7 +327,7 @@ impl TabManager {
             return;
         }
         let state = self.persistable_state();
-        if let Ok(json) = serde_json::to_string_pretty(&state) {
+        if let Ok(json) = serde_json::to_string(&state) {
             crate::util::schedule_atomic_write(
                 Self::session_path(),
                 json.into_bytes(),
@@ -878,21 +878,51 @@ impl TabManager {
     }
 
     pub fn update_tab_info(&mut self, id: usize, title: Option<&str>, url: Option<&str>) -> bool {
+        self.update_tab_info_with_ephemeral(id, title, url, false)
+    }
+
+    pub fn update_tab_info_with_ephemeral(
+        &mut self,
+        id: usize,
+        title: Option<&str>,
+        url: Option<&str>,
+        ephemeral: bool,
+    ) -> bool {
         let mut changed = false;
         if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
             if let Some(url) = url {
                 let trimmed = url.trim();
                 if !trimmed.is_empty() && t.url != trimmed {
+                    let prev_url_is_internal = t.url.starts_with("fynexo://")
+                        || t.url.starts_with("http://fynexo.localhost");
                     t.url.clear();
                     t.url.push_str(trimmed);
                     t.scroll_y = 0.0;
                     t.playing_audio = false;
-                    if trimmed.starts_with("fynexo://")
-                        || trimmed.starts_with("http://fynexo.localhost")
-                    {
+                    let next_is_internal = trimmed.starts_with("fynexo://")
+                        || trimmed.starts_with("http://fynexo.localhost");
+                    if next_is_internal {
                         t.muted = false;
                     }
-                    t.private_ephemeral = false;
+                    if title.is_none()
+                        && (next_is_internal
+                            || prev_url_is_internal
+                            || matches!(
+                                t.title.as_str(),
+                                "Start page"
+                                    | "New tab"
+                                    | "Preferences"
+                                    | "History"
+                                    | "Bookmarks"
+                                    | "Downloads"
+                            ))
+                    {
+                        t.title = initial_title_for(trimmed);
+                    }
+                    t.private_ephemeral = ephemeral;
+                    changed = true;
+                } else if ephemeral && !t.private_ephemeral {
+                    t.private_ephemeral = true;
                     changed = true;
                 }
             }
@@ -1348,5 +1378,15 @@ mod tests {
         assert!(m.tabs[0].pinned);
         assert_eq!(m.tabs[0].id, pin_id);
         assert_eq!(m.tabs[1].id, dup_id);
+    }
+
+    #[test]
+    fn navigating_from_start_page_replaces_stale_title_when_title_missing() {
+        let mut m = TabManager::new(HOME, false);
+        let id = m.active_id;
+        assert_eq!(m.tabs[0].title, "Start page");
+        assert!(m.update_tab_info(id, None, Some("https://www.github.com/horizoralabs")));
+        assert_eq!(m.tabs[0].url, "https://www.github.com/horizoralabs");
+        assert_eq!(m.tabs[0].title, "github.com");
     }
 }

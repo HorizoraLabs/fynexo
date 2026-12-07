@@ -673,14 +673,17 @@ pub fn sanitize_private_domains(domains: &[String]) -> Vec<String> {
     out
 }
 
-/// Extract lowercase host from an `http://` or `https://` URL.
+/// Extract lowercase host from an `http://` or `https://` URL without lowercasing the entire URL.
 pub fn extract_host(url: &str) -> Option<String> {
     let trimmed = url.trim();
-    let lower = trimmed.to_ascii_lowercase();
-    let rest = lower
-        .strip_prefix("https://")
-        .or_else(|| lower.strip_prefix("http://"))?;
-    let authority = rest.split(['/', '?', '#']).next()?;
+    let rest = if trimmed.len() >= 8 && trimmed.as_bytes()[..8].eq_ignore_ascii_case(b"https://") {
+        &trimmed[8..]
+    } else if trimmed.len() >= 7 && trimmed.as_bytes()[..7].eq_ignore_ascii_case(b"http://") {
+        &trimmed[7..]
+    } else {
+        return None;
+    };
+    let authority = rest.split(['/', '\\', '?', '#']).next()?;
     let host_port = authority.rsplit('@').next().unwrap_or(authority);
     let host = if host_port.starts_with('[') {
         host_port
@@ -695,7 +698,7 @@ pub fn extract_host(url: &str) -> Option<String> {
     if clean.is_empty() {
         None
     } else {
-        Some(clean.to_string())
+        Some(clean.to_ascii_lowercase())
     }
 }
 

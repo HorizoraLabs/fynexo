@@ -53,8 +53,9 @@ use self::tab_pool::TabPool;
 use self::url::{is_internal_url, to_webview_url};
 #[cfg(target_os = "windows")]
 use self::webview::{
-    bring_hud_to_top, build_hud_webview, apply_hud_window_region, estimate_initial_regions,
+    apply_hud_window_region, bring_hud_to_top, build_hud_webview, estimate_initial_regions,
     is_hud_taking_focus, logical_regions_to_physical, place_behind_hud, sync_webview_bounds,
+    HudRegionRect,
 };
 use self::webview::{
     build_extension_popup_webview, build_tab_webview, compute_content_bounds,
@@ -89,6 +90,18 @@ struct BrowserWindow {
     split_tab_id: Option<usize>,
     #[cfg(target_os = "windows")]
     split_ratio: f64,
+    #[cfg(target_os = "windows")]
+    last_hud_size: (u32, u32),
+    #[cfg(target_os = "windows")]
+    last_applied_phys_regions: Vec<HudRegionRect>,
+    #[cfg(target_os = "windows")]
+    last_applied_content_bounds: ContentBounds,
+    #[cfg(target_os = "windows")]
+    last_applied_split: (Option<usize>, u32),
+    #[cfg(target_os = "windows")]
+    last_backdrop_sig: Option<(String, bool)>,
+    #[cfg(target_os = "windows")]
+    last_hud_runtime_hash: u64,
     incognito_window: bool,
     tab_manager: Arc<Mutex<TabManager>>,
     pool: TabPool,
@@ -248,7 +261,11 @@ impl BrowserWindow {
                 sz.height as f64 / sf,
             );
         }
-        sync_webview_bounds(&self.hud_webview, sz.width, sz.height);
+        let size_changed = (sz.width, sz.height) != self.last_hud_size;
+        if size_changed {
+            sync_webview_bounds(&self.hud_webview, sz.width, sz.height);
+            self.last_hud_size = (sz.width, sz.height);
+        }
         let phys = logical_regions_to_physical(
             &self.hud_regions_logical,
             sz.width,
@@ -256,13 +273,25 @@ impl BrowserWindow {
             sf,
             self.content_bounds,
         );
-        apply_hud_window_region(&self.hud_webview, &phys);
-        bring_hud_to_top(&self.hud_webview);
-        if let Some(vis) = self.pool.visible_webview() {
-            place_behind_hud(vis, &self.hud_webview);
+        if phys != self.last_applied_phys_regions {
+            apply_hud_window_region(&self.hud_webview, &phys);
+            self.last_applied_phys_regions = phys;
         }
-        if let Some(sid) = self.split_tab_id {
-            if sid != self.active_tab_id && self.pool.contains(sid) {
+        let effective_split_id = self
+            .split_tab_id
+            .filter(|&sid| sid != self.active_tab_id && self.pool.contains(sid));
+        let split_key = (effective_split_id, (self.split_ratio * 1000.0).round() as u32);
+        let bounds_changed = self.content_bounds != self.last_applied_content_bounds;
+        let split_changed = split_key != self.last_applied_split
+            || self.pool.secondary_visible_id() != effective_split_id;
+        if size_changed || split_changed {
+            bring_hud_to_top(&self.hud_webview);
+            if let Some(vis) = self.pool.visible_webview() {
+                place_behind_hud(vis, &self.hud_webview);
+            }
+        }
+        if bounds_changed || split_changed {
+            if let Some(sid) = effective_split_id {
                 let (left_b, right_b) = self.split_pane_bounds();
                 self.pool
                     .show_secondary_tab(sid, right_b, Some(&self.hud_webview));
@@ -271,9 +300,8 @@ impl BrowserWindow {
                 self.pool.hide_secondary_tab();
                 self.pool.resize_all(self.content_bounds);
             }
-        } else {
-            self.pool.hide_secondary_tab();
-            self.pool.resize_all(self.content_bounds);
+            self.last_applied_content_bounds = self.content_bounds;
+            self.last_applied_split = split_key;
         }
     }
 }
@@ -442,6 +470,18 @@ fn spawn_browser_window(
         split_tab_id: None,
         #[cfg(target_os = "windows")]
         split_ratio: 0.5,
+        #[cfg(target_os = "windows")]
+        last_hud_size: (0, 0),
+        #[cfg(target_os = "windows")]
+        last_applied_phys_regions: Vec::new(),
+        #[cfg(target_os = "windows")]
+        last_applied_content_bounds: ContentBounds::default(),
+        #[cfg(target_os = "windows")]
+        last_applied_split: (None, 500),
+        #[cfg(target_os = "windows")]
+        last_backdrop_sig: None,
+        #[cfg(target_os = "windows")]
+        last_hud_runtime_hash: 0,
         incognito_window,
         tab_manager,
         pool,
@@ -701,12 +741,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         if bw.pool.visible_id() != Some(active_id) {
                             bw.reveal_tab_safe(active_id, &bridge_tok_js);
                         }
+                        bw.pool.set_zoom_if_changed(active_id, zoom_factor);
                         if let Some(fg) = bw.pool.get_webview(active_id) {
                             #[cfg(target_os = "windows")]
                             {
                                 let _ = fg.set_memory_usage_level(MemoryUsageLevel::Normal);
                             }
-                            let _ = fg.zoom(zoom_factor);
                             let _ = fg.load_url(&target);
                         }
                     }
@@ -1091,15 +1131,19 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     }
                     #[cfg(target_os = "windows")]
                     {
-                        os_integration::apply_window_backdrop(
-                            &bw.window,
-                            &sync_backdrop,
-                            sync_prefer_dark,
-                        );
-                        crate::adblock::apply_windows_color_scheme(
-                            &bw.hud_webview,
-                            sync_prefer_dark,
-                        );
+                        let sig = (sync_backdrop.clone(), sync_prefer_dark);
+                        if bw.last_backdrop_sig.as_ref() != Some(&sig) {
+                            os_integration::apply_window_backdrop(
+                                &bw.window,
+                                &sync_backdrop,
+                                sync_prefer_dark,
+                            );
+                            crate::adblock::apply_windows_color_scheme(
+                                &bw.hud_webview,
+                                sync_prefer_dark,
+                            );
+                            bw.last_backdrop_sig = Some(sig);
+                        }
                     }
                     let live_ids = bw.pool.live_ids();
                     let tab_urls: Vec<(usize, String)> = {
@@ -1114,13 +1158,19 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         let mut internal_payload: Option<(String, u64)> = None;
                         let mut external_payload: Option<(String, u64)> = None;
                         #[allow(unused_mut)]
-                        let mut hud_script: Option<String> = None;
+                        let mut hud_script: Option<(String, u64)> = None;
                         #[cfg(target_os = "windows")]
                         if let Ok(hud_json) = serialize_hud_for_win(&st, bw.incognito_window) {
-                            hud_script = Some(format!(
-                                "window.__fynexo_set_runtime__ && window.__fynexo_set_runtime__({}, {});",
-                                hud_json, bridge_tok_js
-                            ));
+                            let h = crate::util::fnv1a_hash64(hud_json.as_bytes());
+                            if h != bw.last_hud_runtime_hash {
+                                hud_script = Some((
+                                    format!(
+                                        "window.__fynexo_set_runtime__ && window.__fynexo_set_runtime__({}, {});",
+                                        hud_json, bridge_tok_js
+                                    ),
+                                    h,
+                                ));
+                            }
                         }
                         let mut updates = Vec::with_capacity(tab_urls.len());
                         for (tid, tab_url) in tab_urls {
@@ -1156,15 +1206,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         (hud_script, updates)
                     };
                     #[cfg(target_os = "windows")]
-                    if let Some(hud_script) = hud_script_opt {
+                    if let Some((hud_script, hud_hash)) = hud_script_opt {
                         let _ = bw.hud_webview.evaluate_script(&hud_script);
+                        bw.last_hud_runtime_hash = hud_hash;
                     }
                     #[cfg(not(target_os = "windows"))]
                     let _ = hud_script_opt;
                     for (tid, z, cached) in per_tab_updates {
-                        if let Some(wv) = bw.pool.get_webview(tid) {
-                            let _ = wv.zoom(z);
-                        }
+                        bw.pool.set_zoom_if_changed(tid, z);
                         if let Some((json, hash)) = cached {
                             if bw.pool.should_push_runtime(tid, hash) {
                                 if let Some(wv) = bw.pool.get_webview(tid) {
@@ -1220,12 +1269,25 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         tm.get_state()
                     };
                     #[cfg(target_os = "android")]
-                    if bw
-                        .last_android_tab_sync_at
-                        .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(120))
                     {
-                        bw.last_android_tab_sync_at = None;
-                        return;
+                        use std::sync::atomic::{AtomicBool, Ordering};
+                        static PENDING_ANDROID_SYNC_TABS: AtomicBool = AtomicBool::new(false);
+                        if bw
+                            .last_android_tab_sync_at
+                            .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(120))
+                        {
+                            if !PENDING_ANDROID_SYNC_TABS.swap(true, Ordering::AcqRel) {
+                                let proxy_delayed = event_proxy_for_run.clone();
+                                std::thread::spawn(move || {
+                                    std::thread::sleep(std::time::Duration::from_millis(130));
+                                    PENDING_ANDROID_SYNC_TABS.store(false, Ordering::Release);
+                                    let _ = proxy_delayed.send_event(UserEvent::SyncTabs(win_id));
+                                });
+                            }
+                            return;
+                        }
+                        PENDING_ANDROID_SYNC_TABS.store(false, Ordering::Release);
+                        bw.last_android_tab_sync_at = Some(std::time::Instant::now());
                     }
                     if let Ok(json) = serde_json::to_string(&tab_state) {
                         let script = format!(
@@ -1238,6 +1300,27 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             }
             Event::UserEvent(UserEvent::PageStarted { win_id, tab_id, url }) => {
                 if let Some(bw) = windows.get_mut(&win_id) {
+                    let is_ephemeral = {
+                        let st = state_for_event.lock_safe();
+                        crate::config::should_skip_history_url(&url, &st.config)
+                    };
+                    let tab_changed = {
+                        let mut tm = bw.tab_manager.lock_safe();
+                        let ch = tm.update_tab_info_with_ephemeral(
+                            tab_id,
+                            None,
+                            Some(&url),
+                            is_ephemeral,
+                        );
+                        if tm.active_id == tab_id {
+                            adblock::set_active_page_url(&url);
+                        }
+                        ch
+                    };
+                    if tab_changed {
+                        #[cfg(not(target_os = "android"))]
+                        let _ = event_proxy_for_run.send_event(UserEvent::SyncTabs(win_id));
+                    }
                     if is_internal_url(&url) {
                         bw.loading_tabs.remove(&tab_id);
                         if bw.active_tab_id == tab_id {
@@ -1262,16 +1345,33 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             }) => {
                 if let Some(bw) = windows.get_mut(&win_id) {
                     bw.loading_tabs.remove(&tab_id);
-                    let (expected_url, scroll_y, is_tab_muted) = {
-                        let tm = bw.tab_manager.lock_safe();
+                    let is_ephemeral = {
+                        let st = state_for_event.lock_safe();
+                        crate::config::should_skip_history_url(&url, &st.config)
+                    };
+                    let (expected_url, scroll_y, is_tab_muted, android_tabs_json) = {
+                        let mut tm = bw.tab_manager.lock_safe();
+                        let _ = tm.update_tab_info_with_ephemeral(
+                            tab_id,
+                            None,
+                            Some(&url),
+                            is_ephemeral,
+                        );
+                        if tm.active_id == tab_id {
+                            adblock::set_active_page_url(&url);
+                        }
                         let (u, sy) = tm.url_and_scroll_for(tab_id);
                         let muted = tm.tab_meta(tab_id).map(|(_, m)| m).unwrap_or(false);
-                        (u, sy, muted)
+                        #[cfg(target_os = "android")]
+                        let tabs_json = serde_json::to_string(&tm.get_state()).ok();
+                        #[cfg(not(target_os = "android"))]
+                        let tabs_json: Option<String> = None;
+                        (u, sy, muted, tabs_json)
                     };
                     let site_zoom = effective_zoom_for_url(&state_for_event.lock_safe(), &url);
+                    bw.pool.set_zoom_if_changed(tab_id, site_zoom);
                     if let Some(wv) = bw.pool.get_webview(tab_id) {
                         set_webview_os_muted(wv, is_tab_muted);
-                        let _ = wv.zoom(site_zoom);
                         let mut script = String::new();
                         if is_tab_muted {
                             script.push_str(&format!(
@@ -1332,6 +1432,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         };
                         #[cfg(not(target_os = "windows"))]
                         {
+                            if let Some(ref tj) = android_tabs_json {
+                                script.push_str(&format!(
+                                    " window.__fynexo_set_tabs__ && window.__fynexo_set_tabs__({}, {});",
+                                    tj, bridge_tok_js
+                                ));
+                            }
                             if let Some(ref vs) = vault_script_opt {
                                 script.push(' ');
                                 script.push_str(vs);
@@ -1342,6 +1448,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         }
                         #[cfg(target_os = "windows")]
                         {
+                            let _ = &android_tabs_json;
                             if !script.trim().is_empty() {
                                 let _ = wv.evaluate_script(&script);
                             }
@@ -1380,9 +1487,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 saved_path,
                 url,
             }) => {
+                let focused_is_incog = windows
+                    .get(&focused_win_id)
+                    .map(|bw| bw.incognito_window)
+                    .unwrap_or(false);
                 let (downloads_json, toast_msg) = {
                     let mut st = state_for_event.lock_safe();
-                    let transition = st.record_download(
+                    let persist = !focused_is_incog && !st.config.incognito;
+                    let transition = st.record_download_ephemeral(
                         id,
                         name.clone(),
                         status,
@@ -1391,6 +1503,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         speed_bps,
                         saved_path,
                         url,
+                        persist,
                     );
                     let zh = crate::i18n::is_zh_locale(&st.config.language);
                     let msg = transition.map(|st_str| match st_str.as_str() {
@@ -1433,12 +1546,43 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     (serde_json::to_string(&st.downloads_for_ui()), msg)
                 };
                 if let Ok(dl_json) = &downloads_json {
-                    let dl_script = format!(
-                        "window.__fynexo_set_downloads__ && window.__fynexo_set_downloads__({}, {}); window.__fynexo_on_downloads_update__ && window.__fynexo_on_downloads_update__({});",
-                        dl_json, bridge_tok_js, dl_json
-                    );
-                    for bw in windows.values() {
-                        bw.eval_hud_and_tabs(&dl_script);
+                    #[cfg(target_os = "windows")]
+                    {
+                        let hud_dl_script = format!(
+                            "window.__fynexo_set_downloads__ && window.__fynexo_set_downloads__({}, {});",
+                            dl_json, bridge_tok_js
+                        );
+                        let page_dl_script = format!(
+                            "window.__fynexo_on_downloads_update__ && window.__fynexo_on_downloads_update__({});",
+                            dl_json
+                        );
+                        for bw in windows.values() {
+                            let _ = bw.hud_webview.evaluate_script(&hud_dl_script);
+                            let active_is_dl = {
+                                let tm = bw.tab_manager.lock_safe();
+                                tm.url_and_scroll_for(bw.active_tab_id)
+                                    .0
+                                    .starts_with("fynexo://downloads")
+                            };
+                            if active_is_dl {
+                                eval_on_active_and_visible(
+                                    &bw.pool,
+                                    bw.active_tab_id,
+                                    bw.pool.visible_id(),
+                                    &page_dl_script,
+                                );
+                            }
+                        }
+                    }
+                    #[cfg(not(target_os = "windows"))]
+                    {
+                        let dl_script = format!(
+                            "(function(d){{if(window.__fynexo_set_downloads__)window.__fynexo_set_downloads__(d,{});if(window.__fynexo_on_downloads_update__)window.__fynexo_on_downloads_update__(d);}})({});",
+                            bridge_tok_js, dl_json
+                        );
+                        for bw in windows.values() {
+                            bw.eval_hud_and_tabs(&dl_script);
+                        }
                     }
                 }
                 if let Some(msg) = toast_msg {
@@ -1461,10 +1605,45 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             }
             Event::UserEvent(UserEvent::CancelDownload(id)) => {
                 let _ = downloads::cancel_download(id);
+                #[cfg(target_os = "android")]
+                if id > 0 {
+                    if let Some(wv) = target_visible_webview(&windows, focused_win_id) {
+                        let script = format!(
+                            "window.__fynexo_android_cancel_download__ && window.__fynexo_android_cancel_download__({}, {});",
+                            id, bridge_tok_js
+                        );
+                        let _ = wv.evaluate_script(&script);
+                    }
+                }
             }
             Event::UserEvent(UserEvent::RetryDownload { win_id, url }) => {
-                if let Some(bw) = windows.get(&win_id) {
-                    if let Some(fg) = bw.pool.active_or_visible_webview(bw.active_tab_id) {
+                #[cfg(target_os = "windows")]
+                {
+                    let _ = win_id;
+                    let _ = event_proxy_for_run.send_event(UserEvent::StartTurboDownload { url });
+                }
+                #[cfg(not(target_os = "windows"))]
+                if let Some(bw) = windows.get_mut(&win_id) {
+                    let active_is_internal = {
+                        let tm = bw.tab_manager.lock_safe();
+                        is_internal_url(&tm.url_and_scroll_for(bw.active_tab_id).0)
+                    };
+                    if active_is_internal {
+                        let (new_id, _) = {
+                            let mut tm = bw.tab_manager.lock_safe();
+                            tm.new_tab(&url)
+                        };
+                        perform_switch_tab(
+                            bw,
+                            new_id,
+                            &url,
+                            &mut web_context,
+                            &state_for_event,
+                            &reveal_scheduler,
+                            &bridge_tok_js,
+                        );
+                        let _ = event_proxy_for_run.send_event(UserEvent::SyncTabs(win_id));
+                    } else if let Some(fg) = bw.pool.active_or_visible_webview(bw.active_tab_id) {
                         let _ = fg.load_url(&url);
                     }
                 }
@@ -2343,6 +2522,15 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             Event::UserEvent(UserEvent::ClearSiteData(win_id)) => {
                 if let Some(bw) = windows.get(&win_id) {
                     if let Some(fg) = bw.pool.active_or_visible_webview(bw.active_tab_id) {
+                        #[cfg(target_os = "android")]
+                        {
+                            let script = format!(
+                                "window.__fynexo_android_clear_browsing_data__ && window.__fynexo_android_clear_browsing_data__(true, true, {});",
+                                bridge_tok_js
+                            );
+                            let _ = fg.evaluate_script(&script);
+                        }
+                        #[cfg(not(target_os = "android"))]
                         let _ = fg.clear_all_browsing_data();
                     }
                 }
@@ -2477,7 +2665,20 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         }
                     }
                 }
-                #[cfg(not(target_os = "windows"))]
+                #[cfg(target_os = "android")]
+                {
+                    let _ = ua_opt;
+                    for bw in windows.values() {
+                        if let Some(wv) = bw.pool.active_or_visible_webview(bw.active_tab_id) {
+                            let script = format!(
+                                "window.__fynexo_android_sync_settings__ && window.__fynexo_android_sync_settings__({});",
+                                bridge_tok_js
+                            );
+                            let _ = wv.evaluate_script(&script);
+                        }
+                    }
+                }
+                #[cfg(not(any(target_os = "windows", target_os = "android")))]
                 let _ = ua_opt;
             }
             Event::UserEvent(UserEvent::WindowDrag(win_id)) => {
@@ -2498,7 +2699,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             bw.pool.set_all_memory_low();
                         }
                         if trim {
-                            let _ = force_empty_working_set();
+                            spawn_debounced_working_set_trim();
                         }
                     }
                 }
@@ -3482,7 +3683,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                     bw.pool.set_all_memory_low();
                                 }
                                 if trim {
-                                    let _ = force_empty_working_set();
+                                    spawn_debounced_working_set_trim();
                                 }
                             }
                         } else {
@@ -3683,6 +3884,16 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     );
                 }
             }
+            Event::WindowEvent {
+                event: WindowEvent::Focused(false),
+                ..
+            }
+            | Event::LoopDestroyed => {
+                for bw in windows.values() {
+                    bw.tab_manager.lock_safe().save();
+                }
+                crate::util::flush_pending_writes();
+            }
             _ => (),
         }
     });
@@ -3730,8 +3941,8 @@ fn close_browser_window(
         bw.pool.clear_all();
         bw.tab_manager.lock_safe().save();
     }
+    crate::util::flush_pending_writes();
     if windows.is_empty() {
-        crate::util::flush_pending_writes();
         *control_flow = ControlFlow::Exit;
     } else if *focused_win_id == win_id {
         if let Some(&next_id) = windows.keys().next() {
@@ -4066,12 +4277,28 @@ fn apply_pool_policy(bw: &mut BrowserWindow, app_state: &Arc<Mutex<AppState>>) {
     let live_ids = bw.pool.live_ids();
     bw.loading_tabs.retain(|tid| live_ids.contains(tid));
     bw.tab_manager.lock_safe().sync_suspended_flags(&live_ids);
-    #[cfg(target_os = "windows")]
-    if evicted > 0 && auto_trim {
-        let _ = force_empty_working_set();
-    }
-    #[cfg(not(target_os = "windows"))]
     let _ = (evicted, auto_trim);
+}
+
+#[cfg(target_os = "windows")]
+fn spawn_debounced_working_set_trim() {
+    static LAST_TRIM: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+    let should_run = if let Ok(mut guard) = LAST_TRIM.lock() {
+        let ok = guard
+            .map(|t| t.elapsed() >= std::time::Duration::from_secs(30))
+            .unwrap_or(true);
+        if ok {
+            *guard = Some(std::time::Instant::now());
+        }
+        ok
+    } else {
+        false
+    };
+    if should_run {
+        std::thread::spawn(|| {
+            let _ = force_empty_working_set();
+        });
+    }
 }
 
 fn complete_pending_reveal(

@@ -55,7 +55,7 @@
                     background: var(--fnx-accent);
                     opacity: 0;
                     pointer-events: none;
-                    will-change: width, opacity;
+                    will-change: opacity;
                 }
                 #__fynexo_progress__ {
                     position: fixed;
@@ -285,6 +285,10 @@
                 #__fynexo_shell__.fnx-glass-mode #__fynexo_ctx_menu__,
                 #__fynexo_shell__.fnx-glass-mode #__fynexo_find_bar__ {
                     background: color-mix(in srgb, var(--fnx-panel) var(--fnx-panel-alpha, 84%), transparent) !important;
+                }
+                #__fynexo_shell__.fnx-is-mobile #__fynexo_bottom_bar__ {
+                    backdrop-filter: none !important;
+                    -webkit-backdrop-filter: none !important;
                 }
 
                 .fnx-tab-item {
@@ -1350,7 +1354,7 @@
                     display: inline-flex;
                     align-items: center;
                     gap: 4px;
-                    transition: all 0.1s ease;
+                    transition: background 0.1s ease, color 0.1s ease, border-color 0.1s ease;
                 }
                 .fnx-chip:hover {
                     background: var(--fnx-hover);
@@ -1812,7 +1816,7 @@
                     color: var(--fnx-fg);
                 }
                 .fnx-mb-btn:disabled {
-                    opacity: 0.34;
+                    opacity: 0.22;
                     cursor: default;
                 }
                 .fnx-mb-btn:disabled:active {
@@ -2349,7 +2353,7 @@
                     height: 30px;
                     border: none;
                     background: var(--fnx-accent);
-                    color: #ffffff;
+                    color: var(--fnx-on-accent, #ffffff);
                     border-radius: 8px;
                     display: flex;
                     align-items: center;
@@ -3411,11 +3415,13 @@
                 /* In-Place Page Translator Bar */
                 #__fynexo_tr_bar__ {
                     position: fixed;
-                    top: 12px;
-                    right: 14px;
+                    top: calc(var(--fnx-host-top-offset, 0px) + env(safe-area-inset-top, 0px) + 12px);
+                    right: 12px;
+                    max-width: calc(100vw - 24px);
                     z-index: 2147483645;
                     display: none;
                     align-items: center;
+                    flex-wrap: wrap;
                     gap: 6px;
                     padding: 6px 10px;
                     border-radius: 10px;
@@ -3539,7 +3545,7 @@
                 }
                 .fnx-cd-seg-btn.active {
                     background: var(--fnx-accent);
-                    color: #ffffff;
+                    color: var(--fnx-on-accent, #ffffff);
                 }
                 .fnx-cd-checks {
                     display: flex;
@@ -3589,7 +3595,7 @@
                 .fnx-cd-btn.primary {
                     background: var(--fnx-accent);
                     border-color: var(--fnx-accent);
-                    color: #ffffff;
+                    color: var(--fnx-on-accent, #ffffff);
                 }
 
                 /* Local Zero-Network QR Code Modal */

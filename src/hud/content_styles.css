@@ -14,8 +14,9 @@
 /* In-Page Find Bar */
 #__fynexo_find_bar__ {
    position: fixed;
-   top: 12px;
-   right: 16px;
+   top: calc(env(safe-area-inset-top, 0px) + 12px);
+   right: 12px;
+   max-width: calc(100vw - 24px);
    display: none;
    align-items: center;
    gap: 6px;
@@ -62,7 +63,7 @@
    gap: 4px;
 }
 .fnx-ca-btn:hover { background: var(--fnx-elevated, #1f2330); border-color: var(--fnx-border-hover, #384056); }
-.fnx-ca-btn.primary { background: var(--fnx-accent, #7c86ff); border-color: var(--fnx-accent, #7c86ff); color: #ffffff; }
+.fnx-ca-btn.primary { background: var(--fnx-accent, #7c86ff); border-color: var(--fnx-accent, #7c86ff); color: var(--fnx-on-accent, #ffffff); }
 
 /* Pure-DOM Reader Mode Overlay */
 #__fynexo_reader__ {
@@ -228,8 +229,9 @@
 /* Lightweight Content Toast */
 #__fynexo_hud_toast__ {
    position: fixed;
-   bottom: 18px;
-   right: 18px;
+   bottom: calc(env(safe-area-inset-bottom, 0px) + 18px);
+   right: 14px;
+   max-width: calc(100vw - 28px);
    display: none;
    align-items: center;
    gap: 7px;

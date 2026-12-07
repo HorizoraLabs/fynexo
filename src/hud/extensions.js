@@ -251,8 +251,25 @@
                   return true;
                };
 
-               // Watch lazily-mounted m.youtube.com SPA player forever (not just first 20s)
+               const isYtVideoPage = () => {
+                  const p = String((window.location && window.location.pathname) || '').toLowerCase();
+                  return (
+                     p.startsWith('/watch') ||
+                     p.startsWith('/shorts') ||
+                     p.startsWith('/live') ||
+                     p.startsWith('/embed')
+                  );
+               };
+
+               // Watch lazily-mounted m.youtube.com SPA player only on video routes
                const ensureBodyWatch = () => {
+                  if (!isYtVideoPage()) {
+                     if (bodyWatchObserver) {
+                        try { bodyWatchObserver.disconnect(); } catch (_) {}
+                        bodyWatchObserver = null;
+                     }
+                     return;
+                  }
                   if (bodyWatchObserver || !document.body) return;
                   bodyWatchObserver = new MutationObserver(() => {
                      if (observedPlayer && observedPlayer.isConnected) return;
@@ -260,7 +277,7 @@
                      bodyWatchTimer = setTimeout(() => {
                         bodyWatchTimer = null;
                         attachPlayerObserver();
-                     }, 180);
+                     }, 220);
                   });
                   bodyWatchObserver.observe(document.body, {
                      childList: true,
@@ -406,6 +423,12 @@
                      document.body.style.setProperty('right', '0px', 'important');
                      document.body.style.setProperty('bottom', '0px', 'important');
                   }
+
+                  // Fast O(1) bailout when no GitHub drawer/dialog/overlay is open in the DOM
+                  const hasOpenOverlay = !!document.querySelector(
+                     'dialog[open], modal-dialog[open], [role="dialog"], [aria-modal="true"], .Overlay, .Overlay-backdrop, [data-component="SidePanel"], [data-testid="global-navigation-modal"], aside.SidePanel, [class*="prc-Dialog-Dialog"]',
+                  );
+                  if (!hasOpenOverlay) return;
 
                   const roots = [document];
                   const customModalHosts = document.querySelectorAll(
@@ -562,7 +585,6 @@
                };
 
                document.addEventListener('click', schedulePatch, { passive: true, capture: true });
-               document.addEventListener('keydown', schedulePatch, { passive: true, capture: true });
                window.addEventListener('turbo:load', schedulePatch, { passive: true });
                window.addEventListener('resize', patchDrawers, { passive: true });
 
@@ -589,7 +611,7 @@
                         childList: true,
                         subtree: true,
                         attributes: true,
-                        attributeFilter: ['open', 'hidden', 'aria-hidden', 'style', 'class'],
+                        attributeFilter: ['open', 'hidden', 'aria-hidden'],
                      });
                   }
                };
@@ -616,7 +638,6 @@
                      ghObserver = null;
                   }
                   document.removeEventListener('click', schedulePatch, { capture: true });
-                  document.removeEventListener('keydown', schedulePatch, { capture: true });
                   window.removeEventListener('turbo:load', schedulePatch);
                   window.removeEventListener('resize', patchDrawers);
                   resetTopOffsets();

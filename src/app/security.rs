@@ -440,7 +440,7 @@ pub fn is_safe_external_http_url(url: &str) -> bool {
     } else {
         return false;
     };
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let authority = rest.split(['/', '\\', '?', '#']).next().unwrap_or("");
     let host_port = authority.rsplit('@').next().unwrap_or(authority);
     let host = host_port.split(':').next().unwrap_or("");
     !host.is_empty() && host != "fynexo.localhost"
@@ -471,7 +471,7 @@ fn is_exact_internal_target(lower: &str) -> bool {
 fn is_internal_hud_url(lower: &str) -> bool {
     for scheme in ["http://", "https://"] {
         if let Some(rest) = lower.strip_prefix(scheme) {
-            let (authority, path_rest) = match rest.find(['/', '?', '#']) {
+            let (authority, path_rest) = match rest.find(['/', '\\', '?', '#']) {
                 Some(idx) => (&rest[..idx], &rest[idx..]),
                 None => (rest, ""),
             };
@@ -484,7 +484,12 @@ fn is_internal_hud_url(lower: &str) -> bool {
                 .unwrap_or("");
             if host == "fynexo.localhost" {
                 let path = path_rest.split(['?', '#']).next().unwrap_or("");
-                if path == "/hud" || path.starts_with("/hud/") {
+                let first_seg = path
+                    .trim_matches(|c| c == '/' || c == '\\')
+                    .split(['/', '\\'])
+                    .next()
+                    .unwrap_or("");
+                if first_seg == "hud" {
                     return true;
                 }
             }

@@ -328,11 +328,10 @@
         }
 
         .ht-batch-bar {
-            position: sticky;
-            top: 0;
-            z-index: 25;
+            position: relative;
+            z-index: 31;
             background: var(--ht-surface);
-            border-bottom: 1px solid var(--ht-accent);
+            border-top: 1px solid var(--ht-accent);
         }
 
         .ht-batch-inner {
@@ -647,6 +646,10 @@
                 padding: 14px 14px 12px;
                 gap: 10px;
             }
+            .ht-title-row {
+                flex-wrap: wrap;
+                row-gap: 8px;
+            }
             .ht-title {
                 font-size: 16px;
             }
@@ -658,7 +661,7 @@
                 font-size: 12px;
             }
             .ht-main {
-                padding: 14px 14px 96px;
+                padding: 14px 14px calc(var(--fnx-host-bottom-offset, 64px) + env(safe-area-inset-bottom, 0px) + 28px);
             }
             .ht-row {
                 padding: 10px 11px;

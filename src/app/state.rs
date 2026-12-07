@@ -198,10 +198,40 @@ impl AppState {
             }
             Some(status)
         };
-        if transition.is_some() {
+        if transition.is_some() && !self.config.incognito {
             UserData::save_downloads(&self.recent_downloads);
         }
         transition
+    }
+
+    pub fn record_download_ephemeral(
+        &mut self,
+        id: u64,
+        name: String,
+        status: String,
+        bytes_received: u64,
+        total_bytes: u64,
+        speed_bps: u64,
+        saved_path: Option<String>,
+        url: Option<String>,
+        persist: bool,
+    ) -> Option<String> {
+        let prev_incog = self.config.incognito;
+        if !persist {
+            self.config.incognito = true;
+        }
+        let res = self.record_download(
+            id,
+            name,
+            status,
+            bytes_received,
+            total_bytes,
+            speed_bps,
+            saved_path,
+            url,
+        );
+        self.config.incognito = prev_incog;
+        res
     }
 
     pub fn delete_download_entry(&mut self, id: u64, name: &str, updated_at: u64) -> bool {

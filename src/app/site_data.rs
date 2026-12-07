@@ -226,12 +226,21 @@ pub fn clear_origin_cookies(
 
 #[cfg(not(target_os = "windows"))]
 pub fn clear_origin_cookies(
-    _webview: &wry::WebView,
-    _uri: &str,
+    webview: &wry::WebView,
+    uri: &str,
     _win_id: usize,
     _proxy: EventLoopProxy<UserEvent>,
     _zh: bool,
 ) {
+    let tok_js = serde_json::to_string(crate::app::security::bridge_token())
+        .unwrap_or_else(|_| "\"\"".to_string());
+    if let Ok(uri_js) = serde_json::to_string(uri) {
+        let script = format!(
+            "window.__fynexo_android_clear_origin_cookies__ && window.__fynexo_android_clear_origin_cookies__({}, {});",
+            uri_js, tok_js
+        );
+        let _ = webview.evaluate_script(&script);
+    }
 }
 
 /// Capture the active WebView viewport as a PNG file saved into `downloads_dir`.
@@ -928,26 +937,26 @@ pub fn save_image_url(
 #[cfg(target_os = "windows")]
 fn fetch_image_bytes(url: &str) -> Result<(String, Vec<u8>), String> {
     use core::ffi::c_void;
-    use windows::core::{w, HSTRING};
+    use windows::core::HSTRING;
     use windows::Win32::Networking::WinInet::{
-        HttpQueryInfoW, InternetCloseHandle, InternetOpenUrlW, InternetOpenW, InternetReadFile,
+        HttpQueryInfoW, InternetCloseHandle, InternetOpenUrlW, InternetReadFile,
         InternetSetOptionW, HTTP_QUERY_CONTENT_TYPE, HTTP_QUERY_STATUS_CODE,
         INTERNET_FLAG_NO_CACHE_WRITE, INTERNET_FLAG_NO_COOKIES, INTERNET_FLAG_RELOAD,
-        INTERNET_OPEN_TYPE_PRECONFIG, INTERNET_OPTION_CONNECT_TIMEOUT,
-        INTERNET_OPTION_RECEIVE_TIMEOUT,
+        INTERNET_OPTION_CONNECT_TIMEOUT, INTERNET_OPTION_RECEIVE_TIMEOUT,
     };
 
     if !crate::app::security::is_safe_external_http_url(url) {
         return Err("Disallowed image URL".to_string());
     }
+    if let Some(host) = crate::adblock::extract_host(url) {
+        if !crate::app::sync::is_public_https_host(host) {
+            return Err("Blocked private/loopback image host".to_string());
+        }
+    }
 
     unsafe {
-        let h_net = InternetOpenW(
-            w!("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0.0.0 Safari/537.36"),
-            INTERNET_OPEN_TYPE_PRECONFIG.0,
-            None,
-            None,
-            0,
+        let h_net = crate::app::sync::open_wininet_handle(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0.0.0 Safari/537.36",
         );
         if h_net.is_null() {
             return Err("WinInet unavailable".to_string());
@@ -1134,6 +1143,19 @@ pub fn clear_browsing_data_in_range(
     zh: bool,
 ) {
     if clear_cookies || clear_cache {
+        #[cfg(target_os = "android")]
+        {
+            let tok_js = serde_json::to_string(crate::app::security::bridge_token())
+                .unwrap_or_else(|_| "\"\"".to_string());
+            let script = format!(
+                "window.__fynexo_android_clear_browsing_data__ && window.__fynexo_android_clear_browsing_data__({}, {}, {});",
+                if clear_cookies { "true" } else { "false" },
+                if clear_cache { "true" } else { "false" },
+                tok_js
+            );
+            let _ = webview.evaluate_script(&script);
+        }
+        #[cfg(not(target_os = "android"))]
         let _ = webview.clear_all_browsing_data();
         let _ = proxy.send_event(UserEvent::Toast(if zh {
             "已清理浏览数据".to_string()

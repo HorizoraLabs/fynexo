@@ -176,7 +176,7 @@
         .bm-btn-primary {
             background: var(--bm-accent);
             border-color: var(--bm-accent);
-            color: #ffffff;
+            color: var(--fnx-on-accent, #ffffff);
         }
         .bm-btn-primary:hover {
             filter: brightness(1.08);
@@ -553,6 +553,10 @@
                 padding: 14px 14px 12px;
                 gap: 10px;
             }
+            .bm-title-row {
+                flex-wrap: wrap;
+                row-gap: 8px;
+            }
             .bm-title {
                 font-size: 16px;
             }
@@ -564,7 +568,7 @@
                 grid-template-columns: 1fr;
             }
             .bm-main {
-                padding: 14px 14px 96px;
+                padding: 14px 14px calc(var(--fnx-host-bottom-offset, 64px) + env(safe-area-inset-bottom, 0px) + 28px);
             }
             .bm-row {
                 padding: 10px 11px;

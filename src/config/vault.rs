@@ -572,11 +572,11 @@ pub fn normalize_vault_origin_and_host(raw: &str) -> Option<(String, String)> {
 fn is_safe_autofill_url(raw_url: &str) -> bool {
     let lower = raw_url.trim().to_ascii_lowercase();
     if let Some(rest) = lower.strip_prefix("https://") {
-        let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+        let authority = rest.split(['/', '\\', '?', '#']).next().unwrap_or("");
         return !authority.is_empty() && !authority.contains('@');
     }
     if let Some(rest) = lower.strip_prefix("http://") {
-        let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+        let authority = rest.split(['/', '\\', '?', '#']).next().unwrap_or("");
         if authority.contains('@') {
             return false;
         }
@@ -585,11 +585,13 @@ fn is_safe_autofill_url(raw_url: &str) -> bool {
         } else {
             authority.split(':').next().unwrap_or("")
         };
-        return host == "localhost"
-            || host == "127.0.0.1"
-            || host == "::1"
-            || host.starts_with("192.168.")
-            || host.starts_with("10.");
+        if host == "localhost" || host == "::1" {
+            return true;
+        }
+        if let Ok(v4) = host.parse::<std::net::Ipv4Addr>() {
+            return v4.is_loopback() || v4.is_private();
+        }
+        return false;
     }
     false
 }
@@ -782,11 +784,32 @@ impl PasswordVault {
         }
         let mut key = [0u8; 32];
         fill_random(&mut key);
-        let _ = crate::util::atomic_write(&kp, &key);
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&kp, fs::Permissions::from_mode(0o600));
+            use std::io::Write;
+            use std::os::unix::fs::OpenOptionsExt;
+            if let Some(parent) = kp.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            let tmp = kp.with_extension("key.tmp");
+            let _ = fs::remove_file(&tmp);
+            if let Ok(mut f) = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&tmp)
+            {
+                if f.write_all(&key).is_ok() {
+                    let _ = f.sync_all();
+                    let _ = fs::rename(&tmp, &kp);
+                } else {
+                    let _ = fs::remove_file(&tmp);
+                }
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = crate::util::atomic_write(&kp, &key);
         }
         key
     }
@@ -1012,8 +1035,12 @@ impl PasswordVault {
         if !is_safe_autofill_url(active_tab_url) {
             return None;
         }
-        let (_, page_host) = normalize_vault_origin_and_host(active_tab_url)?;
+        let (page_origin, page_host) = normalize_vault_origin_and_host(active_tab_url)?;
         let entry = self.entries.iter().find(|e| e.id == id)?;
+        // Prevent HTTPS-to-HTTP credential downgrade
+        if entry.origin.starts_with("https://") && page_origin.starts_with("http://") {
+            return None;
+        }
         if host_matches(&entry.host, &page_host) {
             Some(entry)
         } else {

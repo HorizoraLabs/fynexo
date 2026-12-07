@@ -177,6 +177,34 @@ fn parse_https_url(raw: &str) -> Result<(String, u16, String), String> {
 
 /// Returns true only when `host` is a publicly routable DNS/IP host (blocks loopback,
 /// RFC1918 private networks, link-local / cloud metadata 169.254.x.x, CGNAT, and `.local`).
+fn is_public_ipv4(v4: std::net::Ipv4Addr) -> bool {
+    let [a, b, _, _] = v4.octets();
+    !(v4.is_loopback()
+        || v4.is_private()
+        || v4.is_link_local()
+        || v4.is_unspecified()
+        || v4.is_broadcast()
+        || v4.is_multicast()
+        || (a == 100 && (64..=127).contains(&b)))
+}
+
+fn looks_like_nonstandard_numeric_ip(h: &str) -> bool {
+    let labels: Vec<&str> = h.split('.').collect();
+    if labels.is_empty() || labels.len() > 4 {
+        return false;
+    }
+    labels.iter().all(|seg| {
+        if seg.is_empty() {
+            return false;
+        }
+        if let Some(hex) = seg.strip_prefix("0x") {
+            !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit())
+        } else {
+            seg.bytes().all(|b| b.is_ascii_digit())
+        }
+    })
+}
+
 pub fn is_public_https_host(raw_host: &str) -> bool {
     let h = raw_host
         .trim()
@@ -191,23 +219,18 @@ pub fn is_public_https_host(raw_host: &str) -> bool {
         || h.ends_with(".internal")
         || h.ends_with(".lan")
         || h.contains('@')
+        || h.contains('\\')
         || h.bytes().any(|b| b <= 0x20 || b == 0x7f)
     {
         return false;
     }
     if let Ok(ip) = h.parse::<std::net::IpAddr>() {
         return match ip {
-            std::net::IpAddr::V4(v4) => {
-                let [a, b, _, _] = v4.octets();
-                !(v4.is_loopback()
-                    || v4.is_private()
-                    || v4.is_link_local()
-                    || v4.is_unspecified()
-                    || v4.is_broadcast()
-                    || v4.is_multicast()
-                    || (a == 100 && (64..=127).contains(&b)))
-            }
+            std::net::IpAddr::V4(v4) => is_public_ipv4(v4),
             std::net::IpAddr::V6(v6) => {
+                if let Some(mapped) = v6.to_ipv4_mapped() {
+                    return is_public_ipv4(mapped);
+                }
                 let seg0 = v6.segments()[0];
                 !(v6.is_loopback()
                     || v6.is_unspecified()
@@ -216,6 +239,9 @@ pub fn is_public_https_host(raw_host: &str) -> bool {
                     || (seg0 & 0xffc0) == 0xfe80) // Link-local fe80::/10
             }
         };
+    }
+    if looks_like_nonstandard_numeric_ip(&h) {
+        return false;
     }
     h.contains('.')
 }
@@ -509,8 +535,17 @@ fn perform_sync_push(cfg: &SyncTargetConfig, bundle: &CloudSyncBundle) -> Result
         "gist" => {
             let gist_id = cfg.url.trim().trim_matches('/');
             let gist_id = gist_id.rsplit('/').next().unwrap_or(gist_id);
-            if gist_id.is_empty() || cfg.token.trim().is_empty() {
-                return Err("Gist ID and GitHub Token are required".to_string());
+            let clean_token: String = cfg
+                .token
+                .trim()
+                .chars()
+                .filter(|c| *c != '\r' && *c != '\n')
+                .collect();
+            if gist_id.is_empty()
+                || !gist_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+                || clean_token.is_empty()
+            {
+                return Err("Valid Gist ID and GitHub Token are required".to_string());
             }
             let api_url = format!("https://api.github.com/gists/{}", gist_id);
             let payload = serde_json::json!({
@@ -523,7 +558,7 @@ fn perform_sync_push(cfg: &SyncTargetConfig, bundle: &CloudSyncBundle) -> Result
             let body_bytes = serde_json::to_vec(&payload).map_err(|e| e.to_string())?;
             let headers = format!(
                 "Authorization: Bearer {}\r\nAccept: application/vnd.github+json\r\nContent-Type: application/json; charset=utf-8\r\n",
-                cfg.token.trim()
+                clean_token
             );
             let (status, _) = wininet_https_request("PATCH", &api_url, &headers, Some(&body_bytes))?;
             if (200..300).contains(&status) {
@@ -557,13 +592,21 @@ fn perform_sync_pull(cfg: &SyncTargetConfig) -> Result<CloudSyncBundle, String> 
         "gist" => {
             let gist_id = cfg.url.trim().trim_matches('/');
             let gist_id = gist_id.rsplit('/').next().unwrap_or(gist_id);
-            if gist_id.is_empty() {
-                return Err("Gist ID is required".to_string());
+            if gist_id.is_empty()
+                || !gist_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+            {
+                return Err("Valid Gist ID is required".to_string());
             }
             let api_url = format!("https://api.github.com/gists/{}", gist_id);
             let mut headers = "Accept: application/vnd.github+json\r\n".to_string();
-            if !cfg.token.trim().is_empty() {
-                headers.push_str(&format!("Authorization: Bearer {}\r\n", cfg.token.trim()));
+            let clean_token: String = cfg
+                .token
+                .trim()
+                .chars()
+                .filter(|c| *c != '\r' && *c != '\n')
+                .collect();
+            if !clean_token.is_empty() {
+                headers.push_str(&format!("Authorization: Bearer {}\r\n", clean_token));
             }
             let (status, body) = wininet_https_request("GET", &api_url, &headers, None)?;
             if !(200..300).contains(&status) {

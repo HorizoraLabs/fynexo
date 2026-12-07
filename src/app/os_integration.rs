@@ -564,14 +564,25 @@ pub fn apply_window_backdrop(window: &tao::window::Window, backdrop: &str, is_da
 #[cfg(not(target_os = "windows"))]
 pub fn apply_window_backdrop(_window: &tao::window::Window, _backdrop: &str, _is_dark: bool) {}
 
-/// Query Windows HKCU `AppsUseLightTheme` registry key (`true` when OS dark mode is active).
+/// Query Windows HKCU `AppsUseLightTheme` registry key (`true` when OS dark mode is active),
+/// cached briefly (3s TTL) to avoid opening the registry on every theme/payload lookup.
 #[cfg(target_os = "windows")]
 pub fn system_prefers_dark_mode() -> bool {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    static CACHE: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+    if let Ok(guard) = CACHE.lock() {
+        if let Some((at, val)) = *guard {
+            if at.elapsed() < Duration::from_secs(3) {
+                return val;
+            }
+        }
+    }
     use windows::core::w;
     use windows::Win32::System::Registry::{
         RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
     };
-    unsafe {
+    let dark = unsafe {
         let mut hkey = HKEY::default();
         let ok = RegOpenKeyExW(
             HKEY_CURRENT_USER,
@@ -581,25 +592,30 @@ pub fn system_prefers_dark_mode() -> bool {
             &mut hkey,
         );
         if ok.is_err() {
-            return true;
-        }
-        let mut data: u32 = 0;
-        let mut size: u32 = std::mem::size_of::<u32>() as u32;
-        let q = RegQueryValueExW(
-            hkey,
-            w!("AppsUseLightTheme"),
-            None,
-            None,
-            Some((&mut data as *mut u32).cast::<u8>()),
-            Some(&mut size),
-        );
-        let _ = RegCloseKey(hkey);
-        if q.is_ok() {
-            data == 0
-        } else {
             true
+        } else {
+            let mut data: u32 = 0;
+            let mut size: u32 = std::mem::size_of::<u32>() as u32;
+            let q = RegQueryValueExW(
+                hkey,
+                w!("AppsUseLightTheme"),
+                None,
+                None,
+                Some((&mut data as *mut u32).cast::<u8>()),
+                Some(&mut size),
+            );
+            let _ = RegCloseKey(hkey);
+            if q.is_ok() {
+                data == 0
+            } else {
+                true
+            }
         }
+    };
+    if let Ok(mut guard) = CACHE.lock() {
+        *guard = Some((Instant::now(), dark));
     }
+    dark
 }
 
 #[cfg(not(target_os = "windows"))]

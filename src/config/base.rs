@@ -161,8 +161,17 @@ pub fn unique_download_path_in(base_dir: &Path, suggested_filename: &str) -> Pat
         sanitized
     };
 
+    let path_is_free = |p: &Path| -> bool {
+        if p.exists() {
+            return false;
+        }
+        let mut part = p.as_os_str().to_os_string();
+        part.push(".fnxpart");
+        !Path::new(&part).exists()
+    };
+
     let candidate = base_dir.join(&clean_name);
-    if !candidate.exists() {
+    if path_is_free(&candidate) {
         return candidate;
     }
 
@@ -180,7 +189,7 @@ pub fn unique_download_path_in(base_dir: &Path, suggested_filename: &str) -> Pat
             format!("{} ({}).{}", stem, i, ext)
         };
         let next = base_dir.join(numbered);
-        if !next.exists() {
+        if path_is_free(&next) {
             return next;
         }
     }
@@ -327,15 +336,32 @@ pub(crate) fn synced_json_path(file_name: &str) -> PathBuf {
 
 pub(crate) fn synced_json_save(file_name: &str, content: &str) {
     let formal = resolve_formal_path(file_name);
+    #[cfg(test)]
     let _ = crate::util::atomic_write(&formal, content);
+    #[cfg(not(test))]
+    crate::util::schedule_atomic_write(
+        formal,
+        content.as_bytes().to_vec(),
+        std::time::Duration::from_millis(150),
+    );
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         if crate::config::active_profile_id() == "default" {
-            if let Some(local) = resolve_local_config(file_name) {
+            let local_target = resolve_local_config(file_name).or_else(|| {
+                writable_local_config_dir().map(|dir| {
+                    let (clean, _) = candidate_names(file_name);
+                    dir.join(clean)
+                })
+            });
+            if let Some(local) = local_target {
+                #[cfg(test)]
                 let _ = crate::util::atomic_write(&local, content);
-            } else if let Some(dir) = writable_local_config_dir() {
-                let (clean, _) = candidate_names(file_name);
-                let _ = crate::util::atomic_write(dir.join(clean), content);
+                #[cfg(not(test))]
+                crate::util::schedule_atomic_write(
+                    local,
+                    content.as_bytes().to_vec(),
+                    std::time::Duration::from_millis(150),
+                );
             }
         }
     }

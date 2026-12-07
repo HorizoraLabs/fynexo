@@ -1673,6 +1673,24 @@
             background: rgba(16, 185, 129, 0.08);
             border-color: rgba(16, 185, 129, 0.25);
         }
+        html[data-theme-kind="light"] .rc-active-pill,
+        html[data-theme-kind="light"] .perf-preset-ram,
+        html[data-theme-kind="light"] .sec-audit-badge.clean,
+        html[data-theme-kind="light"] .sec-audit-banner.clean {
+            color: #047857;
+            background: rgba(16, 185, 129, 0.12);
+            border-color: rgba(5, 150, 105, 0.34);
+        }
+        html[data-theme-kind="light"] .perf-preset-ram {
+            background: transparent;
+            border-color: transparent;
+        }
+        html[data-theme-kind="light"] .sec-audit-badge.warn,
+        html[data-theme-kind="light"] .sec-audit-banner.warn {
+            color: #92400E;
+            background: rgba(245, 158, 11, 0.14);
+            border-color: rgba(217, 119, 6, 0.38);
+        }
         .inspector-code {
             min-height: 88px;
             max-height: 220px;

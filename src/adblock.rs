@@ -667,6 +667,16 @@ impl AdblockConfig {
     }
 }
 
+#[derive(Default)]
+struct CompiledSubscriptions {
+    sub_blocked: HashSet<String>,
+    sub_exceptions: HashSet<String>,
+    sub_gambling: HashSet<String>,
+    sub_adult: HashSet<String>,
+    sub_domain_cosmetic: HashMap<String, Vec<String>>,
+    sub_cosmetic_exceptions: HashMap<String, HashSet<String>>,
+}
+
 #[derive(Default, Clone)]
 struct DynamicAdblockState {
     custom_blocked: HashSet<String>,
@@ -674,12 +684,7 @@ struct DynamicAdblockState {
     popup_allowed: HashSet<String>,
     site_blacklist: HashSet<String>,
     content_filter_allowlist: HashSet<String>,
-    sub_blocked: HashSet<String>,
-    sub_exceptions: HashSet<String>,
-    sub_gambling: HashSet<String>,
-    sub_adult: HashSet<String>,
-    sub_domain_cosmetic: HashMap<String, Vec<String>>,
-    sub_cosmetic_exceptions: HashMap<String, HashSet<String>>,
+    subs: Arc<CompiledSubscriptions>,
     user_domain_cosmetic: HashMap<String, Vec<String>>,
     user_global_cosmetic: Vec<String>,
 }
@@ -832,12 +837,21 @@ pub fn parse_filter_list_text(text: &str) -> ParsedFilterList {
             }
             continue;
         }
-        // Exception domain rule: @@||example.com^
+        // Pure domain exception rule: @@||example.com^ (skip path-scoped or $domain=-scoped rules
+        // so EasyList site-specific exceptions like `@@||googlesyndication.com/pagead/...$domain=foo.com`
+        // never globally whitelist entire ad networks).
         if let Some(rest) = line.strip_prefix("@@||") {
-            let domain_part = rest.split(['^', '/', '$']).next().unwrap_or("");
-            if !domain_part.contains('*') {
-                if let Some(norm) = normalize_domain_entry(domain_part) {
-                    out.exception_domains.insert(norm);
+            if let Some((before_caret, after_caret)) = rest.split_once('^') {
+                if !before_caret.contains('/')
+                    && !before_caret.contains('*')
+                    && (after_caret.is_empty()
+                        || (after_caret.starts_with('$')
+                            && !after_caret.contains("domain=")
+                            && !after_caret.contains("badfilter")))
+                {
+                    if let Some(norm) = normalize_domain_entry(before_caret) {
+                        out.exception_domains.insert(norm);
+                    }
                 }
             }
             continue;
@@ -1019,7 +1033,37 @@ fn compile_user_cosmetic(
     (by_host, global)
 }
 
-pub fn sync_dynamic_lists(cfg: &AdblockConfig) {
+static SUBSCRIPTION_CACHE: LazyLock<
+    std::sync::Mutex<(Vec<(String, String, u64)>, Arc<CompiledSubscriptions>)>,
+> = LazyLock::new(|| std::sync::Mutex::new((Vec::new(), Arc::new(CompiledSubscriptions::default()))));
+
+fn load_or_reuse_subscriptions(cfg: &AdblockConfig) -> Arc<CompiledSubscriptions> {
+    let mut sig: Vec<(String, String, u64)> = Vec::new();
+    for sub in &cfg.subscriptions {
+        if !sub.enabled {
+            continue;
+        }
+        let cache = AdblockConfig::subscription_cache_path(&sub.id);
+        let mtime = fs::metadata(&cache)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs().wrapping_mul(1_000_000_000).wrapping_add(d.subsec_nanos() as u64))
+            .unwrap_or(0);
+        if mtime != 0 {
+            sig.push((
+                sub.id.clone(),
+                normalize_subscription_kind(&sub.kind).to_string(),
+                mtime,
+            ));
+        }
+    }
+    if let Ok(guard) = SUBSCRIPTION_CACHE.lock() {
+        if guard.0 == sig {
+            return Arc::clone(&guard.1);
+        }
+    }
+
     let mut sub_blocked = HashSet::new();
     let mut sub_exceptions = HashSet::new();
     let mut sub_gambling = HashSet::new();
@@ -1060,6 +1104,23 @@ pub fn sync_dynamic_lists(cfg: &AdblockConfig) {
         }
     }
 
+    let compiled = Arc::new(CompiledSubscriptions {
+        sub_blocked,
+        sub_exceptions,
+        sub_gambling,
+        sub_adult,
+        sub_domain_cosmetic,
+        sub_cosmetic_exceptions,
+    });
+    if let Ok(mut guard) = SUBSCRIPTION_CACHE.lock() {
+        guard.0 = sig;
+        guard.1 = Arc::clone(&compiled);
+    }
+    compiled
+}
+
+pub fn sync_dynamic_lists(cfg: &AdblockConfig) {
+    let subs = load_or_reuse_subscriptions(cfg);
     let (user_domain_cosmetic, user_global_cosmetic) = compile_user_cosmetic(&cfg.cosmetic_rules);
 
     if let Ok(mut guard) = DYNAMIC_ADBLOCK.write() {
@@ -1089,7 +1150,7 @@ pub fn sync_dynamic_lists(cfg: &AdblockConfig) {
             .filter_map(|d| normalize_domain_entry(d))
             .collect();
 
-        let has_subs = !sub_blocked.is_empty();
+        let has_subs = !subs.sub_blocked.is_empty();
         HAS_SUBSCRIPTION_DOMAINS.store(has_subs, Ordering::Relaxed);
         HAS_DYNAMIC_RULES.store(
             !custom_blocked.is_empty()
@@ -1106,12 +1167,7 @@ pub fn sync_dynamic_lists(cfg: &AdblockConfig) {
             popup_allowed,
             site_blacklist,
             content_filter_allowlist,
-            sub_blocked,
-            sub_exceptions,
-            sub_gambling,
-            sub_adult,
-            sub_domain_cosmetic,
-            sub_cosmetic_exceptions,
+            subs,
             user_domain_cosmetic,
             user_global_cosmetic,
         });
@@ -1147,7 +1203,7 @@ pub fn cosmetic_css_for_host(raw_host: &str) -> String {
     // Collect exceptions & domain-specific rules for exact host and parent domains
     let mut cur = clean.as_str();
     loop {
-        if let Some(ex_set) = snap.sub_cosmetic_exceptions.get(cur) {
+        if let Some(ex_set) = snap.subs.sub_cosmetic_exceptions.get(cur) {
             for e in ex_set {
                 exceptions.insert(e.as_str());
             }
@@ -1159,7 +1215,7 @@ pub fn cosmetic_css_for_host(raw_host: &str) -> String {
                 }
             }
         }
-        if let Some(s_list) = snap.sub_domain_cosmetic.get(cur) {
+        if let Some(s_list) = snap.subs.sub_domain_cosmetic.get(cur) {
             for sel in s_list {
                 if selectors.len() >= 120 {
                     break;
@@ -1336,7 +1392,7 @@ pub fn extract_host(url: &str) -> Option<&str> {
     let rest = url
         .strip_prefix("https://")
         .or_else(|| url.strip_prefix("http://"))?;
-    let authority = rest.split(['/', '?', '#']).next()?;
+    let authority = rest.split(['/', '\\', '?', '#']).next()?;
     let host_port = authority.rsplit('@').next().unwrap_or(authority);
     let host = if let Some(after_open) = host_port.strip_prefix('[') {
         after_open.split(']').next().unwrap_or("")
@@ -1407,9 +1463,9 @@ pub fn is_blocked_host_for_page(host: &str, page_host: Option<&str>) -> bool {
             }
             if matches_domain_set(lower, &snap.custom_blocked) {
                 true
-            } else if !snap.sub_blocked.is_empty()
-                && !matches_domain_set(lower, &snap.sub_exceptions)
-                && matches_domain_set(lower, &snap.sub_blocked)
+            } else if !snap.subs.sub_blocked.is_empty()
+                && !matches_domain_set(lower, &snap.subs.sub_exceptions)
+                && matches_domain_set(lower, &snap.subs.sub_blocked)
             {
                 // Avoid blocking the exact top-level site the user intentionally navigated to
                 let eff_clean = effective_page_host.trim_start_matches("www.");
@@ -1514,23 +1570,7 @@ pub fn should_block_url(url: &str) -> bool {
     should_block_url_for_page(url, None)
 }
 
-/// Extracts the registrable domain (`eTLD+1`, handling common 2-label public suffixes like `.co.uk`,
-/// `.com.cn`, `.co.jp`, `.github.io`, `.pages.dev`) for reliable same-site vs third-party checks.
-pub fn registrable_domain(raw_host: &str) -> &str {
-    let host = raw_host.trim().trim_end_matches('.');
-    if host.is_empty() || !host.contains('.') {
-        return host;
-    }
-    // IPv4 literal — compare exact host
-    if host.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
-        return host;
-    }
-    let parts: Vec<&str> = host.split('.').collect();
-    if parts.len() <= 2 {
-        return host;
-    }
-    let last2_start = host.len() - parts[parts.len() - 1].len() - parts[parts.len() - 2].len() - 1;
-    let last2 = &host[last2_start..];
+static MULTI_PART_SUFFIX_SET: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
     const MULTI_PART_SUFFIXES: &[&str] = &[
         "co.uk", "org.uk", "ac.uk", "gov.uk", "co.jp", "ne.jp", "or.jp", "ac.jp", "co.kr",
         "com.cn", "net.cn", "org.cn", "gov.cn", "edu.cn", "com.tw", "org.tw", "com.hk",
@@ -1538,9 +1578,62 @@ pub fn registrable_domain(raw_host: &str) -> &str {
         "com.mx", "com.tr", "com.ua", "com.vn", "co.th", "co.id", "co.za", "com.ar",
         "github.io", "gitlab.io", "pages.dev", "vercel.app", "netlify.app", "web.app",
     ];
-    if MULTI_PART_SUFFIXES.iter().any(|s| last2.eq_ignore_ascii_case(s)) {
-        let last3_start = last2_start - parts[parts.len() - 3].len() - 1;
-        &host[last3_start..]
+    let mut set = HashSet::with_capacity(MULTI_PART_SUFFIXES.len() * 2);
+    for &s in MULTI_PART_SUFFIXES {
+        set.insert(s);
+    }
+    set
+});
+
+#[cfg(target_os = "windows")]
+fn is_static_ad_domain(lower_host: &str) -> bool {
+    let mut cur = lower_host;
+    loop {
+        if AD_DOMAIN_SET.contains(cur) {
+            return true;
+        }
+        match cur.find('.') {
+            Some(idx) => {
+                cur = &cur[idx + 1..];
+                if !cur.contains('.') {
+                    break;
+                }
+            }
+            None => break,
+        }
+    }
+    false
+}
+
+/// Extracts the registrable domain (`eTLD+1`, handling common 2-label public suffixes like `.co.uk`,
+/// `.com.cn`, `.co.jp`, `.github.io`, `.pages.dev`) for reliable same-site vs third-party checks.
+pub fn registrable_domain(raw_host: &str) -> &str {
+    let host = raw_host.trim().trim_end_matches('.');
+    if host.is_empty() {
+        return host;
+    }
+    let Some(last_dot) = host.rfind('.') else {
+        return host;
+    };
+    // IPv4 literal — compare exact host
+    if host.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+        return host;
+    }
+    let Some(prev_dot) = host[..last_dot].rfind('.') else {
+        return host;
+    };
+    let last2 = &host[prev_dot + 1..];
+    let is_multi = if last2.bytes().all(|b| !b.is_ascii_uppercase()) {
+        MULTI_PART_SUFFIX_SET.contains(last2)
+    } else {
+        let lower = last2.to_ascii_lowercase();
+        MULTI_PART_SUFFIX_SET.contains(lower.as_str())
+    };
+    if is_multi {
+        match host[..prev_dot].rfind('.') {
+            Some(third_dot) => &host[third_dot + 1..],
+            None => host,
+        }
     } else {
         last2
     }
@@ -1548,12 +1641,12 @@ pub fn registrable_domain(raw_host: &str) -> &str {
 
 /// Returns true when two hosts share the same registrable site (`eTLD+1`).
 pub fn is_same_site(host_a: &str, host_b: &str) -> bool {
-    let a = host_a.trim().to_ascii_lowercase();
-    let b = host_b.trim().to_ascii_lowercase();
+    let a = host_a.trim().trim_end_matches('.');
+    let b = host_b.trim().trim_end_matches('.');
     if a.is_empty() || b.is_empty() {
         return false;
     }
-    registrable_domain(&a) == registrable_domain(&b)
+    registrable_domain(a).eq_ignore_ascii_case(registrable_domain(b))
 }
 
 fn is_safe_third_party_host(lower_host: &str) -> bool {
@@ -1630,8 +1723,8 @@ pub fn check_navigation_access(
             mode,
             &s.site_blacklist,
             &s.content_filter_allowlist,
-            &s.sub_gambling,
-            &s.sub_adult,
+            &s.subs.sub_gambling,
+            &s.subs.sub_adult,
         )
     } else {
         let empty = HashSet::new();
@@ -1814,25 +1907,20 @@ pub fn attach_windows_adblock(
                 req.Uri(&mut uri_pwstr)?;
                 let uri = take_pwstr(uri_pwstr);
 
-                // 1. User Site Blacklist & Content Filter block subresources too (even if adblock is paused)
-                let req_host_opt = extract_host(&uri);
-                let access = check_navigation_access(&uri, false);
-                if access.is_blocked() {
-                    record_block();
-                    if let Ok(resp) = env.CreateWebResourceResponse(
-                        None,
-                        403,
-                        w!("Forbidden"),
-                        w!("Cache-Control: no-store"),
-                    ) {
-                        let _ = args.SetResponse(&resp);
-                    }
+                let Some(raw_req_host) = extract_host(&uri) else {
+                    return Ok(());
+                };
+                let req_lower = raw_req_host.to_ascii_lowercase();
+                if req_lower.is_empty()
+                    || req_lower == "localhost"
+                    || req_lower == "127.0.0.1"
+                    || req_lower.starts_with("fynexo.")
+                {
                     return Ok(());
                 }
 
-                if !is_enabled() {
-                    return Ok(());
-                }
+                // Single lock acquisition for all blacklist / whitelist / subscription / 3rd-party checks
+                let dyn_snap = DYNAMIC_ADBLOCK.read().ok().map(|g| Arc::clone(&*g));
 
                 let mut tab_host = page_host
                     .read()
@@ -1851,28 +1939,111 @@ pub fn attach_windows_adblock(
                     }
                 }
 
+                let same_site = !tab_host.is_empty() && is_same_site(&req_lower, &tab_host);
+                let safe_cdn = !same_site && is_safe_third_party_host(&req_lower);
+
+                // 1. User Site Blacklist & Content Filter block subresources too (even if adblock is paused).
+                // Skip expensive 46-keyword heuristics on same-site or curated safe CDN subresources
+                // while still honoring explicit user Site Blacklist & subscribed lists.
+                let access_blocked = if let Some(ref s) = dyn_snap {
+                    if !s.site_blacklist.is_empty() && matches_domain_set(&req_lower, &s.site_blacklist) {
+                        true
+                    } else if same_site || safe_cdn {
+                        let mode = content_filter_mode();
+                        let allowlisted = mode != "strict"
+                            && matches_domain_set(&req_lower, &s.content_filter_allowlist);
+                        mode != "off"
+                            && !allowlisted
+                            && (matches_domain_set(&req_lower, &s.subs.sub_gambling)
+                                || (mode == "strict" && matches_domain_set(&req_lower, &s.subs.sub_adult)))
+                    } else {
+                        crate::config::evaluate_site_access_with_lists(
+                            &uri,
+                            false,
+                            content_filter_mode(),
+                            &s.site_blacklist,
+                            &s.content_filter_allowlist,
+                            &s.subs.sub_gambling,
+                            &s.subs.sub_adult,
+                        )
+                        .is_blocked()
+                    }
+                } else {
+                    false
+                };
+                if access_blocked {
+                    record_block();
+                    if let Ok(resp) = env.CreateWebResourceResponse(
+                        None,
+                        403,
+                        w!("Forbidden"),
+                        w!("Cache-Control: no-store"),
+                    ) {
+                        let _ = args.SetResponse(&resp);
+                    }
+                    return Ok(());
+                }
+
+                if !is_enabled() {
+                    return Ok(());
+                }
+
+                let page_is_internal = tab_host.is_empty()
+                    || tab_host == "localhost"
+                    || tab_host == "127.0.0.1"
+                    || tab_host.starts_with("fynexo.");
+                let is_whitelisted = if let Some(ref s) = dyn_snap {
+                    !s.whitelisted.is_empty()
+                        && (matches_domain_set(&tab_host, &s.whitelisted)
+                            || matches_domain_set(&req_lower, &s.whitelisted))
+                } else {
+                    false
+                };
+
                 let mut block_reason: Option<&'static str> = None;
-                if should_block_url_for_page(&uri, Some(&tab_host)) {
-                    block_reason = Some("ad");
-                } else if is_strict_third_party_enabled() {
-                    let mut res_ctx = COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL;
-                    if args.ResourceContext(&mut res_ctx).is_ok() {
-                        let is_strict_ctx = res_ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT
-                            || res_ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST
-                            || res_ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH
-                            || res_ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING
-                            || res_ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_OTHER;
-                        if is_strict_ctx && should_block_third_party_subresource(&uri, &tab_host) {
-                            block_reason = Some("3p");
+                if !is_whitelisted {
+                    let known_ad = if let Some(ref s) = dyn_snap {
+                        if matches_domain_set(&req_lower, &s.custom_blocked) {
+                            true
+                        } else if !s.subs.sub_blocked.is_empty()
+                            && !matches_domain_set(&req_lower, &s.subs.sub_exceptions)
+                            && matches_domain_set(&req_lower, &s.subs.sub_blocked)
+                        {
+                            let eff_clean = tab_host.trim_start_matches("www.");
+                            let req_clean = req_lower.trim_start_matches("www.");
+                            eff_clean.is_empty() || eff_clean != req_clean
+                        } else {
+                            false
+                        }
+                    } else {
+                        false
+                    } || is_static_ad_domain(&req_lower)
+                        || is_youtube_first_party_ad_url(&req_lower, &uri);
+
+                    if known_ad {
+                        block_reason = Some("ad");
+                    } else if is_strict_third_party_enabled()
+                        && !page_is_internal
+                        && !same_site
+                        && !safe_cdn
+                    {
+                        let mut res_ctx = COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL;
+                        if args.ResourceContext(&mut res_ctx).is_ok() {
+                            let is_strict_ctx = res_ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT
+                                || res_ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST
+                                || res_ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH
+                                || res_ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING
+                                || res_ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_OTHER;
+                            if is_strict_ctx {
+                                block_reason = Some("3p");
+                            }
                         }
                     }
                 }
 
                 if let Some(reason) = block_reason {
                     record_block();
-                    if let Some(rh) = req_host_opt {
-                        record_blocked_for_page(&tab_host, rh, reason);
-                    }
+                    record_blocked_for_page(&tab_host, &req_lower, reason);
                     if let Ok(resp) = env.CreateWebResourceResponse(
                         None,
                         204,

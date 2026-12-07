@@ -32,9 +32,10 @@
    const __fnxFuncApply = Function.prototype.apply;
    const __fnxStringSlice = String.prototype.slice;
    const __fnxArraySlice = Array.prototype.slice;
+   const __fnxIpcRawInit = window.ipc || null;
    let __fnxIpcPost =
-      window.ipc && typeof window.ipc.postMessage === 'function'
-         ? window.ipc.postMessage.bind(window.ipc)
+      __fnxIpcRawInit && typeof __fnxIpcRawInit.postMessage === 'function'
+         ? (msg) => __fnxIpcRawInit.postMessage(msg)
          : null;
    const __fnxAndroidRaw = window.__fynexo_android__ || null;
    const __fnxAndroidGetPageBlocked =
@@ -125,6 +126,42 @@
    const __fnxAndroidCaptureScreenshot =
       __fnxAndroidRaw && typeof __fnxAndroidRaw.captureScreenshot === 'function'
          ? (fullPage, zh) => __fnxAndroidRaw.captureScreenshot(!!fullPage, !!zh, __FNX_BRIDGE_TOKEN)
+         : null;
+   const __fnxAndroidClearBrowsingData =
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.clearBrowsingData === 'function'
+         ? (clearCookies, clearCache) =>
+              __fnxAndroidRaw.clearBrowsingData(!!clearCookies, !!clearCache, __FNX_BRIDGE_TOKEN)
+         : null;
+   const __fnxAndroidClearOriginCookies =
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.clearOriginCookies === 'function'
+         ? (uri) => __fnxAndroidRaw.clearOriginCookies(String(uri || ''), __FNX_BRIDGE_TOKEN)
+         : null;
+   const __fnxAndroidCancelDownload =
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.cancelDownload === 'function'
+         ? (dmId) => __fnxAndroidRaw.cancelDownload(Number(dmId) || 0, __FNX_BRIDGE_TOKEN)
+         : null;
+   const __fnxAndroidOpenDownloadFile =
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.openDownloadFile === 'function'
+         ? (dmId, fileName) =>
+              __fnxAndroidRaw.openDownloadFile(Number(dmId) || 0, String(fileName || ''), __FNX_BRIDGE_TOKEN)
+         : null;
+   const __fnxAndroidSaveBase64Download =
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.saveBase64Download === 'function'
+         ? (fileName, mimeType, b64) =>
+              __fnxAndroidRaw.saveBase64Download(
+                 String(fileName || 'download.bin'),
+                 String(mimeType || ''),
+                 String(b64 || ''),
+                 __FNX_BRIDGE_TOKEN,
+              )
+         : null;
+   const __fnxAndroidForceSyncSettings =
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.forceSyncSettings === 'function'
+         ? () => __fnxAndroidRaw.forceSyncSettings(__FNX_BRIDGE_TOKEN)
+         : null;
+   const __fnxAndroidEvictTabState =
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.evictTabState === 'function'
+         ? (tabId) => __fnxAndroidRaw.evictTabState(Number(tabId) || 0, __FNX_BRIDGE_TOKEN)
          : null;
    let lastAndroidBarThemeSig = '';
 
@@ -786,7 +823,11 @@
          return String(a);
       }
    }
+   function isDevCaptureEnabled() {
+      return typeof isDevDrawerOpenRef === 'function' && isDevDrawerOpenRef();
+   }
    function pushDevConsoleEntry(level, argsLike) {
+      if (!isDevCaptureEnabled()) return;
       try {
          const d = new Date();
          const pad2 = (n) => (n < 10 ? '0' + n : String(n));
@@ -820,7 +861,9 @@
             const orig = console[lvl];
             if (typeof orig !== 'function') return;
             console[lvl] = function () {
-               pushDevConsoleEntry(lvl, arguments);
+               if (isDevCaptureEnabled()) {
+                  pushDevConsoleEntry(lvl, arguments);
+               }
                return orig.apply(console, arguments);
             };
          });
@@ -888,6 +931,9 @@
          if (typeof window.fetch === 'function') {
             const origFetch = window.fetch.bind(window);
             window.fetch = function (input, init) {
+               if (!isDevCaptureEnabled()) {
+                  return origFetch(input, init);
+               }
                const t0 = performance.now ? performance.now() : Date.now();
                let reqUrl = '';
                let method = 'GET';
@@ -1032,6 +1078,10 @@
             const origSetHdr = xp.setRequestHeader;
             const origSend = xp.send;
             xp.open = function (method, url) {
+               if (!isDevCaptureEnabled()) {
+                  this.__fnx_xhr = null;
+                  return origOpen.apply(this, arguments);
+               }
                this.__fnx_xhr = {
                   method: String(method || 'GET').toUpperCase(),
                   url: String(url || ''),
@@ -1049,7 +1099,7 @@
             };
             xp.send = function (body) {
                const meta = this.__fnx_xhr;
-               if (meta) {
+               if (meta && isDevCaptureEnabled()) {
                   meta.t0 = performance.now ? performance.now() : Date.now();
                   meta.reqBody = truncateDevPayload(body);
                   let absUrl = meta.url;
@@ -1301,6 +1351,9 @@
 
    function sendIpc(data) {
       'use strict';
+      if (__fnxAndroidEvictTabState && data && data.type === 'CLOSE_TAB' && Number(data.id) > 0) {
+         try { __fnxAndroidEvictTabState(Number(data.id)); } catch (_) {}
+      }
       let raw;
       try {
          raw = __fnxJsonStringify(data);
@@ -1318,7 +1371,8 @@
          window.ipc &&
          typeof window.ipc.postMessage === 'function'
       ) {
-         __fnxIpcPost = window.ipc.postMessage.bind(window.ipc);
+         const rawIpc = window.ipc;
+         __fnxIpcPost = (msg) => rawIpc.postMessage(msg);
          shieldExternalWindowIpc();
       }
       if (__fnxIpcPost) {
@@ -2056,19 +2110,28 @@
       }
 
       const isLocalDev = !isInt && isLocalDevHost(window.location.hostname || '');
+      const curHostLower = String((window.location && window.location.hostname) || '').toLowerCase();
+      const isAuthSensitiveHost =
+         curHostLower === 'accounts.google.com' ||
+         curHostLower.endsWith('.accounts.google.com') ||
+         curHostLower === 'accounts.youtube.com' ||
+         curHostLower === 'myaccount.google.com' ||
+         curHostLower.startsWith('accounts.google.');
       const siteDm =
          siteOv && siteOv.dark_mode
             ? String(siteOv.dark_mode).toLowerCase()
             : 'auto';
-      const isDarkAlready = isPageAlreadyDark();
       const wantForceDark =
          siteDm === 'on'
             ? true
-            : siteDm === 'off' || (isLocalDev && siteDm === 'auto')
+            : siteDm === 'off' || ((isLocalDev || isAuthSensitiveHost) && siteDm === 'auto')
               ? false
               : !!config.force_dark;
       const applyDarkFilter =
-         wantForceDark && !isInt && (siteDm === 'on' || !isDarkAlready);
+         wantForceDark &&
+         !isInt &&
+         !isAuthSensitiveHost &&
+         (siteDm === 'on' || !isPageAlreadyDark());
       const forceDarkCss = applyDarkFilter
          ? `
             html:not([data-fynexo-internal]) {
@@ -2108,7 +2171,7 @@
       syncForceDarkMediaObserver(applyDarkFilter);
 
       const adblockCss =
-         config.adblock !== false && !isInternalAny() && !isLocalDev && !isCurrentHostWhitelisted()
+         config.adblock !== false && !isInternalAny() && !isLocalDev && !isAuthSensitiveHost && !isCurrentHostWhitelisted()
             ? `
             ins.adsbygoogle,
             [id^="div-gpt-ad"],
@@ -4386,6 +4449,7 @@
          const isSet = isInternalSettings(tab.url);
          const isHist = isInternalHistory(tab.url);
          const isBm = isInternalBookmarks(tab.url);
+         const isDl = isInternalDownloads(tab.url);
          const isNt = isInternalNewtab(tab.url);
          const card = document.createElement('div');
          card.className = isActive
@@ -4407,9 +4471,11 @@
               ? (zh ? '浏览历史' : 'History')
               : isBm
                 ? (zh ? '书签管理' : 'Bookmarks')
-                : isNt
-                  ? (zh ? '起始页' : 'Start page')
-                  : tab.title || (zh ? '新标签页' : 'New tab');
+                : isDl
+                  ? (zh ? '下载管理' : 'Downloads')
+                  : isNt
+                    ? (zh ? '起始页' : 'Start page')
+                    : tab.title || (zh ? '新标签页' : 'New tab');
          if (tab.pinned) {
             const pinBadge = document.createElement('span');
             pinBadge.className = 'fnx-drawer-pin-icon';
@@ -4429,9 +4495,11 @@
               ? 'fynexo://history'
               : isBm
                 ? 'fynexo://bookmarks'
-                : isNt
-                  ? 'fynexo://newtab'
-                  : formatHostLabel(tab.url || '');
+                : isDl
+                  ? 'fynexo://downloads'
+                  : isNt
+                    ? 'fynexo://newtab'
+                    : formatHostLabel(tab.url || '');
 
          meta.appendChild(t);
          meta.appendChild(u);
@@ -7297,10 +7365,51 @@
       }, 120);
    }
 
+   function reconcileActiveTabFromLivePage() {
+      if (IS_HUD_SHELL || IS_CONTENT_TAB) return;
+      const curUrl = canonicalCurrentUrl();
+      if (!curUrl || curUrl === 'about:blank') return;
+      const isSet = isInternalSettings(curUrl);
+      const isHist = isInternalHistory(curUrl);
+      const isBm = isInternalBookmarks(curUrl);
+      const isDl = isInternalDownloads(curUrl);
+      const isNt = isInternalNewtab(curUrl);
+      const liveTitle = isSet
+         ? 'Preferences'
+         : isHist
+           ? 'History'
+           : isBm
+             ? 'Bookmarks'
+             : isDl
+               ? 'Downloads'
+               : isNt
+                 ? 'Start page'
+                 : (document.title || formatHostLabel(curUrl) || 'New tab');
+      if (!tabState || !Array.isArray(tabState.tabs) || tabState.tabs.length === 0) {
+         tabState = {
+            tabs: [{ id: 1, title: liveTitle, url: curUrl, is_active: true }],
+            active_id: 1,
+            closed_count: (tabState && tabState.closed_count) || 0,
+            groups: (tabState && tabState.groups) || [],
+         };
+         return;
+      }
+      const activeTab =
+         tabState.tabs.find((t) => t && t.id === tabState.active_id) ||
+         tabState.tabs[0];
+      if (activeTab) {
+         activeTab.url = curUrl;
+         activeTab.title = liveTitle;
+      }
+   }
+
    function openMobileDrawer() {
       if (!shadowRoot) return;
       isDrawerOpen = true;
+      reconcileActiveTabFromLivePage();
+      lastDrawerTabsSig = '';
       renderDrawerCards();
+      sendIpc({ type: 'GET_TABS' });
       const sheet = shadowRoot.getElementById('__fynexo_drawer_sheet__');
       if (sheet) {
          sheet.style.transition = '';
@@ -7349,6 +7458,10 @@
             el.style.opacity = canFwd ? '1' : '0.34';
             el.style.cursor = canFwd ? 'pointer' : 'default';
          }
+      }
+      const mbRel = shadowRoot.getElementById('__fynexo_mb_reload__');
+      if (mbRel) {
+         mbRel.style.display = isInternalNewtab() ? 'none' : '';
       }
    }
 
@@ -8289,9 +8402,57 @@
       }
    });
 
+   function fillVaultCredentialsLocal(data) {
+      try {
+         const pwInput = document.querySelector('input[type="password"]');
+         const allIn = Array.from(document.querySelectorAll('input'));
+         let uInput = null;
+         for (let i = 0; i < allIn.length; i++) {
+            if (allIn[i] === pwInput) break;
+            const t = String(allIn[i].type || 'text').toLowerCase();
+            if (t === 'email' || t === 'text' || t === 'tel') uInput = allIn[i];
+         }
+         const setV = (inp, v) => {
+            if (!inp || !v) return;
+            const desc = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value');
+            if (desc && desc.set) desc.set.call(inp, v); else inp.value = v;
+            inp.dispatchEvent(new Event('input', { bubbles: true }));
+            inp.dispatchEvent(new Event('change', { bubbles: true }));
+         };
+         setV(uInput, String((data && data.username) || ''));
+         setV(pwInput, String((data && data.password) || ''));
+         showHudToast(isZh() ? '已填充已保存的登录信息' : 'Filled saved login credentials');
+      } catch (_) {}
+   }
+
    exposeBridge('__fynexo_content_action__', function (action, payload) {
       if (typeof onContentActionCb === 'function') {
          onContentActionCb(action, payload || {});
+         return;
+      }
+      if (!IS_HUD_SHELL && action === 'vault_fill') {
+         fillVaultCredentialsLocal(payload || {});
+      }
+   });
+
+   exposeBridge('__fynexo_android_clear_browsing_data__', function (clearCookies, clearCache) {
+      if (__fnxAndroidClearBrowsingData) {
+         try { __fnxAndroidClearBrowsingData(clearCookies, clearCache); } catch (_) {}
+      }
+   });
+   exposeBridge('__fynexo_android_clear_origin_cookies__', function (uri) {
+      if (__fnxAndroidClearOriginCookies) {
+         try { __fnxAndroidClearOriginCookies(uri); } catch (_) {}
+      }
+   });
+   exposeBridge('__fynexo_android_cancel_download__', function (dmId) {
+      if (__fnxAndroidCancelDownload) {
+         try { __fnxAndroidCancelDownload(dmId); } catch (_) {}
+      }
+   });
+   exposeBridge('__fynexo_android_sync_settings__', function () {
+      if (__fnxAndroidForceSyncSettings) {
+         try { __fnxAndroidForceSyncSettings(); } catch (_) {}
       }
    });
 
@@ -9493,6 +9654,19 @@
             '站点信息与权限',
          );
          mobSiteInfoItem.classList.add('fnx-mobile-only-row');
+
+         const mobVaultItem = addMenuItem(
+            'key',
+            'Saved passwords',
+            '',
+            () => {
+               if (typeof toggleVaultPopoverRef === 'function') toggleVaultPopoverRef();
+            },
+            '填充已保存密码',
+         );
+         mobVaultItem.id = '__fynexo_mob_vault_item__';
+         mobVaultItem.classList.add('fnx-mobile-only-row');
+         mobVaultItem.style.display = 'none';
 
          const mobShieldItem = addMenuItem(
             'shield',
@@ -11013,13 +11187,19 @@
                () => requestAnimationFrame(updateMediaButtonState),
                true,
             );
+            let lastTimeupdateCheck = 0;
             document.addEventListener(
                'timeupdate',
-               () => {
+               (ev) => {
+                  const t = ev && ev.target;
+                  if (t && (t.muted || t.volume === 0)) return;
+                  const now = Date.now();
+                  if (now - lastTimeupdateCheck < 2000) return;
                   if (
                      (!IS_CONTENT_TAB && btnMedia.style.display === 'none') ||
                      lastReportedPlayingAudio !== true
                   ) {
+                     lastTimeupdateCheck = now;
                      updateMediaButtonState();
                   }
                },
@@ -12818,6 +12998,11 @@
                }
                row.onclick = (ev) => {
                   if (ev && ev.isTrusted === false && !isInternalAny()) return;
+                  if (st === 'completed' && __fnxAndroidOpenDownloadFile) {
+                     closeAllNavPopovers();
+                     try { __fnxAndroidOpenDownloadFile(Number(dl.id) || 0, dl.name || ''); } catch (_) {}
+                     return;
+                  }
                   if (__fnxAndroidOpenDownloads) {
                      closeAllNavPopovers();
                      try { __fnxAndroidOpenDownloads(); } catch (_) {}
@@ -14110,9 +14295,22 @@
          btnFindClose.appendChild(createIcon('close'));
          btnFindClose.onclick = () => closeFindBar();
 
-         findInput.addEventListener('input', () =>
-            runFindQuery(findInput.value),
-         );
+         let findInputTimer = null;
+         findInput.addEventListener('input', () => {
+            const val = findInput.value;
+            if (findInputTimer) {
+               clearTimeout(findInputTimer);
+               findInputTimer = null;
+            }
+            if (!val) {
+               runFindQuery('');
+               return;
+            }
+            findInputTimer = setTimeout(() => {
+               findInputTimer = null;
+               runFindQuery(findInput.value);
+            }, 120);
+         });
          findInput.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
                e.preventDefault();
@@ -14592,10 +14790,14 @@
             // Scroll-based optional bottom bar auto-hide
             let lastScrollY = window.scrollY || 0;
             let scrollAccum = 0;
+            let lastMobDockHidden = false;
             const syncMobDockHidden = (hidden) => {
-               mobileBar.classList.toggle('fnx-scroll-hidden', !!hidden);
+               const next = !!hidden;
+               if (next === lastMobDockHidden) return;
+               lastMobDockHidden = next;
+               mobileBar.classList.toggle('fnx-scroll-hidden', next);
                if (document.documentElement) {
-                  document.documentElement.classList.toggle('fnx-mob-dock-hidden', !!hidden);
+                  document.documentElement.classList.toggle('fnx-mob-dock-hidden', next);
                }
             };
             window.addEventListener(
@@ -14737,23 +14939,33 @@
             }
 
             if (imgUrl) {
-               addCtxBtn(
-                  'download',
-                  zh ? '保存图片到下载目录' : 'Save image',
-                  () => {
-                     if (__fnxAndroidDownloadUrl) {
-                        try {
-                           __fnxAndroidDownloadUrl(imgUrl, '');
-                           return;
-                        } catch (_) {}
-                     }
-                     const a = document.createElement('a');
-                     a.href = imgUrl;
-                     a.download = '';
-                     a.rel = 'noopener';
-                     a.click();
-                  },
-               );
+                  addCtxBtn(
+                     'download',
+                     zh ? '保存图片到下载目录' : 'Save image',
+                     () => {
+                        if (/^data:image\//i.test(imgUrl) && __fnxAndroidSaveBase64Download) {
+                           try {
+                              const m = imgUrl.match(/^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i);
+                              if (m) {
+                                 const ext = m[1].split('/')[1].replace(/[^a-z0-9]/gi, '') || 'png';
+                                 __fnxAndroidSaveBase64Download(`image-${Date.now()}.${ext}`, m[1], m[2]);
+                                 return;
+                              }
+                           } catch (_) {}
+                        }
+                        if (__fnxAndroidDownloadUrl) {
+                           try {
+                              __fnxAndroidDownloadUrl(imgUrl, '');
+                              return;
+                           } catch (_) {}
+                        }
+                        const a = document.createElement('a');
+                        a.href = imgUrl;
+                        a.download = '';
+                        a.rel = 'noopener';
+                        a.click();
+                     },
+                  );
                addCtxBtn(
                   'externalLink',
                   zh ? '新标签页查看大图' : 'Open image in new tab',
@@ -14803,7 +15015,7 @@
                      linkText = String(anchor.textContent || anchor.title || '').trim().slice(0, 80);
                   }
                   let imgUrl = '';
-                  if (img && (img.currentSrc || img.src) && /^https?:\/\//i.test(img.currentSrc || img.src)) {
+                  if (img && (img.currentSrc || img.src) && /^(?:https?:\/\/|data:image\/)/i.test(img.currentSrc || img.src)) {
                      imgUrl = img.currentSrc || img.src;
                   }
                   if (!linkUrl && !imgUrl) return;
@@ -15735,7 +15947,7 @@
                const ts = now || Date.now();
                if (ts - devFpsLastSec >= 1000) {
                   const fps = Math.round((devFpsFrames * 1000) / Math.max(1, ts - devFpsLastSec));
-                  const domCnt = document.querySelectorAll('*').length;
+                  const domCnt = document.getElementsByTagName('*').length;
                   const heapMb =
                      performance &&
                      performance.memory &&
@@ -16222,12 +16434,19 @@
             let dragResizing = false;
             let dragStartY = 0;
             let dragStartH = 340;
+            let dragMaxH = 600;
             let lastDragH = 340;
             let dragMovedDown = 0;
+            let dragRafId = 0;
             resizeHandle.addEventListener('pointerdown', (ev) => {
                dragResizing = true;
                dragStartY = ev.clientY || 0;
                dragStartH = devDrawerEl.getBoundingClientRect().height || 340;
+               const dockB = measureDevDrawerBottomPx();
+               dragMaxH = Math.max(
+                  220,
+                  Math.round((window.innerHeight || 800) - dockB - 20),
+               );
                lastDragH = dragStartH;
                dragMovedDown = 0;
                try { resizeHandle.setPointerCapture(ev.pointerId); } catch (_) {}
@@ -16238,18 +16457,23 @@
                const curY = ev.clientY || 0;
                const dy = dragStartY - curY;
                dragMovedDown = Math.max(0, curY - dragStartY);
-               const dockB = measureDevDrawerBottomPx();
-               const maxH = Math.max(
-                  220,
-                  Math.round((window.innerHeight || 800) - dockB - 20),
-               );
-               const nextH = Math.max(88, Math.min(maxH, Math.round(dragStartH + dy)));
+               const nextH = Math.max(88, Math.min(dragMaxH, Math.round(dragStartH + dy)));
+               if (nextH === lastDragH) return;
                lastDragH = nextH;
-               devDrawerEl.style.height = nextH + 'px';
+               if (!dragRafId) {
+                  dragRafId = requestAnimationFrame(() => {
+                     dragRafId = 0;
+                     devDrawerEl.style.height = lastDragH + 'px';
+                  });
+               }
             });
             const endResize = (ev) => {
                if (!dragResizing) return;
                dragResizing = false;
+               if (dragRafId) {
+                  cancelAnimationFrame(dragRafId);
+                  dragRafId = 0;
+               }
                try { resizeHandle.releasePointerCapture(ev.pointerId); } catch (_) {}
                if (lastDragH < 150 || (isMobilePlatform() && dragMovedDown > 130 && lastDragH < 210)) {
                   devDrawerEl.style.height = '340px';
@@ -18863,17 +19087,19 @@
             { passive: true, capture: true },
          );
 
-         window.addEventListener(
-            'wheel',
-            (e) => {
-               if (isMobilePlatform() || !(e.ctrlKey || e.metaKey) || e.altKey || !e.deltaY) return;
-               e.preventDefault();
-               const cur = Number(config.default_zoom) || 1.0;
-               scheduleZoomCommit(cur + (e.deltaY < 0 ? 0.1 : -0.1), 55);
-               if (typeof syncMainMenuUI === 'function') syncMainMenuUI();
-            },
-            { passive: false, capture: true },
-         );
+         if (!isMobilePlatform()) {
+            window.addEventListener(
+               'wheel',
+               (e) => {
+                  if (!(e.ctrlKey || e.metaKey) || e.altKey || !e.deltaY) return;
+                  e.preventDefault();
+                  const cur = Number(config.default_zoom) || 1.0;
+                  scheduleZoomCommit(cur + (e.deltaY < 0 ? 0.1 : -0.1), 55);
+                  if (typeof syncMainMenuUI === 'function') syncMainMenuUI();
+               },
+               { passive: false, capture: true },
+            );
+         }
 
          window.addEventListener(
             'click',
@@ -19548,15 +19774,17 @@
                const vw = window.innerWidth;
 
                const existing = document.querySelectorAll('[data-fnx-fixed-btm]');
+               const btmUnpatch = [];
+               const btmUpdate = [];
                for (let i = 0; i < existing.length; i++) {
                   const el = existing[i];
                   if (isExcludedFixedNode(el)) {
-                     unpatchFixedBottomBar(el);
+                     btmUnpatch.push(el);
                      continue;
                   }
                   const cs = getComputedStyle(el);
                   if (cs.position !== 'fixed') {
-                     unpatchFixedBottomBar(el);
+                     btmUnpatch.push(el);
                      continue;
                   }
                   const origBtm =
@@ -19565,6 +19793,15 @@
                         10,
                      ) || 0;
                   const btmExpr = `${origBtm + bottomPx}px`;
+                  if (el.style.getPropertyValue('bottom') !== btmExpr) {
+                     btmUpdate.push([el, btmExpr]);
+                  }
+               }
+               for (let i = 0; i < btmUnpatch.length; i++) {
+                  unpatchFixedBottomBar(btmUnpatch[i]);
+               }
+               for (let i = 0; i < btmUpdate.length; i++) {
+                  const [el, btmExpr] = btmUpdate[i];
                   el.style.setProperty('bottom', btmExpr, 'important');
                   el.style.setProperty('inset-block-end', btmExpr, 'important');
                }
@@ -19589,15 +19826,13 @@
 
                if (typeof document.elementsFromPoint === 'function') {
                   const probeYs = [
-                     Math.max(4, vh - 4),
-                     Math.max(4, vh - Math.min(26, Math.round(bottomPx * 0.5))),
-                     Math.max(4, vh - bottomPx + 4),
+                     Math.max(4, vh - 6),
+                     Math.max(4, vh - Math.min(28, Math.round(bottomPx * 0.55))),
                   ];
                   const probeXs = [
-                     Math.round(vw * 0.16),
-                     Math.round(vw * 0.38),
-                     Math.round(vw * 0.62),
-                     Math.round(vw * 0.84),
+                     Math.round(vw * 0.2),
+                     Math.round(vw * 0.5),
+                     Math.round(vw * 0.8),
                   ];
                   for (let py = 0; py < probeYs.length; py++) {
                      for (let px = 0; px < probeXs.length; px++) {
@@ -19627,6 +19862,7 @@
                   }
                }
 
+               const btmToPatch = [];
                for (let i = 0; i < candidates.length; i++) {
                   const el = candidates[i];
                   if (
@@ -19666,7 +19902,10 @@
                   const origBtm = Number.isFinite(parsedBtm)
                      ? Math.max(0, Math.round(parsedBtm))
                      : Math.max(0, Math.round(vh - rect.bottom));
-
+                  btmToPatch.push([el, origBtm]);
+               }
+               for (let i = 0; i < btmToPatch.length; i++) {
+                  const [el, origBtm] = btmToPatch[i];
                   saveInlineProp(
                      el,
                      'bottom',
@@ -19879,9 +20118,10 @@
                      }
                   }
 
-                  // Pass 3: Qualify and shift occluded fixed top bars
+                  // Pass 3: Qualify and shift occluded fixed top bars (batched reads then writes)
                   const vh = window.innerHeight;
                   const vw = window.innerWidth;
+                  const hdrToPatch = [];
                   for (let i = 0; i < candidates.length; i++) {
                      const el = candidates[i];
                      if (
@@ -19937,7 +20177,10 @@
                      const origTop = Number.isFinite(parsedTop)
                         ? Math.max(0, Math.round(parsedTop))
                         : Math.max(0, Math.round(rect.top));
-
+                     hdrToPatch.push([el, cs, rect, origTop]);
+                  }
+                  for (let i = 0; i < hdrToPatch.length; i++) {
+                     const [el, cs, rect, origTop] = hdrToPatch[i];
                      saveInlineProp(
                         el,
                         'top',
@@ -19979,7 +20222,7 @@
                   fixedHdrBodyScrollBound = true;
                   document.body.addEventListener(
                      'scroll',
-                     () => scheduleFixedHeaderSync(false),
+                     () => scheduleFixedHeaderSync(false, 'scroll'),
                      { passive: true },
                   );
                }
@@ -19989,7 +20232,17 @@
                      const mo = new MutationObserver((mutations) => {
                         if (fixedHdrPatching) return;
                         for (let i = 0; i < mutations.length; i++) {
-                           const t = mutations[i].target;
+                           const m = mutations[i];
+                           if (!m.addedNodes || m.addedNodes.length === 0) continue;
+                           let hasEl = false;
+                           for (let n = 0; n < m.addedNodes.length; n++) {
+                              if (m.addedNodes[n].nodeType === 1) {
+                                 hasEl = true;
+                                 break;
+                              }
+                           }
+                           if (!hasEl) continue;
+                           const t = m.target;
                            if (
                               t &&
                               (t.id === '__fynexo_host__' ||
@@ -19997,7 +20250,7 @@
                            ) {
                               continue;
                            }
-                           scheduleFixedHeaderSync(false);
+                           scheduleFixedHeaderSync(false, 'mutation');
                            break;
                         }
                      });
@@ -20009,7 +20262,7 @@
                }
             }
 
-            function scheduleFixedHeaderSync(immediate) {
+            function scheduleFixedHeaderSync(immediate, mode) {
                if (isInternalAny()) return;
                ensureBodyHooks();
                if (immediate) {
@@ -20020,9 +20273,22 @@
                   requestAnimationFrame(() => patchFixedHeaders());
                   return;
                }
-               const elapsed = Date.now() - fixedHdrLastRun;
-               const delay = elapsed >= 140 ? 16 : 140 - elapsed;
+               if (mode === 'scroll') {
+                  // Debounce until scroll settles so elementsFromPoint never runs mid-scroll
+                  if (fixedHdrTimer) {
+                     clearTimeout(fixedHdrTimer);
+                     fixedHdrTimer = null;
+                  }
+                  fixedHdrTimer = setTimeout(() => {
+                     fixedHdrTimer = null;
+                     requestAnimationFrame(() => patchFixedHeaders());
+                  }, 320);
+                  return;
+               }
                if (fixedHdrTimer) return;
+               const minGap = mode === 'mutation' ? 600 : 240;
+               const elapsed = Date.now() - fixedHdrLastRun;
+               const delay = elapsed >= minGap ? 60 : minGap - elapsed;
                fixedHdrTimer = setTimeout(() => {
                   fixedHdrTimer = null;
                   requestAnimationFrame(() => patchFixedHeaders());
@@ -20046,7 +20312,7 @@
             );
             window.addEventListener(
                'scroll',
-               () => scheduleFixedHeaderSync(false),
+               () => scheduleFixedHeaderSync(false, 'scroll'),
                { passive: true },
             );
             window.addEventListener(
@@ -20190,6 +20456,17 @@
             mutLastTitle = t;
             mutLastUrl = u;
             mutLastNsfwMeta = nsfwMeta;
+            if (!IS_HUD_SHELL && !IS_CONTENT_TAB) {
+               const activeTab = getActiveTabObj();
+               if (activeTab) {
+                  activeTab.title = t;
+                  activeTab.url = u;
+               }
+               if (isDrawerOpen) {
+                  lastDrawerTabsSig = '';
+                  renderDrawerCards();
+               }
+            }
             sendIpc({
                type: 'UPDATE_TAB_TITLE',
                title: t,
@@ -20587,19 +20864,29 @@
             }
             syncSplitUiRef = updateSplitDividerPos;
 
+            let splitDragInsets = null;
+            let splitDragRaf = 0;
             splitDividerEl.addEventListener('pointerdown', (ev) => {
                if (ev.button !== 0 || !splitTabId) return;
                ev.preventDefault();
                splitDragging = true;
+               splitDragInsets = getSplitInsets();
                splitDividerEl.classList.add('dragging');
                try { splitDividerEl.setPointerCapture(ev.pointerId); } catch (_) {}
             });
             splitDividerEl.addEventListener('pointermove', (ev) => {
                if (!splitDragging || !splitTabId) return;
-               const { leftInset, rightInset } = getSplitInsets();
-               const availW = Math.max(200, (window.innerWidth || 1024) - leftInset - rightInset);
-               splitRatio = Math.max(0.25, Math.min(0.75, (ev.clientX - leftInset) / availW));
-               updateSplitDividerPos();
+               const insets = splitDragInsets || getSplitInsets();
+               const availW = Math.max(200, (window.innerWidth || 1024) - insets.leftInset - insets.rightInset);
+               splitRatio = Math.max(0.25, Math.min(0.75, (ev.clientX - insets.leftInset) / availW));
+               if (!splitDragRaf) {
+                  splitDragRaf = requestAnimationFrame(() => {
+                     splitDragRaf = 0;
+                     const cur = splitDragInsets || getSplitInsets();
+                     const w = Math.max(200, (window.innerWidth || 1024) - cur.leftInset - cur.rightInset);
+                     splitDividerEl.style.left = Math.round(cur.leftInset + w * splitRatio) + 'px';
+                  });
+               }
                const now = Date.now();
                if (now - splitDragLastSend >= 32) {
                   splitDragLastSend = now;
@@ -20609,8 +20896,14 @@
             const endSplitDrag = (ev) => {
                if (!splitDragging) return;
                splitDragging = false;
+               splitDragInsets = null;
+               if (splitDragRaf) {
+                  cancelAnimationFrame(splitDragRaf);
+                  splitDragRaf = 0;
+               }
                splitDividerEl.classList.remove('dragging');
                try { splitDividerEl.releasePointerCapture(ev.pointerId); } catch (_) {}
+               updateSplitDividerPos();
                sendIpc({ type: 'SET_SPLIT_RATIO', ratio: splitRatio });
                scheduleSyncHudLayout();
             };
@@ -20629,7 +20922,20 @@
             syncHudLayoutRef = scheduleSyncHudLayout;
 
             try {
-               const hudLayoutObs = new MutationObserver(scheduleSyncHudLayout);
+               const hudLayoutObs = new MutationObserver((mutations) => {
+                  for (let i = 0; i < mutations.length; i++) {
+                     const t = mutations[i].target;
+                     if (
+                        t &&
+                        (t.id === '__fynexo_progress__' ||
+                           (t.classList && t.classList.contains('fnx-pill-progress')))
+                     ) {
+                        continue;
+                     }
+                     scheduleSyncHudLayout();
+                     break;
+                  }
+               });
                hudLayoutObs.observe(shadowRoot, {
                   subtree: true,
                   childList: true,
@@ -21940,6 +22246,7 @@
                      if (hoverA) { hoverA = null; sb.style.display = 'none'; }
                      return;
                   }
+                  if (a === hoverA) return;
                   hoverA = a;
                   if (sbTimer) { clearTimeout(sbTimer); sbTimer = null; }
                   const dodge = (e.clientX || 0) < 500 && (e.clientY || 0) > (window.innerHeight || 700) - 90;
@@ -22182,6 +22489,10 @@
             ? `已为 ${vaultCurrentHost} 保存 ${vaultCurrentMatches.length} 个密码（点击填充）`
             : `${vaultCurrentMatches.length} saved login(s) for ${vaultCurrentHost}`;
       }
+      const mobBtn = shadowRoot ? shadowRoot.getElementById('__fynexo_mob_vault_item__') : null;
+      if (mobBtn) {
+         mobBtn.style.display = vaultCurrentMatches.length > 0 ? '' : 'none';
+      }
       if (!vaultCurrentMatches.length) closeVaultPopover();
    });
 
@@ -22386,27 +22697,72 @@
    });
 
    if (!IS_HUD_SHELL && !isInternalAny()) {
-      document.addEventListener('submit', (e) => {
+      let lastCapturedPwSig = '';
+      const tryCaptureLoginForm = (scope) => {
          if (!config.password_autosave || config.incognito) return;
          try {
-            const scope = e.target && e.target.querySelectorAll ? e.target : document;
-            const pwInput = scope.querySelector('input[type="password"]');
+            const root = scope && scope.querySelectorAll ? scope : document;
+            const pwInput = root.querySelector('input[type="password"]');
             if (!pwInput || String(pwInput.value || '').length < 3) return;
-            const inputs = Array.from(scope.querySelectorAll('input'));
+            const inputs = Array.from(root.querySelectorAll('input'));
             let userInput = null;
             for (let i = 0; i < inputs.length; i++) {
                if (inputs[i] === pwInput) break;
                const t = String(inputs[i].type || 'text').toLowerCase();
                if (t === 'email' || t === 'text' || t === 'tel') userInput = inputs[i];
             }
+            const uVal = userInput ? String(userInput.value || '').trim() : '';
+            const pVal = String(pwInput.value || '');
+            const sig = uVal + '\0' + pVal.length;
+            if (sig === lastCapturedPwSig) return;
+            lastCapturedPwSig = sig;
+            setTimeout(() => { lastCapturedPwSig = ''; }, 3000);
             sendIpc({
                type: 'VAULT_CAPTURE_SUBMIT',
-               username: userInput ? String(userInput.value || '').trim() : '',
-               password: String(pwInput.value || ''),
+               username: uVal,
+               password: pVal,
                title: String(document.title || location.hostname || '').slice(0, 120),
             });
          } catch (_) {}
+      };
+      document.addEventListener('submit', (e) => {
+         tryCaptureLoginForm(e && e.target ? e.target : document);
       }, true);
+      document.addEventListener('click', (e) => {
+         const btn = e && e.target && e.target.closest ? e.target.closest('button, input[type="submit"]') : null;
+         if (!btn) return;
+         const form = btn.form || (btn.closest ? btn.closest('form') : null);
+         tryCaptureLoginForm(form || document);
+      }, true);
+      if (__fnxAndroidSaveBase64Download) {
+         document.addEventListener('click', (e) => {
+            const a = e && e.target && e.target.closest ? e.target.closest('a[download][href]') : null;
+            if (!a) return;
+            const href = String(a.getAttribute('href') || '');
+            if (!/^blob:|^data:/i.test(href)) return;
+            const fname = String(a.getAttribute('download') || '').trim() || `download-${Date.now()}.bin`;
+            if (/^data:/i.test(href)) {
+               const m = href.match(/^data:([^;,]+)?;base64,(.+)$/i);
+               if (m) {
+                  e.preventDefault();
+                  __fnxAndroidSaveBase64Download(fname, m[1] || 'application/octet-stream', m[2]);
+               }
+            } else if (/^blob:/i.test(href) && typeof window.fetch === 'function') {
+               e.preventDefault();
+               window.fetch(href).then((r) => r.blob()).then((blob) => {
+                  const reader = new FileReader();
+                  reader.onloadend = () => {
+                     const res = String(reader.result || '');
+                     const idx = res.indexOf(',');
+                     if (idx > 0) {
+                        __fnxAndroidSaveBase64Download(fname, blob.type || 'application/octet-stream', res.slice(idx + 1));
+                     }
+                  };
+                  reader.readAsDataURL(blob);
+               }).catch(() => {});
+            }
+         }, true);
+      }
    }
 
    ensureMounted();

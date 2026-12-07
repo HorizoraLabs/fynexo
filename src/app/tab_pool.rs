@@ -76,6 +76,9 @@ pub struct TabPool {
     runtime_hashes: HashMap<usize, u64>,
     adblock_gens: HashMap<usize, u64>,
     ua_hashes: HashMap<usize, u64>,
+    zoom_cache: HashMap<usize, f64>,
+    #[cfg(target_os = "windows")]
+    mem_level_normal: std::cell::RefCell<HashMap<usize, bool>>,
     idle_webview: Option<TabWebView>,
     visible_tab_id: Option<usize>,
     secondary_visible_tab_id: Option<usize>,
@@ -98,6 +101,9 @@ impl TabPool {
             runtime_hashes: HashMap::new(),
             adblock_gens: HashMap::new(),
             ua_hashes: HashMap::new(),
+            zoom_cache: HashMap::new(),
+            #[cfg(target_os = "windows")]
+            mem_level_normal: std::cell::RefCell::new(HashMap::new()),
             idle_webview: None,
             visible_tab_id: Some(initial_id),
             secondary_visible_tab_id: None,
@@ -118,6 +124,21 @@ impl TabPool {
         self.runtime_hashes.remove(&id);
         self.adblock_gens.remove(&id);
         self.ua_hashes.remove(&id);
+        self.zoom_cache.remove(&id);
+    }
+
+    pub fn set_zoom_if_changed(&mut self, id: usize, zoom: f64) {
+        if self
+            .zoom_cache
+            .get(&id)
+            .is_some_and(|&prev| (prev - zoom).abs() < 0.001)
+        {
+            return;
+        }
+        if let Some(wv) = self.live_webviews.get(&id).map(|tv| &tv.webview) {
+            let _ = wv.zoom(zoom);
+            self.zoom_cache.insert(id, zoom);
+        }
     }
 
     pub fn should_sync_adblock(&mut self, id: usize, gen: u64) -> bool {
@@ -154,6 +175,10 @@ impl TabPool {
 
     pub fn visible_id(&self) -> Option<usize> {
         self.visible_tab_id
+    }
+
+    pub fn secondary_visible_id(&self) -> Option<usize> {
+        self.secondary_visible_tab_id
     }
 
     pub fn visible_webview(&self) -> Option<&wry::WebView> {
@@ -600,8 +625,12 @@ impl TabPool {
         #[cfg(target_os = "windows")]
         {
             if !efficiency_mode {
-                for tv in self.live_webviews.values() {
-                    let _ = tv.webview.set_memory_usage_level(MemoryUsageLevel::Normal);
+                let mut cache = self.mem_level_normal.borrow_mut();
+                for (&tid, tv) in &self.live_webviews {
+                    if cache.get(&tid).copied() != Some(true) {
+                        let _ = tv.webview.set_memory_usage_level(MemoryUsageLevel::Normal);
+                        cache.insert(tid, true);
+                    }
                 }
                 return;
             }
@@ -633,13 +662,18 @@ impl TabPool {
                     hot_ids.push(tid);
                 }
             }
+            let mut cache = self.mem_level_normal.borrow_mut();
             for (&tid, tv) in &self.live_webviews {
-                let level = if hot_ids.contains(&tid) {
-                    MemoryUsageLevel::Normal
-                } else {
-                    MemoryUsageLevel::Low
-                };
-                let _ = tv.webview.set_memory_usage_level(level);
+                let want_normal = hot_ids.contains(&tid);
+                if cache.get(&tid).copied() != Some(want_normal) {
+                    let level = if want_normal {
+                        MemoryUsageLevel::Normal
+                    } else {
+                        MemoryUsageLevel::Low
+                    };
+                    let _ = tv.webview.set_memory_usage_level(level);
+                    cache.insert(tid, want_normal);
+                }
             }
         }
         #[cfg(not(target_os = "windows"))]

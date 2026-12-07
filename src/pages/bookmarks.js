@@ -359,7 +359,10 @@
             rlTabs.forEach(([id, label, count]) => {
                 const chip = document.createElement('button');
                 chip.type = 'button';
-                chip.className = 'bm-chip' + (readingFilter === id ? ' active' : '');
+                const isAct = readingFilter === id;
+                chip.setAttribute('role', 'tab');
+                chip.setAttribute('aria-selected', isAct ? 'true' : 'false');
+                chip.className = 'bm-chip' + (isAct ? ' active' : '');
                 chip.appendChild(document.createTextNode(label));
                 const num = document.createElement('span');
                 num.className = 'bm-chip-num';
@@ -423,6 +426,8 @@
             filtered.forEach((item) => {
                 const row = document.createElement('div');
                 row.className = 'bm-row' + (item.read ? ' is-read' : '');
+                row.setAttribute('role', 'button');
+                row.tabIndex = 0;
 
                 const host = formatHost(item.url);
                 row.appendChild(createBookmarkEmblem(item.url, item.title));
@@ -451,9 +456,11 @@
                 const toggleReadBtn = document.createElement('button');
                 toggleReadBtn.type = 'button';
                 toggleReadBtn.className = 'bm-act-btn';
-                toggleReadBtn.title = item.read
+                const trLabel = item.read
                     ? (zh ? '标为未读' : 'Mark as unread')
                     : (zh ? '标为已读' : 'Mark as read');
+                toggleReadBtn.title = trLabel;
+                toggleReadBtn.setAttribute('aria-label', trLabel);
                 toggleReadBtn.appendChild(createActionSvg('check'));
                 toggleReadBtn.onclick = (e) => {
                     e.stopPropagation();
@@ -465,7 +472,9 @@
                 const ntBtn = document.createElement('button');
                 ntBtn.type = 'button';
                 ntBtn.className = 'bm-act-btn';
-                ntBtn.title = zh ? '新标签页打开' : 'Open in new tab';
+                const ntLabel = zh ? '新标签页打开' : 'Open in new tab';
+                ntBtn.title = ntLabel;
+                ntBtn.setAttribute('aria-label', ntLabel);
                 ntBtn.appendChild(createActionSvg('newtab'));
                 ntBtn.onclick = (e) => {
                     e.stopPropagation();
@@ -480,7 +489,9 @@
                 const delBtn = document.createElement('button');
                 delBtn.type = 'button';
                 delBtn.className = 'bm-act-btn del';
-                delBtn.title = zh ? '移除' : 'Remove';
+                const delLabel = zh ? '移除' : 'Remove';
+                delBtn.title = delLabel;
+                delBtn.setAttribute('aria-label', delLabel);
                 delBtn.appendChild(createActionSvg('del'));
                 delBtn.onclick = (e) => {
                     e.stopPropagation();
@@ -494,11 +505,18 @@
                 acts.appendChild(delBtn);
                 row.appendChild(acts);
 
-                row.onclick = () => {
+                const openRlItem = () => {
                     if (!item.read) {
                         sendIpc({ type: 'TOGGLE_READING_LIST_READ', id: item.id, url: item.url, read: true });
                     }
                     sendIpc({ type: 'NAVIGATE', url: item.url });
+                };
+                row.onclick = openRlItem;
+                row.onkeydown = (e) => {
+                    if (e.target === row && (e.key === 'Enter' || e.key === ' ')) {
+                        e.preventDefault();
+                        openRlItem();
+                    }
                 };
                 card.appendChild(row);
             });
@@ -547,7 +565,10 @@
             tabs.forEach(([id, label, count]) => {
                 const chip = document.createElement('button');
                 chip.type = 'button';
-                chip.className = 'bm-chip' + (activeFolder === id ? ' active' : '');
+                const isAct = activeFolder === id;
+                chip.setAttribute('role', 'tab');
+                chip.setAttribute('aria-selected', isAct ? 'true' : 'false');
+                chip.className = 'bm-chip' + (isAct ? ' active' : '');
                 chip.appendChild(document.createTextNode(label));
                 const num = document.createElement('span');
                 num.className = 'bm-chip-num';
@@ -632,6 +653,8 @@
                 grp.items.forEach((b) => {
                     const row = document.createElement('div');
                     row.className = 'bm-row';
+                    row.setAttribute('role', 'button');
+                    row.tabIndex = 0;
 
                     const host = formatHost(b.url);
                     const emblem = createBookmarkEmblem(b.url, b.title);
@@ -663,7 +686,9 @@
                     const editBtn = document.createElement('button');
                     editBtn.type = 'button';
                     editBtn.className = 'bm-act-btn';
-                    editBtn.title = zh ? '编辑书签' : 'Edit bookmark';
+                    const editLbl = zh ? '编辑书签' : 'Edit bookmark';
+                    editBtn.title = editLbl;
+                    editBtn.setAttribute('aria-label', editLbl);
                     editBtn.appendChild(createActionSvg('edit'));
                     editBtn.onclick = (e) => {
                         e.stopPropagation();
@@ -673,7 +698,9 @@
                     const copyBtn = document.createElement('button');
                     copyBtn.type = 'button';
                     copyBtn.className = 'bm-act-btn';
-                    copyBtn.title = zh ? '复制网址' : 'Copy URL';
+                    const copyLbl = zh ? '复制网址' : 'Copy URL';
+                    copyBtn.title = copyLbl;
+                    copyBtn.setAttribute('aria-label', copyLbl);
                     copyBtn.appendChild(createActionSvg('copy'));
                     copyBtn.onclick = (e) => {
                         e.stopPropagation();
@@ -695,7 +722,9 @@
                     const ntBtn = document.createElement('button');
                     ntBtn.type = 'button';
                     ntBtn.className = 'bm-act-btn';
-                    ntBtn.title = zh ? '后台新标签页打开' : 'Open in new tab';
+                    const ntLbl = zh ? '后台新标签页打开' : 'Open in new tab';
+                    ntBtn.title = ntLbl;
+                    ntBtn.setAttribute('aria-label', ntLbl);
                     ntBtn.appendChild(createActionSvg('newtab'));
                     ntBtn.onclick = (e) => {
                         e.stopPropagation();
@@ -705,7 +734,9 @@
                     const delBtn = document.createElement('button');
                     delBtn.type = 'button';
                     delBtn.className = 'bm-act-btn del';
-                    delBtn.title = zh ? '删除书签' : 'Delete bookmark';
+                    const delLbl = zh ? '删除书签' : 'Delete bookmark';
+                    delBtn.title = delLbl;
+                    delBtn.setAttribute('aria-label', delLbl);
                     delBtn.appendChild(createActionSvg('del'));
                     delBtn.onclick = (e) => {
                         e.stopPropagation();
@@ -721,6 +752,12 @@
                     row.appendChild(acts);
 
                     row.onclick = () => sendIpc({ type: 'NAVIGATE', url: b.url });
+                    row.onkeydown = (e) => {
+                        if (e.target === row && (e.key === 'Enter' || e.key === ' ')) {
+                            e.preventDefault();
+                            sendIpc({ type: 'NAVIGATE', url: b.url });
+                        }
+                    };
                     card.appendChild(row);
                 });
 
@@ -796,7 +833,22 @@
             };
         }
         if (btnRlClearRead) {
+            let rlClearTimer = null;
             btnRlClearRead.onclick = () => {
+                const zh = isZh();
+                if (!btnRlClearRead.classList.contains('confirming')) {
+                    btnRlClearRead.classList.add('confirming');
+                    btnRlClearRead.textContent = zh ? '再次点击确认' : 'Click to confirm';
+                    if (rlClearTimer) clearTimeout(rlClearTimer);
+                    rlClearTimer = setTimeout(() => {
+                        btnRlClearRead.classList.remove('confirming');
+                        btnRlClearRead.textContent = zh ? '清空已读' : 'Clear read';
+                    }, 3500);
+                    return;
+                }
+                btnRlClearRead.classList.remove('confirming');
+                if (rlClearTimer) clearTimeout(rlClearTimer);
+                btnRlClearRead.textContent = zh ? '清空已读' : 'Clear read';
                 readingList = readingList.filter((x) => !x.read);
                 sendIpc({ type: 'CLEAR_READ_READING_LIST' });
                 renderAll();

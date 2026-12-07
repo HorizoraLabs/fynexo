@@ -130,7 +130,8 @@
       ]);
       const shouldStrip = () => config.adblock !== false || !!config.ext_yt_ad_skipper;
       function pruneYtObj(node, depth) {
-         if (!node || typeof node !== 'object' || depth > 14) return node;
+         if (!node || typeof node !== 'object' || depth > 14) return false;
+         let mutated = false;
          if (Array.isArray(node)) {
             let w = 0;
             for (let i = 0; i < node.length; i++) {
@@ -140,30 +141,48 @@
                   for (const rk of AD_RENDERERS) {
                      if (Object.prototype.hasOwnProperty.call(it, rk)) { drop = true; break; }
                   }
-                  if (drop) continue;
-                  pruneYtObj(it, depth + 1);
+                  if (drop) {
+                     mutated = true;
+                     continue;
+                  }
+                  if (pruneYtObj(it, depth + 1)) mutated = true;
                }
                node[w++] = it;
             }
-            node.length = w;
-            return node;
+            if (w !== node.length) {
+               node.length = w;
+               mutated = true;
+            }
+            return mutated;
          }
          for (const ak of AD_KEYS) {
             if (Object.prototype.hasOwnProperty.call(node, ak)) {
-               node[ak] = Array.isArray(node[ak]) ? [] : undefined;
+               const curVal = node[ak];
+               if (Array.isArray(curVal)) {
+                  if (curVal.length > 0) {
+                     node[ak] = [];
+                     mutated = true;
+                  }
+               } else if (curVal !== undefined) {
+                  node[ak] = undefined;
+                  mutated = true;
+               }
             }
          }
          for (const rk of AD_RENDERERS) {
-            if (Object.prototype.hasOwnProperty.call(node, rk)) delete node[rk];
+            if (Object.prototype.hasOwnProperty.call(node, rk)) {
+               delete node[rk];
+               mutated = true;
+            }
          }
          const keys = Object.keys(node);
          for (let i = 0; i < keys.length; i++) {
             const k = keys[i];
             if (k === 'streamingData' || k === 'videoDetails' || k === 'captions' || k === 'storyboards') continue;
             const v = node[k];
-            if (v && typeof v === 'object') pruneYtObj(v, depth + 1);
+            if (v && typeof v === 'object' && pruneYtObj(v, depth + 1)) mutated = true;
          }
-         return node;
+         return mutated;
       }
       ['ytInitialPlayerResponse', 'ytInitialData'].forEach((prop) => {
          try {
@@ -216,11 +235,12 @@
                   if (!ct.toLowerCase().includes('json')) return res;
                   return res.clone().text().then((txt) => {
                      try {
-                        const data = JSON.parse(txt);
-                        pruneYtObj(data, 0);
+                        const data = __fnxJsonParse(txt);
+                        const changed = pruneYtObj(data, 0);
+                        if (!changed) return res;
                         const headers = new Headers(res.headers);
                         headers.delete('content-length');
-                        return new Response(JSON.stringify(data), { status: res.status, statusText: res.statusText, headers });
+                        return new Response(__fnxJsonStringify(data), { status: res.status, statusText: res.statusText, headers });
                      } catch (_) { return res; }
                   }).catch(() => res);
                } catch (_) { return res; }
@@ -371,8 +391,8 @@
             lastTrustedLinkTs = 0;
             return;
          }
-         if (isOverlayHijackAnchor(target)) {
-            if (isPopupGuardEnabled()) {
+         if (isPopupGuardEnabled() && isOverlayHijackAnchor(target)) {
+            if (true) {
                e.preventDefault();
                e.stopImmediatePropagation();
                notifyPopupBlocked(target.href || '');
@@ -737,6 +757,7 @@
    let devReplBarEl = null;
 
    function pushConsoleLog(level, args) {
+      if (!devDrawerOpen) return;
       try {
          const parts = [];
          for (let i = 0; i < args.length; i++) {
@@ -798,7 +819,7 @@
                const orig = console[lvl];
                if (typeof orig === 'function') {
                   console[lvl] = function () {
-                     pushConsoleLog(lvl, arguments);
+                     if (devDrawerOpen) pushConsoleLog(lvl, arguments);
                      return orig.apply(this, arguments);
                   };
                }
@@ -811,6 +832,9 @@
             const origFetch = window.fetch;
             if (typeof origFetch === 'function') {
                window.fetch = function (input, init) {
+                  if (!devDrawerOpen) {
+                     return origFetch.apply(this, arguments);
+                  }
                   const started = Date.now();
                   const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
                   const url = typeof input === 'string' ? input : (input && input.url) || '';
@@ -840,11 +864,18 @@
                const origSend = window.XMLHttpRequest.prototype.send;
                if (typeof origOpen === 'function' && typeof origSend === 'function') {
                   window.XMLHttpRequest.prototype.open = function (method, url) {
+                     if (!devDrawerOpen) {
+                        this.__fnx_xhr_meta = null;
+                        return origOpen.apply(this, arguments);
+                     }
                      this.__fnx_xhr_meta = { method: String(method || 'GET').toUpperCase(), url: String(url || '') };
                      return origOpen.apply(this, arguments);
                   };
                   window.XMLHttpRequest.prototype.send = function () {
-                     const meta = this.__fnx_xhr_meta || { method: 'GET', url: '' };
+                     const meta = this.__fnx_xhr_meta;
+                     if (!devDrawerOpen || !meta) {
+                        return origSend.apply(this, arguments);
+                     }
                      const started = Date.now();
                      const onDone = (isErr) => {
                         devNetLogs.push({
@@ -1369,7 +1400,21 @@
          btnClose.textContent = '×';
          btnClose.onclick = closeFindBar;
 
-         findInputEl.addEventListener('input', () => updateFindHighlight(0));
+         let findDebounceTimer = null;
+         findInputEl.addEventListener('input', () => {
+            if (findDebounceTimer) {
+               clearTimeout(findDebounceTimer);
+               findDebounceTimer = null;
+            }
+            if (!findInputEl.value) {
+               updateFindHighlight(0);
+               return;
+            }
+            findDebounceTimer = setTimeout(() => {
+               findDebounceTimer = null;
+               updateFindHighlight(0);
+            }, 120);
+         });
          findInputEl.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
                e.preventDefault();
@@ -3951,6 +3996,7 @@
             if (activeHoverLink) hideLinkStatus();
             return;
          }
+         if (t === activeHoverLink) return;
          activeHoverLink = t;
          showLinkStatus(String(t.href), e.clientX || 0, e.clientY || 0);
       }, true);

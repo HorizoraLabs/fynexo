@@ -390,6 +390,17 @@
             border-color: rgba(248, 113, 113, 0.3);
             background: rgba(239, 68, 68, 0.1);
         }
+        html[data-theme-kind="light"] .dl-ext-badge.failed,
+        html[data-theme-kind="light"] .dl-status-pill.stopped {
+            color: #b91c1c;
+        }
+        html[data-theme-kind="light"] .dl-ext-badge.paused,
+        html[data-theme-kind="light"] .dl-status-pill.paused {
+            color: #b45309;
+        }
+        html[data-theme-kind="light"] .dl-status-pill.completed {
+            color: #047857;
+        }
 
         .dl-meta {
             font-size: 11.5px;
@@ -498,11 +509,15 @@
                 padding: 14px 14px 12px;
                 gap: 10px;
             }
+            .dl-title-row {
+                flex-wrap: wrap;
+                row-gap: 8px;
+            }
             .dl-search-kbd {
                 display: none;
             }
             .dl-main {
-                padding: 14px 14px 88px;
+                padding: 14px 14px calc(var(--fnx-host-bottom-offset, 64px) + env(safe-area-inset-bottom, 0px) + 28px);
             }
             .dl-card {
                 flex-direction: column;

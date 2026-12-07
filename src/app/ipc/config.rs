@@ -683,6 +683,17 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                             th.builtin = false;
                             let _ = save_theme_preset(&th);
                         }
+                        {
+                            let locked = app_state.lock_safe();
+                            if locked.is_shield_pin_locked() {
+                                // Preserve PIN-locked safety & content-filter policies against bundle overwrite.
+                                bundle.config.shield_pin_hash = locked.config.shield_pin_hash.clone();
+                                bundle.config.content_filter_mode = locked.config.content_filter_mode.clone();
+                                bundle.adblock.site_blacklist = locked.adblock.site_blacklist.clone();
+                                bundle.adblock.content_filter_allowlist = locked.adblock.content_filter_allowlist.clone();
+                                bundle.adblock.subscriptions = locked.adblock.subscriptions.clone();
+                            }
+                        }
                         bundle.adblock.sanitize();
                         bundle.adblock.save();
                         adblock::sync_dynamic_lists(&bundle.adblock);
@@ -706,6 +717,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                             let mut locked = app_state.lock_safe();
                             locked.userdata.bookmarks = bundle.shortcuts;
                             locked.userdata.save_shortcuts();
+                            crate::util::flush_pending_writes();
                             locked.force_reload();
                             is_zh_lang(&locked.config.language)
                         };
@@ -2298,17 +2310,48 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             }
         }
         "SHIELD_VERIFY_PIN" => {
+            use std::sync::{Mutex, OnceLock};
+            use std::time::{Duration, Instant};
+            static PIN_GUARD: OnceLock<Mutex<(u32, Option<Instant>)>> = OnceLock::new();
+            let guard = PIN_GUARD.get_or_init(|| Mutex::new((0, None)));
             let zh = is_zh_cfg(app_state);
+            let wait_secs = {
+                let g = guard.lock().unwrap_or_else(|e| e.into_inner());
+                g.1.and_then(|until| until.checked_duration_since(Instant::now()))
+                    .map(|d| d.as_secs().max(1))
+            };
+            if let Some(secs) = wait_secs {
+                let _ = proxy.send_event(UserEvent::Toast(if zh {
+                    format!("PIN 尝试过于频繁，请 {} 秒后再试", secs)
+                } else {
+                    format!("Too many PIN attempts — retry in {}s", secs)
+                }));
+                return true;
+            }
             let pin = val["pin"].as_str().unwrap_or("").trim();
             let ok = {
                 let mut st = app_state.lock_safe();
                 if crate::config::verify_shield_pin(pin, &st.config.shield_pin_hash) {
-                    st.unlock_shield_pin_for(std::time::Duration::from_secs(300));
+                    st.unlock_shield_pin_for(Duration::from_secs(300));
                     true
                 } else {
                     false
                 }
             };
+            {
+                let mut g = guard.lock().unwrap_or_else(|e| e.into_inner());
+                if ok {
+                    g.0 = 0;
+                    g.1 = None;
+                } else {
+                    g.0 = g.0.saturating_add(1);
+                    if g.0 >= 5 {
+                        let shift = (g.0 - 5).min(4);
+                        let cooldown = (15u64 << shift).min(300);
+                        g.1 = Some(Instant::now() + Duration::from_secs(cooldown));
+                    }
+                }
+            }
             let _ = proxy.send_event(UserEvent::SyncConfig);
             let _ = proxy.send_event(UserEvent::Toast(if ok {
                 if zh {

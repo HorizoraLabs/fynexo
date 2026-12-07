@@ -657,7 +657,7 @@ fn single_stream_download(
     use windows::Win32::Networking::WinInet::{
         HttpQueryInfoW, InternetCloseHandle, InternetOpenUrlW, InternetReadFile,
         HTTP_QUERY_CONTENT_LENGTH, HTTP_QUERY_FLAG_NUMBER, HTTP_QUERY_STATUS_CODE,
-        INTERNET_FLAG_NO_CACHE_WRITE, INTERNET_FLAG_RELOAD,
+        INTERNET_FLAG_NO_CACHE_WRITE, INTERNET_FLAG_NO_COOKIES, INTERNET_FLAG_RELOAD,
     };
 
     let display_name = dest_path
@@ -697,7 +697,7 @@ fn single_stream_download(
                 h_net,
                 &url_hs,
                 None,
-                INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE,
+                INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_NO_COOKIES,
                 None,
             );
             if !h_url.is_null() {
@@ -786,6 +786,9 @@ fn single_stream_download(
                                 break;
                             }
                             if n == 0 {
+                                if total_bytes > 0 && recv < total_bytes {
+                                    ok = false;
+                                }
                                 break;
                             }
                             if file.write_all(&buf[..n as usize]).is_err() {
