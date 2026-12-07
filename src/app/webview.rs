@@ -95,6 +95,7 @@ pub struct TabWebView {
     pub webview: wry::WebView,
     pub bound_tab_id: Arc<AtomicUsize>,
     pub page_host: Arc<std::sync::RwLock<String>>,
+    pub is_incognito: bool,
 }
 
 pub struct TabLaunch<'a> {
@@ -542,9 +543,13 @@ pub fn build_tab_webview(
     let win_id = launch.win_id;
     let target_url = launch.url;
     let bound_tab_id = Arc::new(AtomicUsize::new(launch.tab_id));
-    let (initial_tabs, tm_incog) = {
+    let (initial_tabs, tm_incog, tab_is_private) = {
         let tm = tab_manager.lock_safe();
-        (tm.get_state(), tm.is_incognito())
+        (
+            tm.get_state(),
+            tm.is_incognito(),
+            tm.is_tab_private_ephemeral(launch.tab_id),
+        )
     };
     #[cfg(target_os = "windows")]
     let (
@@ -567,7 +572,7 @@ pub fn build_tab_webview(
         let role = hud::HudRole::ContentTab;
         let script = hud::generate_hud_script_for_role(&st, Some(&initial_tabs), role);
         let zoom = effective_zoom_for_url(&st, target_url);
-        let incog = st.config.incognito || tm_incog;
+        let incog = st.config.incognito || tm_incog || tab_is_private;
         (
             script,
             st.boot_hw_accel,
@@ -591,7 +596,7 @@ pub fn build_tab_webview(
         let script = hud::generate_hud_script_from_state(&st, Some(&initial_tabs));
         let zoom = effective_zoom_for_url(&st, target_url);
         (
-            st.config.incognito || tm_incog,
+            st.config.incognito || tm_incog || tab_is_private,
             st.config.resolved_user_agent(),
             zoom,
             cfg!(debug_assertions) || st.config.allow_page_eval,
@@ -629,6 +634,7 @@ pub fn build_tab_webview(
     ));
 
     let tabs_for_new_window = Arc::clone(tab_manager);
+    let tab_id_for_new_window = Arc::clone(&bound_tab_id);
     let state_for_new_window = Arc::clone(app_state);
     let page_host_for_new_window = Arc::clone(&page_host);
     let last_popup_at: Arc<Mutex<Option<std::time::Instant>>> = Arc::new(Mutex::new(None));
@@ -701,11 +707,9 @@ pub fn build_tab_webview(
                 adblock::set_active_page_url(&logical);
                 let (new_id, nav_url) = {
                     let mut tm = tabs_for_new_window.lock_safe();
-                    let (nid, nu) = tm.new_tab(&logical);
-                    if pre_ephemeral {
-                        tm.set_tab_private_ephemeral(nid, true);
-                    }
-                    (nid, nu)
+                    let src_tid = tab_id_for_new_window.load(Ordering::Acquire);
+                    let src_private = tm.is_tab_private_ephemeral(src_tid);
+                    tm.new_tab_with_options(&logical, true, pre_ephemeral || src_private)
                 };
                 let _ = proxy_for_new_window.send_event(UserEvent::SwitchTab {
                     win_id,
@@ -1092,6 +1096,7 @@ pub fn build_tab_webview(
         webview,
         bound_tab_id,
         page_host,
+        is_incognito: incognito,
     })
 }
 

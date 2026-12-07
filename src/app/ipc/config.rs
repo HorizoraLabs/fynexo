@@ -685,6 +685,9 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         }
                         {
                             let locked = app_state.lock_safe();
+                            if locked.config.biometric_lock {
+                                bundle.config.biometric_lock = true;
+                            }
                             if locked.is_shield_pin_locked() {
                                 // Preserve PIN-locked safety & content-filter policies against bundle overwrite.
                                 bundle.config.shield_pin_hash = locked.config.shield_pin_hash.clone();
@@ -838,7 +841,15 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
         "RECORD_SEARCH" => {
             if let Some(q) = val["query"].as_str() {
                 let req_incognito = val["incognito"].as_bool().unwrap_or(false)
-                    || tab_manager.lock_safe().is_incognito();
+                    || {
+                        let tm = tab_manager.lock_safe();
+                        let tid = if ctx.source_tab_id == 0 {
+                            tm.active_id
+                        } else {
+                            ctx.source_tab_id
+                        };
+                        tm.is_incognito() || tm.is_tab_private_ephemeral(tid)
+                    };
                 let mut locked = app_state.lock_safe();
                 let skip_nsfw = locked.config.filter_nsfw_history
                     && crate::config::privacy_filter::is_nsfw_search_query(q);
@@ -864,7 +875,15 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             let query = val["query"].as_str().unwrap_or("").trim().to_string();
             let req_id = val["req_id"].as_u64().unwrap_or(0);
             let req_incognito = val["incognito"].as_bool().unwrap_or(false)
-                || tab_manager.lock_safe().is_incognito();
+                || {
+                    let tm = tab_manager.lock_safe();
+                    let tid = if ctx.source_tab_id == 0 {
+                        tm.active_id
+                    } else {
+                        ctx.source_tab_id
+                    };
+                    tm.is_incognito() || tm.is_tab_private_ephemeral(tid)
+                };
             if query.is_empty() || req_incognito {
                 return true;
             }
@@ -1523,7 +1542,15 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             } else {
                 ctx.origin.to_string()
             };
-            let win_incognito = ctx.tab_manager.lock_safe().is_incognito();
+            let win_incognito = {
+                let tm = ctx.tab_manager.lock_safe();
+                let tid = if ctx.source_tab_id == 0 {
+                    tm.active_id
+                } else {
+                    ctx.source_tab_id
+                };
+                tm.is_incognito() || tm.is_tab_private_ephemeral(tid)
+            };
             let prompt_opt = {
                 let st = app_state.lock_safe();
                 if st.config.incognito || win_incognito || !st.config.password_autosave {

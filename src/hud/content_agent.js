@@ -1505,7 +1505,89 @@
       }
    }
 
+   let readerTtsSpeaking = false;
+   let readerTtsRate = 1.0;
+   let activeTtsUtterance = null;
+   function stopReaderTts() {
+      readerTtsSpeaking = false;
+      activeTtsUtterance = null;
+      if (window.speechSynthesis && typeof window.speechSynthesis.cancel === 'function') {
+         try { window.speechSynthesis.cancel(); } catch (_) {}
+      }
+      if (shadowRoot) {
+         const b = shadowRoot.getElementById('__fynexo_reader_tts__');
+         if (b) {
+            b.classList.remove('primary');
+            b.textContent = isZh() ? '朗读' : 'Read';
+         }
+      }
+   }
+   function toggleReaderTts() {
+      if (readerTtsSpeaking) {
+         stopReaderTts();
+         return;
+      }
+      const text = readerArtEl ? String(readerArtEl.innerText || readerArtEl.textContent || '').trim() : '';
+      if (!text || !window.speechSynthesis || typeof window.SpeechSynthesisUtterance !== 'function') {
+         showHudToast(isZh() ? '当前设备暂不支持语音朗读' : 'Speech synthesis unavailable');
+         return;
+      }
+      readerTtsSpeaking = true;
+      const b = shadowRoot ? shadowRoot.getElementById('__fynexo_reader_tts__') : null;
+      if (b) {
+         b.classList.add('primary');
+         b.textContent = isZh() ? '停止朗读' : 'Stop';
+      }
+      try {
+         activeTtsUtterance = null;
+         window.speechSynthesis.cancel();
+         const utt = new window.SpeechSynthesisUtterance(text.slice(0, 24000));
+         activeTtsUtterance = utt;
+         utt.rate = readerTtsRate;
+         utt.lang = /[\u4e00-\u9fff]/.test(text) ? 'zh-CN' : 'en-US';
+         utt.onend = () => { if (activeTtsUtterance === utt) stopReaderTts(); };
+         utt.onerror = () => { if (activeTtsUtterance === utt) stopReaderTts(); };
+         window.speechSynthesis.speak(utt);
+      } catch (_) {
+         stopReaderTts();
+      }
+   }
+
+   function saveOfflineHtmlSnapshot() {
+      const zh = isZh();
+      const cur = canonicalCurrentUrl();
+      if (!cur || isInternalAny(cur)) return;
+      try {
+         const clone = document.documentElement.cloneNode(true);
+         clone.querySelectorAll('#__fynexo_host__, script, noscript').forEach((n) => n.remove());
+         let head = clone.querySelector('head');
+         if (!head) {
+            head = document.createElement('head');
+            clone.insertBefore(head, clone.firstChild);
+         }
+         if (!head.querySelector('base')) {
+            const base = document.createElement('base');
+            base.href = cur;
+            head.insertBefore(base, head.firstChild);
+         }
+         const html = '<!DOCTYPE html>\n' + clone.outerHTML;
+         if (html.length > 12 * 1024 * 1024) {
+            showHudToast(zh ? '页面内容过大（超过 12 MB），无法离线保存' : 'Page too large (> 12 MB) to save offline');
+            return;
+         }
+         sendIpc({
+            type: 'SAVE_OFFLINE_HTML',
+            title: document.title || location.hostname || 'page',
+            url: cur,
+            html,
+         });
+      } catch (_) {
+         showHudToast(zh ? '离线保存失败' : 'Failed to save offline archive');
+      }
+   }
+
    function closeReaderMode() {
+      stopReaderTts();
       isReaderOpen = false;
       if (readerEl) readerEl.style.display = 'none';
       if (typeof reportContentPageMetaRef === 'function') reportContentPageMetaRef(true);
@@ -1552,7 +1634,21 @@
       const persistReaderPrefs = () => {
          sendIpc({ type: 'PATCH_HUD_PREFS', reader_prefs: readerPrefs });
       };
+      const btnTts = makeBtn(isZh() ? '朗读' : 'Read', toggleReaderTts);
+      btnTts.id = '__fynexo_reader_tts__';
+      const fmtRate = (r) => (r % 1 === 0 ? r.toFixed(1) : String(r)) + 'x';
+      const btnTtsRate = makeBtn(fmtRate(readerTtsRate), () => {
+         const rates = [1.0, 1.25, 1.5, 2.0];
+         readerTtsRate = rates[(rates.indexOf(readerTtsRate) + 1) % rates.length];
+         btnTtsRate.textContent = fmtRate(readerTtsRate);
+         if (readerTtsSpeaking) {
+            stopReaderTts();
+            toggleReaderTts();
+         }
+      });
       ctrls.append(
+         btnTts,
+         btnTtsRate,
          makeBtn('A-', () => {
             readerFontPx = Math.max(14, readerFontPx - 1);
             readerPrefs.font_size = readerFontPx;
@@ -2154,7 +2250,10 @@
       },
       { passive: true },
    );
-   window.addEventListener('pagehide', flushScrollSync, { passive: true });
+   window.addEventListener('pagehide', () => {
+      flushScrollSync();
+      if (readerTtsSpeaking) stopReaderTts();
+   }, { passive: true });
 
    // Content Page Meta Reporter -> HUD WebView
    let pageMetaTimer = null;
@@ -2199,6 +2298,31 @@
                  }))
                : [],
          page_is_dark: !internal && isPageAlreadyDark(),
+         media_resources: !internal ? (() => {
+            const seen = new Set();
+            const res = [];
+            const push = (kind, u, label) => {
+               const s = String(u || '').trim();
+               if (!s || !/^https?:\/\//i.test(s) || seen.has(s) || res.length >= 8) return;
+               seen.add(s);
+               res.push({ kind, url: s, label: String(label || s.split('/').pop() || s).slice(0, 48) });
+            };
+            try {
+               document.querySelectorAll('video, audio').forEach((m) => {
+                  const k = m.tagName === 'AUDIO' ? 'AUDIO' : 'VIDEO';
+                  if (m.currentSrc) push(k, m.currentSrc, m.title);
+                  if (m.src) push(k, m.src, m.title);
+                  m.querySelectorAll('source[src]').forEach((s) => push(k, s.src, ''));
+               });
+               document.querySelectorAll('img[src]').forEach((img) => {
+                  if (res.length >= 8) return;
+                  if ((img.naturalWidth || 0) >= 480 && (img.naturalHeight || 0) >= 320) {
+                     push('IMG', img.currentSrc || img.src, img.alt || `${img.naturalWidth}x${img.naturalHeight}`);
+                  }
+               });
+            } catch (_) {}
+            return res;
+         })() : [],
       };
    }
 
@@ -4211,6 +4335,9 @@
             break;
          case 'export_markdown':
             exportCurrentPageAsMarkdown();
+            break;
+         case 'save_offline_archive':
+            saveOfflineHtmlSnapshot();
             break;
          case 'run_sf_command':
             if (Array.isArray(scriptForgeMenuCommands)) {

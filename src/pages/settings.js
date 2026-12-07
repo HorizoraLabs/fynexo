@@ -3640,6 +3640,17 @@
             });
 
             setSwitchState('btnIncognitoToggle', !!config.incognito);
+            setSwitchState('btnBiometricLockToggle', !!config.biometric_lock);
+            setPlainRowI18n(
+                document.getElementById('lblBiometricLock'),
+                '生物识别锁（保护密码库与无痕标签）',
+                'Biometric lock for Password Vault & InPrivate tabs'
+            );
+            setPlainRowI18n(
+                document.getElementById('hintBiometricLock'),
+                '开启后，在 Android 端查看/复制/导出密码库记录或切换到无痕标签前需验证指纹、面容或设备锁屏密码。',
+                'Require fingerprint, face, or device PIN verification on Android before viewing/copying/exporting passwords or opening InPrivate tabs.'
+            );
             setSwitchState('btnHttpsFirstToggle', config.https_first !== false);
             setSwitchState('btnCleanUrlsToggle', config.clean_urls !== false);
             setSwitchState('btnFilterNsfwHistoryToggle', config.filter_nsfw_history !== false);
@@ -4524,6 +4535,27 @@
                 ? (isZh() ? '已开启无痕模式' : 'Private mode active')
                 : (isZh() ? '已关闭无痕模式' : 'Private mode off'));
         };
+        const btnBiometricLockEl = document.getElementById('btnBiometricLockToggle');
+        if (btnBiometricLockEl) {
+            btnBiometricLockEl.onclick = () => {
+                const nextVal = !config.biometric_lock;
+                const applyToggle = () => {
+                    config.biometric_lock = nextVal;
+                    syncFormControls();
+                    saveConfig(config.biometric_lock
+                        ? (isZh() ? '已开启生物识别保护' : 'Biometric lock enabled')
+                        : (isZh() ? '已关闭生物识别保护' : 'Biometric lock disabled'));
+                };
+                if (!nextVal && typeof window.__fynexo_request_biometric__ === 'function') {
+                    window.__fynexo_request_biometric__(
+                        isZh() ? '验证以关闭生物识别保护' : 'Verify to disable biometric lock',
+                        applyToggle
+                    );
+                    return;
+                }
+                applyToggle();
+            };
+        }
         document.getElementById('btnHttpsFirstToggle').onclick = () => {
             config.https_first = !(config.https_first !== false);
             syncFormControls();
@@ -7020,6 +7052,7 @@
             'btnChromeExtEngineToggle': 'chrome extension engine crx 扩展引擎',
             'btnHttpsFirstToggle': 'https ssl tls security 加密 安全连接',
             'btnIncognitoToggle': 'incognito private mode 无痕 隐私模式',
+            'btnBiometricLockToggle': 'biometric fingerprint face lock vault private 生物识别 指纹 面容 密码锁 无痕保护',
             'btnClearSiteData': 'cache cookies storage clear 缓存 清理 清除',
             'sitePermissionsTable': 'permission camera mic microphone geolocation notification clipboard 权限 摄像头 麦克风 位置 通知 剪贴板',
             'historyTable': 'history visited browsing 历史记录 浏览历史',
@@ -8218,10 +8251,25 @@
                             b.onclick = fn;
                             return b;
                         };
+                        const withVaultBiometric = (purposeZh, purposeEn, action) => {
+                            if (config.biometric_lock && typeof window.__fynexo_request_biometric__ === 'function') {
+                                window.__fynexo_request_biometric__(zh ? purposeZh : purposeEn, action);
+                            } else {
+                                action();
+                            }
+                        };
                         const revBtn = mkBtn(zh ? '显示' : 'Show', 'action-btn compact', () => {
-                            revealed = !revealed;
-                            pwPreview.textContent = revealed ? entry.password : '••••••••••••';
-                            revBtn.textContent = revealed ? (zh ? '隐藏' : 'Hide') : (zh ? '显示' : 'Show');
+                            if (revealed) {
+                                revealed = false;
+                                pwPreview.textContent = '••••••••••••';
+                                revBtn.textContent = zh ? '显示' : 'Show';
+                                return;
+                            }
+                            withVaultBiometric('验证以查看明文密码', 'Verify to reveal password', () => {
+                                revealed = true;
+                                pwPreview.textContent = entry.password;
+                                revBtn.textContent = zh ? '隐藏' : 'Hide';
+                            });
                         });
                         const copyUBtn = mkBtn(zh ? '复制账号' : 'User', 'action-btn compact', () => {
                             if (navigator.clipboard && entry.username) {
@@ -8230,10 +8278,12 @@
                         });
                         const copyPBtn = mkBtn(zh ? '复制密码' : 'Pass', 'action-btn compact', () => {
                             if (navigator.clipboard && entry.password) {
-                                navigator.clipboard.writeText(entry.password).then(() => {
-                                    scheduleVaultClipboardClear(entry.password);
-                                    showToast(zh ? '已复制密码（30 秒后自动清空剪贴板）' : 'Password copied (clipboard clears in 30s)');
-                                }).catch(() => {});
+                                withVaultBiometric('验证以复制密码', 'Verify to copy password', () => {
+                                    navigator.clipboard.writeText(entry.password).then(() => {
+                                        scheduleVaultClipboardClear(entry.password);
+                                        showToast(zh ? '已复制密码（30 秒后自动清空剪贴板）' : 'Password copied (clipboard clears in 30s)');
+                                    }).catch(() => {});
+                                });
                             }
                         });
                         const editBtn = mkBtn(zh ? '编辑' : 'Edit', 'action-btn compact', () => openVaultForm(entry));
@@ -8314,6 +8364,18 @@
                 const passEl = document.getElementById('inputVaultPass');
                 if (!passEl) return;
                 const showing = passEl.type === 'text';
+                const editIdEl = document.getElementById('inputVaultEditId');
+                const isExisting = !!(editIdEl && editIdEl.value.trim());
+                if (!showing && isExisting && config.biometric_lock && typeof window.__fynexo_request_biometric__ === 'function') {
+                    window.__fynexo_request_biometric__(
+                        isZh() ? '验证以查看明文密码' : 'Verify to reveal password',
+                        () => {
+                            passEl.type = 'text';
+                            btnVaultTogglePassEl.textContent = isZh() ? '隐藏' : 'Hide';
+                        }
+                    );
+                    return;
+                }
                 passEl.type = showing ? 'password' : 'text';
                 btnVaultTogglePassEl.textContent = showing ? (isZh() ? '显示' : 'Show') : (isZh() ? '隐藏' : 'Hide');
             };
@@ -8444,7 +8506,15 @@
                 expArmed = false;
                 if (expArmTimer) clearTimeout(expArmTimer);
                 btnExpCsvEl.textContent = zh ? '导出 CSV' : 'Export CSV';
-                sendIpc({ type: 'VAULT_EXPORT_CSV' });
+                const doExport = () => sendIpc({ type: 'VAULT_EXPORT_CSV' });
+                if (config.biometric_lock && typeof window.__fynexo_request_biometric__ === 'function') {
+                    window.__fynexo_request_biometric__(
+                        zh ? '验证以导出明文密码 CSV' : 'Verify to export plaintext CSV',
+                        doExport
+                    );
+                } else {
+                    doExport();
+                }
             };
         }
 

@@ -185,6 +185,7 @@ impl TabManager {
             if path.exists() {
                 if let Ok(raw) = fs::read_to_string(&path) {
                     if let Ok(mut state) = serde_json::from_str::<TabState>(&raw) {
+                        state.tabs.retain(|t| !t.private_ephemeral);
                         if !state.tabs.is_empty() {
                             let max_id = state.tabs.iter().map(|t| t.id).max().unwrap_or(1);
                             let active_exists = state.tabs.iter().any(|t| t.id == state.active_id);
@@ -275,9 +276,6 @@ impl TabManager {
     }
 
     pub fn persistable_state(&self) -> TabState {
-        if !self.filter_nsfw_session {
-            return self.get_state();
-        }
         let mut tabs: Vec<TabItem> = self
             .tabs
             .iter()
@@ -518,11 +516,61 @@ impl TabManager {
             .map(|t| (t.background_play, t.muted))
     }
 
+    pub fn is_tab_private_ephemeral(&self, id: usize) -> bool {
+        self.tabs
+            .iter()
+            .find(|t| t.id == id)
+            .map(|t| t.private_ephemeral)
+            .unwrap_or(false)
+    }
+
+    pub fn close_private_tabs(&mut self, default_url: &str) -> (usize, String, usize) {
+        let before = self.tabs.len();
+        self.tabs.retain(|t| !t.private_ephemeral);
+        let removed = before.saturating_sub(self.tabs.len());
+        self.tab_mru
+            .retain(|id| self.tabs.iter().any(|t| t.id == *id));
+        self.prune_empty_groups();
+        if self.tabs.is_empty() {
+            let (id, u) = self.new_tab(default_url);
+            return (id, u, removed);
+        }
+        if !self.tabs.iter().any(|t| t.id == self.active_id) {
+            let next_id = self
+                .tab_mru
+                .iter()
+                .rev()
+                .copied()
+                .find(|id| self.tabs.iter().any(|t| t.id == *id))
+                .or_else(|| self.tabs.last().map(|t| t.id))
+                .unwrap_or(0);
+            self.active_id = next_id;
+            for t in &mut self.tabs {
+                t.is_active = t.id == next_id;
+            }
+            if next_id > 0 {
+                self.touch_mru(next_id);
+            }
+        }
+        self.save();
+        let active_url = self.active_url();
+        (self.active_id, active_url, removed)
+    }
+
     pub fn new_tab(&mut self, url: &str) -> (usize, String) {
-        self.new_tab_with_focus(url, true)
+        self.new_tab_with_options(url, true, false)
     }
 
     pub fn new_tab_with_focus(&mut self, url: &str, activate: bool) -> (usize, String) {
+        self.new_tab_with_options(url, activate, false)
+    }
+
+    pub fn new_tab_with_options(
+        &mut self,
+        url: &str,
+        activate: bool,
+        private_ephemeral: bool,
+    ) -> (usize, String) {
         self.counter += 1;
         let id = self.counter;
         if activate {
@@ -542,7 +590,7 @@ impl TabManager {
             playing_audio: false,
             suspended: !activate,
             group_id: String::new(),
-            private_ephemeral: false,
+            private_ephemeral,
         };
         if activate {
             if self.new_tab_position == "after_active" {

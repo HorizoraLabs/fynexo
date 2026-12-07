@@ -608,6 +608,9 @@ pub struct AppConfig {
     /// Optional salted PBKDF2-HMAC-SHA256 hash (`v1:<salt>:<dk>`) locking Content Filter & Blacklist changes.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub shield_pin_hash: String,
+    /// Require biometric / device credential verification to view/export passwords or enter private tabs.
+    #[serde(default)]
+    pub biometric_lock: bool,
 }
 
 impl Default for AppConfig {
@@ -707,6 +710,7 @@ impl Default for AppConfig {
             adblock_strict_third_party: true,
             content_filter_mode: default_content_filter_mode(),
             shield_pin_hash: String::new(),
+            biometric_lock: false,
         }
     }
 }

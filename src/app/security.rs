@@ -241,6 +241,7 @@ fn is_content_tab_allowed_command(cmd: &str) -> bool {
             | "SAVE_PAGE_PDF"
             | "SAVE_IMAGE_URL"
             | "SAVE_MARKDOWN_FILE"
+            | "SAVE_OFFLINE_HTML"
             | "VAULT_CHECK_ORIGIN"
             | "VAULT_CAPTURE_SUBMIT"
             | "ADBLOCK_ADD_COSMETIC_RULE"
@@ -279,6 +280,7 @@ fn is_hud_allowed_command(cmd: &str) -> bool {
             | "CLOSE_OTHER_TABS"
             | "CLOSE_TABS_TO_RIGHT"
             | "CLOSE_ALL_TABS"
+            | "CLOSE_PRIVATE_TABS"
             | "REOPEN_CLOSED_TAB"
             | "UPDATE_TAB_TITLE"
             | "UPDATE_TAB_MEDIA_STATE"
@@ -364,6 +366,7 @@ fn is_hud_allowed_command(cmd: &str) -> bool {
             | "HUD_ACTION"
             | "CONTENT_POINTER_DOWN"
             | "CONTENT_PAGE_META"
+            | "SAVE_OFFLINE_HTML"
     )
 }
 

@@ -360,8 +360,14 @@ impl TabPool {
         self.touch_lru(id);
     }
 
-    pub fn take_idle_for(&mut self, new_tab_id: usize) -> Option<TabWebView> {
+    pub fn take_idle_for(&mut self, new_tab_id: usize, want_incognito: bool) -> Option<TabWebView> {
+        if want_incognito {
+            return None;
+        }
         let tv = self.idle_webview.take()?;
+        if tv.is_incognito {
+            return None;
+        }
         tv.bound_tab_id.store(new_tab_id, Ordering::Release);
         Some(tv)
     }
@@ -494,7 +500,9 @@ impl TabPool {
         let _ = tv.webview.evaluate_script(PAUSE_MEDIA_JS);
         tv.bound_tab_id.store(0, Ordering::Release);
         let _ = tv.webview.set_visible(false);
-        if self.idle_webview.is_none() {
+        // Never recycle incognito/private WebViews into the shared idle pool (avoids leaking
+        // back/forward stack or session state into subsequent normal tabs).
+        if !tv.is_incognito && self.idle_webview.is_none() {
             #[cfg(target_os = "windows")]
             {
                 let _ = tv.webview.set_memory_usage_level(MemoryUsageLevel::Low);

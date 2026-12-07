@@ -145,18 +145,33 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                                 tm.switch_tab(existing_id);
                                 (true, Some(existing_id))
                             } else {
-                                tm.update_tab_info(target_tid, None, Some(&formatted_url));
-                                tm.set_tab_private_ephemeral(target_tid, false);
+                                let was_priv = tm.is_tab_private_ephemeral(target_tid);
+                                tm.update_tab_info_with_ephemeral(
+                                    target_tid,
+                                    None,
+                                    Some(&formatted_url),
+                                    was_priv,
+                                );
                                 (tm.active_id == target_tid, None)
                             }
                         } else {
-                            tm.update_tab_info(target_tid, None, Some(&formatted_url));
-                            tm.set_tab_private_ephemeral(target_tid, false);
+                            let was_priv = tm.is_tab_private_ephemeral(target_tid);
+                            tm.update_tab_info_with_ephemeral(
+                                target_tid,
+                                None,
+                                Some(&formatted_url),
+                                was_priv,
+                            );
                             (tm.active_id == target_tid, None)
                         }
                     } else {
-                        tm.update_tab_info(target_tid, None, Some(&formatted_url));
-                        tm.set_tab_private_ephemeral(target_tid, pre_ephemeral);
+                        let already_private = tm.is_tab_private_ephemeral(target_tid);
+                        tm.update_tab_info_with_ephemeral(
+                            target_tid,
+                            None,
+                            Some(&formatted_url),
+                            already_private || pre_ephemeral,
+                        );
                         (tm.active_id == target_tid, None)
                     }
                 };
@@ -285,7 +300,11 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 let (tab_url, tab_incog, can_close) = {
                     let tm = tab_manager.lock_safe();
                     let url = tm.url_and_scroll_for(target_tid).0;
-                    (url, tm.is_incognito(), tm.tabs.len() > 1)
+                    (
+                        url,
+                        tm.is_incognito() || tm.is_tab_private_ephemeral(target_tid),
+                        tm.tabs.len() > 1,
+                    )
                 };
                 if can_close {
                     let outcome =
@@ -348,19 +367,18 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 }
             });
             let in_bg = val["background"].as_bool().unwrap_or(false);
-            let pre_ephemeral = {
-                let st = app_state.lock_safe();
-                crate::config::privacy_filter::should_skip_history_url(&target, &st.config)
-            };
+            let want_private = val["private"].as_bool().unwrap_or(false);
+            let pre_ephemeral = want_private
+                || {
+                    let st = app_state.lock_safe();
+                    crate::config::privacy_filter::should_skip_history_url(&target, &st.config)
+                };
             if in_bg {
                 {
                     let mut tm = tab_manager.lock_safe();
-                    let (new_id, _) = tm.new_tab_with_focus(&target, false);
+                    let (new_id, _) = tm.new_tab_with_options(&target, false, pre_ephemeral);
                     if let Some(ref t) = link_title {
-                        tm.update_tab_info(new_id, Some(t), None);
-                    }
-                    if pre_ephemeral {
-                        tm.set_tab_private_ephemeral(new_id, true);
+                        tm.update_tab_info_with_ephemeral(new_id, Some(t), None, pre_ephemeral);
                     }
                 }
                 let _ = proxy.send_event(UserEvent::SyncTabs(source_win_id));
@@ -373,26 +391,23 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 adblock::set_active_page_url(&target);
                 let (target_id, nav_url) = {
                     let mut tm = tab_manager.lock_safe();
-                    if target == "fynexo://settings" {
+                    if target == "fynexo://settings" && !want_private {
                         if let Some(existing_id) = tm.find_tab_by_logical_url("fynexo://settings") {
                             let url = tm
                                 .switch_tab(existing_id)
                                 .unwrap_or_else(|| target.clone());
                             (existing_id, url)
                         } else {
-                            let (id, url) = tm.new_tab(&target);
+                            let (id, url) = tm.new_tab_with_options(&target, true, pre_ephemeral);
                             if let Some(ref t) = link_title {
-                                tm.update_tab_info(id, Some(t), None);
+                                tm.update_tab_info_with_ephemeral(id, Some(t), None, pre_ephemeral);
                             }
                             (id, url)
                         }
                     } else {
-                        let (id, url) = tm.new_tab(&target);
+                        let (id, url) = tm.new_tab_with_options(&target, true, pre_ephemeral);
                         if let Some(ref t) = link_title {
-                            tm.update_tab_info(id, Some(t), None);
-                        }
-                        if pre_ephemeral {
-                            tm.set_tab_private_ephemeral(id, true);
+                            tm.update_tab_info_with_ephemeral(id, Some(t), None, pre_ephemeral);
                         }
                         (id, url)
                     }
@@ -672,6 +687,29 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             });
             let _ = proxy.send_event(UserEvent::SyncTabs(source_win_id));
         }
+        "CLOSE_PRIVATE_TABS" => {
+            let (default_url, zh) = {
+                let st = app_state.lock_safe();
+                (st.config.homepage.clone(), is_zh_lang(&st.config.language))
+            };
+            let (next_id, nav_url, removed) = tab_manager
+                .lock_safe()
+                .close_private_tabs(&default_url);
+            if removed > 0 {
+                adblock::set_active_page_url(&nav_url);
+                let _ = proxy.send_event(UserEvent::SwitchTab {
+                    win_id: source_win_id,
+                    id: next_id,
+                    url: nav_url,
+                });
+                let _ = proxy.send_event(UserEvent::SyncTabs(source_win_id));
+                let _ = proxy.send_event(UserEvent::Toast(if zh {
+                    format!("已关闭 {} 个无痕标签页", removed)
+                } else {
+                    format!("Closed {} InPrivate tab(s)", removed)
+                }));
+            }
+        }
         "REOPEN_CLOSED_TAB" => {
             let reopened = {
                 let mut tm = tab_manager.lock_safe();
@@ -748,7 +786,13 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                             } else {
                                 source_tab_id
                             };
-                            tm.update_tab_info(target_tid, None, Some(&blocked_url));
+                            let was_priv = tm.is_tab_private_ephemeral(target_tid);
+                            tm.update_tab_info_with_ephemeral(
+                                target_tid,
+                                None,
+                                Some(&blocked_url),
+                                was_priv,
+                            );
                             drop(tm);
                             let _ = proxy.send_event(UserEvent::Navigate {
                                 win_id: source_win_id,
@@ -773,14 +817,18 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             };
             let (changed, is_active_source, tab_incog) = {
                 let mut tm = tab_manager.lock_safe();
-                let ch = tm.update_tab_info(source_tab_id, title, norm_url.as_deref());
-                // Only elevate private_ephemeral here; update_tab_info resets it when navigating to a new URL.
-                let ephem_ch = if skip_private {
-                    tm.set_tab_private_ephemeral(source_tab_id, true)
-                } else {
-                    false
-                };
-                (ch || ephem_ch, tm.active_id == source_tab_id, tm.is_incognito())
+                let is_priv = tm.is_tab_private_ephemeral(source_tab_id) || skip_private;
+                let ch = tm.update_tab_info_with_ephemeral(
+                    source_tab_id,
+                    title,
+                    norm_url.as_deref(),
+                    is_priv,
+                );
+                (
+                    ch,
+                    tm.active_id == source_tab_id,
+                    tm.is_incognito() || is_priv,
+                )
             };
             if is_active_source {
                 if let Some(ref u) = norm_url {
@@ -1147,6 +1195,26 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     markdown,
                 });
             }
+        }
+        "SAVE_OFFLINE_HTML" => {
+            let title = val["title"].as_str().unwrap_or("page").trim().to_string();
+            let page_url = val["url"].as_str().unwrap_or("").trim().to_string();
+            let html = val["html"].as_str().unwrap_or("").to_string();
+            let (dl_dir, zh) = {
+                let st = app_state.lock_safe();
+                (
+                    crate::config::resolved_downloads_dir(&st.config.downloads_dir),
+                    is_zh_lang(&st.config.language),
+                )
+            };
+            super::super::site_data::save_offline_html(
+                dl_dir,
+                title,
+                page_url,
+                html,
+                proxy.clone(),
+                zh,
+            );
         }
         "TRANSLATE_BATCH" => {
             let req_id = val["req_id"].as_u64().unwrap_or(0);

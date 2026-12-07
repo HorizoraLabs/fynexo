@@ -163,6 +163,77 @@
       __fnxAndroidRaw && typeof __fnxAndroidRaw.evictTabState === 'function'
          ? (tabId) => __fnxAndroidRaw.evictTabState(Number(tabId) || 0, __FNX_BRIDGE_TOKEN)
          : null;
+   const __fnxAndroidPinShortcut =
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.pinSiteShortcut === 'function'
+         ? (title, url) => __fnxAndroidRaw.pinSiteShortcut(String(title || ''), String(url || ''), __FNX_BRIDGE_TOKEN)
+         : null;
+   const __fnxAndroidGetNavHistory =
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.getNavHistory === 'function'
+         ? () => __fnxAndroidRaw.getNavHistory(__FNX_BRIDGE_TOKEN)
+         : null;
+   const __fnxAndroidGoBackOrForward =
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.goBackOrForward === 'function'
+         ? (steps) => __fnxAndroidRaw.goBackOrForward(Number(steps) || 0, __FNX_BRIDGE_TOKEN)
+         : null;
+   const __fnxAndroidReadClipboardUrl =
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.readClipboardUrl === 'function'
+         ? () => __fnxAndroidRaw.readClipboardUrl(__FNX_BRIDGE_TOKEN)
+         : null;
+   const __fnxAndroidSaveWebArchive =
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.saveWebArchive === 'function'
+         ? (title) => __fnxAndroidRaw.saveWebArchive(String(title || ''), __FNX_BRIDGE_TOKEN)
+         : null;
+   const __fnxAndroidTtsSpeak =
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.ttsSpeak === 'function'
+         ? (text, rate) => __fnxAndroidRaw.ttsSpeak(String(text || ''), Number(rate) || 1.0, __FNX_BRIDGE_TOKEN)
+         : null;
+   const __fnxAndroidTtsStop =
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.ttsStop === 'function'
+         ? () => __fnxAndroidRaw.ttsStop(__FNX_BRIDGE_TOKEN)
+         : null;
+   const __fnxAndroidAuthenticateBiometric =
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.authenticateBiometric === 'function'
+         ? (reqId, title, subtitle) =>
+              __fnxAndroidRaw.authenticateBiometric(
+                 Number(reqId) || 0,
+                 String(title || ''),
+                 String(subtitle || ''),
+                 __FNX_BRIDGE_TOKEN,
+              )
+         : null;
+   let _fnxBioReqSeq = 1;
+   let _fnxBioUnlockedUntil = 0;
+   const _fnxBioCallbacks = Object.create(null);
+   function requestBiometricGuard(purposeLabel, onAllowed, opts) {
+      const force = !!(opts && opts.force);
+      if ((!force && !config.biometric_lock) || !__fnxAndroidAuthenticateBiometric) {
+         onAllowed();
+         return;
+      }
+      if (Date.now() < _fnxBioUnlockedUntil && !(opts && opts.alwaysPrompt)) {
+         onAllowed();
+         return;
+      }
+      const reqId = _fnxBioReqSeq++;
+      _fnxBioCallbacks[reqId] = (ok) => {
+         if (ok) {
+            _fnxBioUnlockedUntil = Date.now() + 5 * 60 * 1000;
+            onAllowed();
+         } else {
+            showHudToast(isZh() ? '生物识别验证已取消' : 'Biometric verification cancelled');
+         }
+      };
+      try {
+         __fnxAndroidAuthenticateBiometric(
+            reqId,
+            isZh() ? '身份验证' : 'Verify identity',
+            purposeLabel || (isZh() ? '验证以访问隐私内容' : 'Authenticate to continue'),
+         );
+      } catch (_) {
+         delete _fnxBioCallbacks[reqId];
+         onAllowed();
+      }
+   }
    let lastAndroidBarThemeSig = '';
 
    function triggerAndroidHaptic(kind) {
@@ -1159,6 +1230,13 @@
    let scriptForgeListenerSeq = 1;
    let lastDeskTabsSig = '';
    let lastDrawerTabsSig = '';
+   function isActiveTabPrivate() {
+      const cur = (tabState && Array.isArray(tabState.tabs))
+         ? tabState.tabs.find((t) => t.id === tabState.active_id)
+         : null;
+      return !!(config.incognito || (cur && cur.private_ephemeral));
+   }
+   let mobileDrawerMode = 'normal';
    let suggestItems = [];
    let suggestIndex = -1;
    let omniFilterScope = 'all';
@@ -2510,7 +2588,7 @@
          shellRoot.classList.toggle('reduce-motion', !!config.reduce_animations);
          shellRoot.classList.toggle('fnx-role-hud', IS_HUD_SHELL);
          shellRoot.classList.toggle('fnx-role-content', IS_CONTENT_TAB);
-         shellRoot.classList.toggle('fnx-incog-mode', !!config.incognito);
+         shellRoot.classList.toggle('fnx-incog-mode', isActiveTabPrivate());
       }
       const topbarEl = shadowRoot.getElementById('__fynexo_topbar__');
       if (topbarEl) {
@@ -3691,7 +3769,7 @@
 
       const shellRootForIncog = shadowRoot.getElementById('__fynexo_shell__');
       if (shellRootForIncog) {
-         shellRootForIncog.classList.toggle('fnx-incog-mode', !!config.incognito);
+         shellRootForIncog.classList.toggle('fnx-incog-mode', isActiveTabPrivate());
       }
       const incogBadge = shadowRoot.getElementById('__fynexo_incog_badge__');
       if (incogBadge) {
@@ -4181,7 +4259,112 @@
       });
    }
 
+   let readerTtsSpeaking = false;
+   let readerTtsRate = 1.0;
+   let activeTtsUtterance = null;
+   function stopReaderTts() {
+      readerTtsSpeaking = false;
+      activeTtsUtterance = null;
+      if (__fnxAndroidTtsStop) {
+         try { __fnxAndroidTtsStop(); } catch (_) {}
+      }
+      if (window.speechSynthesis && typeof window.speechSynthesis.cancel === 'function') {
+         try { window.speechSynthesis.cancel(); } catch (_) {}
+      }
+      if (shadowRoot) {
+         const btn = shadowRoot.getElementById('__fynexo_reader_tts__');
+         if (btn) {
+            btn.classList.remove('active');
+            btn.textContent = isZh() ? '朗读' : 'Read';
+         }
+      }
+   }
+   function toggleReaderTts() {
+      if (readerTtsSpeaking) {
+         stopReaderTts();
+         return;
+      }
+      const art = shadowRoot ? shadowRoot.getElementById('__fynexo_reader_article__') : null;
+      const text = art ? String(art.innerText || art.textContent || '').trim() : '';
+      if (!text) return;
+      readerTtsSpeaking = true;
+      const btn = shadowRoot ? shadowRoot.getElementById('__fynexo_reader_tts__') : null;
+      if (btn) {
+         btn.classList.add('active');
+         btn.textContent = isZh() ? '停止朗读' : 'Stop';
+      }
+      if (__fnxAndroidTtsSpeak) {
+         try {
+            __fnxAndroidTtsSpeak(text.slice(0, 60000), readerTtsRate);
+            return;
+         } catch (_) {}
+      }
+      if (window.speechSynthesis && typeof window.SpeechSynthesisUtterance === 'function') {
+         try {
+            activeTtsUtterance = null;
+            window.speechSynthesis.cancel();
+            const utt = new window.SpeechSynthesisUtterance(text.slice(0, 24000));
+            activeTtsUtterance = utt;
+            utt.rate = readerTtsRate;
+            utt.lang = /[\u4e00-\u9fff]/.test(text) ? 'zh-CN' : 'en-US';
+            utt.onend = () => { if (activeTtsUtterance === utt) stopReaderTts(); };
+            utt.onerror = () => { if (activeTtsUtterance === utt) stopReaderTts(); };
+            window.speechSynthesis.speak(utt);
+            return;
+         } catch (_) {}
+      }
+      stopReaderTts();
+      showHudToast(isZh() ? '当前设备暂不支持语音朗读' : 'Speech synthesis unavailable');
+   }
+
+   function saveOfflineArchiveLocal() {
+      const zh = isZh();
+      const cur = canonicalCurrentUrl();
+      if (!cur || isInternalAny(cur)) {
+         showHudToast(zh ? '仅支持离线保存外部网页' : 'Only web pages can be archived');
+         return;
+      }
+      if (__fnxAndroidSaveWebArchive) {
+         try {
+            __fnxAndroidSaveWebArchive(document.title || formatHostLabel(cur));
+            return;
+         } catch (_) {}
+      }
+      if (IS_HUD_SHELL) {
+         sendIpc({ type: 'CONTENT_ACTION', action: 'save_offline_archive', payload: {} });
+         return;
+      }
+      try {
+         const clone = document.documentElement.cloneNode(true);
+         clone.querySelectorAll('#__fynexo_host__, script, noscript').forEach((n) => n.remove());
+         let head = clone.querySelector('head');
+         if (!head) {
+            head = document.createElement('head');
+            clone.insertBefore(head, clone.firstChild);
+         }
+         if (!head.querySelector('base')) {
+            const base = document.createElement('base');
+            base.href = cur;
+            head.insertBefore(base, head.firstChild);
+         }
+         const html = '<!DOCTYPE html>\n' + clone.outerHTML;
+         if (html.length > 12 * 1024 * 1024) {
+            showHudToast(zh ? '页面内容过大（超过 12 MB），无法离线保存' : 'Page too large (> 12 MB) to save offline');
+            return;
+         }
+         sendIpc({
+            type: 'SAVE_OFFLINE_HTML',
+            title: document.title || formatHostLabel(cur),
+            url: cur,
+            html,
+         });
+      } catch (_) {
+         showHudToast(zh ? '离线保存失败' : 'Failed to save offline archive');
+      }
+   }
+
    function closeReaderMode() {
+      stopReaderTts();
       if (!shadowRoot || !isReaderOpen) return;
       isReaderOpen = false;
       const overlay = shadowRoot.getElementById('__fynexo_reader__');
@@ -4396,6 +4579,8 @@
             ':' +
             (t.suspended ? '1' : '0') +
             ':' +
+            (t.private_ephemeral ? '1' : '0') +
+            ':' +
             (t.group_id || 0) +
             ':' +
             (t.title || '') +
@@ -4435,7 +4620,36 @@
          }
       }
 
-      const sig = computeTabsSig();
+      const normalTabs = tabState.tabs.filter((t) => !t.private_ephemeral);
+      const privateTabs = tabState.tabs.filter((t) => !!t.private_ephemeral);
+      const tabNormBtn = shadowRoot.getElementById('__fynexo_drawer_tab_normal__');
+      const tabPrivBtn = shadowRoot.getElementById('__fynexo_drawer_tab_private__');
+      const btnClearPriv = shadowRoot.getElementById('__fynexo_drawer_clear_priv__');
+      const btnDrawerNewEl = shadowRoot.getElementById('__fynexo_drawer_new_btn__');
+      if (tabNormBtn) {
+         tabNormBtn.classList.toggle('active', mobileDrawerMode !== 'private');
+         tabNormBtn.textContent = zh ? `普通 (${normalTabs.length})` : `Tabs (${normalTabs.length})`;
+      }
+      if (tabPrivBtn) {
+         tabPrivBtn.classList.toggle('active', mobileDrawerMode === 'private');
+         tabPrivBtn.textContent = zh ? `无痕 (${privateTabs.length})` : `InPrivate (${privateTabs.length})`;
+      }
+      if (btnClearPriv) {
+         btnClearPriv.style.display = mobileDrawerMode === 'private' && privateTabs.length > 0 ? 'inline-flex' : 'none';
+         btnClearPriv.textContent = zh ? '清空无痕' : 'Clear private';
+      }
+      if (drawerNewTxtEl) {
+         drawerNewTxtEl.textContent = mobileDrawerMode === 'private'
+            ? (zh ? '新建无痕标签' : 'New InPrivate tab')
+            : (zh ? '新建标签页' : 'New tab');
+      }
+      if (btnDrawerNewEl) {
+         btnDrawerNewEl.style.background = mobileDrawerMode === 'private'
+            ? 'var(--fnx-incog-accent, #8b5cf6)'
+            : 'var(--fnx-accent)';
+      }
+
+      const sig = computeTabsSig() + '|dm:' + mobileDrawerMode;
       if (sig === lastDrawerTabsSig) return;
       lastDrawerTabsSig = sig;
 
@@ -4443,8 +4657,19 @@
       if (!drawerList) return;
       drawerList.textContent = '';
 
+      const visibleDrawerTabs = mobileDrawerMode === 'private' ? privateTabs : normalTabs;
+      if (visibleDrawerTabs.length === 0) {
+         const emptyEl = document.createElement('div');
+         emptyEl.style.cssText = 'padding: 28px 16px; text-align: center; color: var(--fnx-muted); font-size: 13px; line-height: 1.6;';
+         emptyEl.textContent = mobileDrawerMode === 'private'
+            ? (zh ? '暂无无痕标签页，点击下方「新建无痕标签」即可开启，不留历史与会话记录。' : 'No InPrivate tabs open. Tap "New InPrivate tab" below to browse without saving history.')
+            : (zh ? '暂无打开的标签页' : 'No open tabs');
+         drawerList.appendChild(emptyEl);
+         return;
+      }
+
       const frag = document.createDocumentFragment();
-      tabState.tabs.forEach((tab, idx) => {
+      visibleDrawerTabs.forEach((tab, idx) => {
          const isActive = tab.id === tabState.active_id;
          const isSet = isInternalSettings(tab.url);
          const isHist = isInternalHistory(tab.url);
@@ -4738,7 +4963,7 @@
       tabContextMenuEl.style.visibility = 'visible';
    }
 
-   function showBackForwardHistoryMenu(e, anchorEl) {
+   function showBackForwardHistoryMenu(e, anchorEl, direction) {
       if (e && e.preventDefault) {
          e.preventDefault();
          e.stopPropagation();
@@ -4746,26 +4971,56 @@
       const zh = isZh();
       const entries = [];
       const curHref = canonicalCurrentUrl();
-      const seen = Object.create(null);
-      if (curHref) seen[normalizeUrlKey(curHref)] = true;
 
-      for (let i = 0; i < historyItems.length && entries.length < 8; i++) {
-         const h = historyItems[i];
-         if (!h || !h.url) continue;
-         const k = normalizeUrlKey(h.url);
-         if (!k || seen[k]) continue;
-         seen[k] = true;
-         const label = (h.title || formatHostLabel(h.url) || h.url).slice(0, 42);
-         const targetUrl = h.url;
-         entries.push({
-            label: label,
-            icon: 'history',
-            onClick: () => {
-               flushScrollSync();
-               triggerProgress();
-               sendIpc({ type: 'NAVIGATE', url: targetUrl });
-            },
-         });
+      // Native Android WebBackForwardList (exact per-tab back/forward stack!)
+      if (__fnxAndroidGetNavHistory && __fnxAndroidGoBackOrForward) {
+         try {
+            const raw = __fnxAndroidGetNavHistory();
+            const parsed = raw ? __fnxJsonParse(raw) : null;
+            const list = parsed && Array.isArray(parsed.items) ? parsed.items : [];
+            const filtered = list.filter((it) => {
+               if (!it || it.offset === 0) return false;
+               if (direction === 'back') return it.offset < 0;
+               if (direction === 'forward') return it.offset > 0;
+               return true;
+            });
+            if (direction === 'back') filtered.reverse();
+            filtered.slice(0, 10).forEach((it) => {
+               const off = Number(it.offset) || 0;
+               const lbl = String(it.title || formatHostLabel(it.url) || it.url).slice(0, 44);
+               entries.push({
+                  label: lbl,
+                  icon: off < 0 ? 'back' : 'forward',
+                  onClick: () => {
+                     triggerProgress();
+                     __fnxAndroidGoBackOrForward(off);
+                  },
+               });
+            });
+         } catch (_) {}
+      }
+
+      if (entries.length === 0) {
+         const seen = Object.create(null);
+         if (curHref) seen[normalizeUrlKey(curHref)] = true;
+         for (let i = 0; i < historyItems.length && entries.length < 8; i++) {
+            const h = historyItems[i];
+            if (!h || !h.url) continue;
+            const k = normalizeUrlKey(h.url);
+            if (!k || seen[k]) continue;
+            seen[k] = true;
+            const label = (h.title || formatHostLabel(h.url) || h.url).slice(0, 42);
+            const targetUrl = h.url;
+            entries.push({
+               label: label,
+               icon: 'history',
+               onClick: () => {
+                  flushScrollSync();
+                  triggerProgress();
+                  sendIpc({ type: 'NAVIGATE', url: targetUrl });
+               },
+            });
+         }
       }
 
       if (!isInternalNewtab(curHref)) {
@@ -4786,7 +5041,9 @@
          ? anchorEl.getBoundingClientRect()
          : null;
       const cx = rect ? rect.left : (e && e.clientX) || 16;
-      const cy = rect ? rect.bottom + 2 : (e && e.clientY) || 44;
+      const cy = rect
+         ? (rect.bottom > (window.innerHeight || 700) - 120 ? Math.max(12, rect.top - Math.min(280, entries.length * 36 + 16)) : rect.bottom + 2)
+         : (e && e.clientY) || 44;
       renderContextMenu(cx, cy, entries);
    }
 
@@ -6941,6 +7198,267 @@
       });
    }
 
+   function tryReadClipboardUrlAsync(cb) {
+      const checkVal = (raw) => {
+         const s = String(raw || '').trim();
+         if (!s || s.length > 2048 || /[\r\n\s]/.test(s)) return '';
+         return /^https?:\/\/[^/\s]+\.[^/\s]+/i.test(s) ? s : '';
+      };
+      if (__fnxAndroidReadClipboardUrl) {
+         try {
+            const u = checkVal(__fnxAndroidReadClipboardUrl());
+            if (u) cb(u);
+         } catch (_) {}
+         return;
+      }
+      if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+         const doRead = () => {
+            navigator.clipboard
+               .readText()
+               .then((txt) => {
+                  const u = checkVal(txt);
+                  if (u) cb(u);
+               })
+               .catch(() => {});
+         };
+         if (navigator.permissions && typeof navigator.permissions.query === 'function') {
+            navigator.permissions
+               .query({ name: 'clipboard-read' })
+               .then((status) => {
+                  if (status && status.state === 'granted') doRead();
+               })
+               .catch(() => {});
+         }
+      }
+   }
+
+   let qrScanRootEl = null;
+   let qrScanStream = null;
+   let qrScanTimer = null;
+   let qrScanSessionSeq = 0;
+   function isQrScannerOpen() {
+      return !!(qrScanRootEl && qrScanRootEl.style.display === 'flex');
+   }
+   function closeQrScannerModal() {
+      qrScanSessionSeq += 1;
+      if (qrScanTimer) {
+         clearInterval(qrScanTimer);
+         qrScanTimer = null;
+      }
+      if (qrScanStream) {
+         try {
+            qrScanStream.getTracks().forEach((t) => {
+               try { t.stop(); } catch (_) {}
+            });
+         } catch (_) {}
+         qrScanStream = null;
+      }
+      if (qrScanRootEl) {
+         qrScanRootEl.style.display = 'none';
+         const v = qrScanRootEl.querySelector('video');
+         if (v) v.srcObject = null;
+      }
+      if (IS_HUD_SHELL && typeof syncHudLayoutRef === 'function') syncHudLayoutRef();
+   }
+
+   function openQrScannerModal() {
+      if (!shadowRoot) return;
+      closeQrScannerModal();
+      const mySession = ++qrScanSessionSeq;
+      const zh = isZh();
+      const shell = shadowRoot.getElementById('__fynexo_shell__') || shadowRoot;
+      if (!qrScanRootEl) {
+         qrScanRootEl = document.createElement('div');
+         qrScanRootEl.id = '__fynexo_qr_scan_root__';
+         qrScanRootEl.style.cssText =
+            'position:fixed;inset:0;z-index:2147483647;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,0.68);padding:16px;pointer-events:auto;';
+         qrScanRootEl.onclick = (e) => {
+            if (e.target === qrScanRootEl) closeQrScannerModal();
+         };
+         shell.appendChild(qrScanRootEl);
+      }
+      qrScanRootEl.textContent = '';
+
+      const card = document.createElement('div');
+      card.id = '__fynexo_qr_scan_card__';
+      card.style.cssText =
+         'width:min(360px,calc(100vw - 28px));background:var(--fnx-panel);border:1px solid var(--fnx-border-hover);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:12px;color:var(--fnx-fg);box-shadow:0 20px 56px rgba(0,0,0,0.55);';
+      card.onclick = (e) => e.stopPropagation();
+
+      const head = document.createElement('div');
+      head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;';
+      const title = document.createElement('span');
+      title.style.cssText = 'font-size:14.5px;font-weight:600;';
+      title.textContent = zh ? '扫一扫二维码' : 'Scan QR Code';
+      const btnClose = document.createElement('button');
+      btnClose.type = 'button';
+      btnClose.className = 'fnx-icon-btn';
+      btnClose.appendChild(createIcon('close'));
+      btnClose.onclick = closeQrScannerModal;
+      head.append(title, btnClose);
+
+      const viewWrap = document.createElement('div');
+      viewWrap.style.cssText =
+         'position:relative;width:100%;aspect-ratio:1/1;max-height:260px;border-radius:12px;overflow:hidden;background:#0a0c12;border:1px solid var(--fnx-border);display:flex;align-items:center;justify-content:center;';
+      const video = document.createElement('video');
+      video.setAttribute('playsinline', '');
+      video.muted = true;
+      video.autoplay = true;
+      video.style.cssText = 'width:100%;height:100%;object-fit:cover;';
+      const frame = document.createElement('div');
+      frame.style.cssText =
+         'position:absolute;width:62%;height:62%;border:2px solid var(--fnx-accent);border-radius:14px;box-shadow:0 0 0 9999px rgba(0,0,0,0.34);pointer-events:none;';
+      const statusEl = document.createElement('div');
+      statusEl.style.cssText =
+         'font-size:12px;color:var(--fnx-secondary);text-align:center;line-height:1.45;';
+      statusEl.textContent = zh ? '正在启动摄像头对准二维码…' : 'Starting camera — point at a QR code...';
+      viewWrap.append(video, frame);
+
+      const resBox = document.createElement('div');
+      resBox.style.cssText =
+         'display:none;flex-direction:column;gap:8px;padding:10px;border-radius:10px;background:var(--fnx-surface);border:1px solid var(--fnx-accent);';
+      const resTxt = document.createElement('div');
+      resTxt.style.cssText = 'font-size:12px;word-break:break-all;font-family:var(--font-mono);color:var(--fnx-fg);';
+      const resBtns = document.createElement('div');
+      resBtns.style.cssText = 'display:flex;gap:8px;';
+      resBox.append(resTxt, resBtns);
+
+      const showDecoded = (val) => {
+         const text = String(val || '').trim();
+         if (!text) return;
+         if (qrScanTimer) { clearInterval(qrScanTimer); qrScanTimer = null; }
+         triggerAndroidHaptic('confirm');
+         resTxt.textContent = text;
+         resBtns.textContent = '';
+         const isUrl = /^https?:\/\//i.test(text);
+         const pri = document.createElement('button');
+         pri.type = 'button';
+         pri.className = 'fnx-cd-btn primary';
+         pri.style.flex = '1';
+         pri.textContent = isUrl ? (zh ? '立即打开网址' : 'Open URL') : (zh ? '搜索此内容' : 'Search');
+         pri.onclick = () => {
+            closeQrScannerModal();
+            triggerProgress();
+            if (isUrl) {
+               sendIpc({ type: 'NAVIGATE', url: text });
+            } else {
+               sendIpc({ type: 'NAVIGATE', url: buildSearchUrl(text) });
+            }
+         };
+         const cpy = document.createElement('button');
+         cpy.type = 'button';
+         cpy.className = 'fnx-cd-btn';
+         cpy.textContent = zh ? '复制' : 'Copy';
+         cpy.onclick = () => {
+            copyTextToClipboard(text, zh ? '已复制扫码内容' : 'Copied scanned text');
+            closeQrScannerModal();
+         };
+         resBtns.append(pri, cpy);
+         resBox.style.display = 'flex';
+         statusEl.textContent = zh ? '识别成功' : 'QR code detected';
+      };
+
+      const foot = document.createElement('div');
+      foot.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;';
+      const fileInp = document.createElement('input');
+      fileInp.type = 'file';
+      fileInp.accept = 'image/*';
+      fileInp.style.display = 'none';
+      const btnPick = document.createElement('button');
+      btnPick.type = 'button';
+      btnPick.className = 'fnx-cd-btn';
+      btnPick.style.flex = '1';
+      btnPick.textContent = zh ? '从相册识别二维码图片' : 'Scan from image';
+      btnPick.onclick = () => fileInp.click();
+      fileInp.onchange = () => {
+         const f = fileInp.files && fileInp.files[0];
+         if (!f) return;
+         if (typeof window.BarcodeDetector !== 'function') {
+            statusEl.textContent = zh ? '当前内核暂不支持二维码解码器' : 'BarcodeDetector unavailable on this engine';
+            return;
+         }
+         let det;
+         try {
+            det = new window.BarcodeDetector({ formats: ['qr_code'] });
+         } catch (_) {
+            statusEl.textContent = zh ? '当前内核不支持二维码格式解码' : 'QR format unsupported by BarcodeDetector';
+            return;
+         }
+         createImageBitmap(f)
+            .then((bmp) =>
+               det.detect(bmp).finally(() => {
+                  try { bmp.close(); } catch (_) {}
+               }),
+            )
+            .then((codes) => {
+               if (codes && codes.length && codes[0].rawValue) {
+                  showDecoded(codes[0].rawValue);
+               } else {
+                  statusEl.textContent = zh ? '图片中未识别到二维码' : 'No QR code found in image';
+               }
+            })
+            .catch(() => {
+               statusEl.textContent = zh ? '二维码图片识别失败' : 'Failed to decode image';
+            });
+      };
+      foot.append(btnPick, fileInp);
+      card.append(head, viewWrap, statusEl, resBox, foot);
+      qrScanRootEl.appendChild(card);
+      qrScanRootEl.style.display = 'flex';
+      if (IS_HUD_SHELL && typeof syncHudLayoutRef === 'function') syncHudLayoutRef();
+
+      if (typeof window.BarcodeDetector !== 'function') {
+         statusEl.textContent = zh
+            ? '当前 WebView 暂不支持实时扫码，请使用系统相机或升级 Android WebView'
+            : 'Live QR decoding requires Chromium BarcodeDetector';
+         return;
+      }
+      if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+         statusEl.textContent = zh ? '无法访问摄像头，可点击下方从相册选择二维码图片' : 'Camera unavailable — choose a QR image below';
+         return;
+      }
+      let detector;
+      try {
+         detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+      } catch (_) {
+         statusEl.textContent = zh ? '当前内核不支持实时二维码解码' : 'Live QR decoding unsupported on this engine';
+         return;
+      }
+      navigator.mediaDevices
+         .getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })
+         .then((stream) => {
+            if (mySession !== qrScanSessionSeq || !qrScanRootEl || qrScanRootEl.style.display === 'none') {
+               stream.getTracks().forEach((t) => { try { t.stop(); } catch (_) {} });
+               return;
+            }
+            qrScanStream = stream;
+            video.srcObject = stream;
+            video.play().catch(() => {});
+            statusEl.textContent = zh ? '请将二维码放入取景框内' : 'Align QR code inside frame';
+            let detectBusy = false;
+            qrScanTimer = setInterval(() => {
+               if (detectBusy || mySession !== qrScanSessionSeq || !video || video.readyState < 2) return;
+               detectBusy = true;
+               detector
+                  .detect(video)
+                  .then((codes) => {
+                     if (mySession === qrScanSessionSeq && codes && codes.length && codes[0].rawValue) {
+                        showDecoded(codes[0].rawValue);
+                     }
+                  })
+                  .catch(() => {})
+                  .finally(() => {
+                     detectBusy = false;
+                  });
+            }, 240);
+         })
+         .catch(() => {
+            if (mySession === qrScanSessionSeq) {
+               statusEl.textContent = zh ? '未授予摄像头权限，可点击下方从相册选择二维码图片' : 'Camera permission denied — choose a QR image below';
+            }
+         });
+   }
+
    function renderHudQuickBar(quickRow, closeFn) {
       if (!shadowRoot || !quickRow) return;
       quickRow.textContent = '';
@@ -6962,6 +7480,26 @@
       }
 
       const zh = isZh();
+      const curNow = canonicalCurrentUrl();
+      tryReadClipboardUrlAsync((clipUrl) => {
+         if (!clipUrl || clipUrl === curNow || !leftGroup.isConnected || !(isInlineActive || isModalActive)) return;
+         if (leftGroup.querySelector('.fnx-clip-url-chip')) return;
+         const hostLbl = formatHostLabel(clipUrl).slice(0, 26);
+         const clipChip = makeChip(
+            zh ? `前往复制的链接: ${hostLbl}` : `Go to copied: ${hostLbl}`,
+            true,
+            () => {
+               if (closeFn) closeFn();
+               triggerProgress();
+               sendIpc({ type: 'NAVIGATE', url: clipUrl });
+            },
+            'externalLink',
+         );
+         clipChip.classList.add('fnx-clip-url-chip');
+         clipChip.title = clipUrl;
+         leftGroup.insertBefore(clipChip, leftGroup.firstChild);
+      });
+
       leftGroup.appendChild(
          makeChip(zh ? '起始页' : 'Start', false, () => {
             if (closeFn) closeFn();
@@ -6969,6 +7507,20 @@
             sendIpc({ type: 'NAVIGATE', url: 'fynexo://newtab' });
          }),
       );
+
+      if (isMobilePlatform() || typeof window.BarcodeDetector === 'function') {
+         leftGroup.appendChild(
+            makeChip(
+               zh ? '扫一扫' : 'Scan QR',
+               false,
+               () => {
+                  if (closeFn) closeFn();
+                  openQrScannerModal();
+               },
+               'camera',
+            ),
+         );
+      }
 
       if ((Number(tabState.closed_count) || 0) > 0) {
          leftGroup.appendChild(
@@ -7407,6 +7959,8 @@
       if (!shadowRoot) return;
       isDrawerOpen = true;
       reconcileActiveTabFromLivePage();
+      const curTab = tabState.tabs.find((t) => t.id === tabState.active_id);
+      mobileDrawerMode = curTab && curTab.private_ephemeral ? 'private' : 'normal';
       lastDrawerTabsSig = '';
       renderDrawerCards();
       sendIpc({ type: 'GET_TABS' });
@@ -7627,8 +8181,12 @@
    exposeBridge('__fynexo_set_runtime__', function (payload) {
       if (!payload) return;
       if (payload.config) {
+         const prevBio = !!config.biometric_lock;
          rawBaseConfig = Object.assign({}, rawBaseConfig, payload.config);
          config = Object.assign(config, payload.config);
+         if (!!config.biometric_lock !== prevBio) {
+            _fnxBioUnlockedUntil = 0;
+         }
       }
       if (payload.styles) {
          styles = mergeStyles(payload.styles);
@@ -7689,7 +8247,7 @@
          const inlineQuick = shadowRoot.getElementById(
             '__fynexo_inline_quick__',
          );
-         if (inlineQuick) renderHudQuickBar(inlineQuick, closeOmniboxRef);
+         if (isInlineActive && inlineQuick) renderHudQuickBar(inlineQuick, closeOmniboxRef);
          const modalQuick = shadowRoot.getElementById('__fynexo_hud_quick__');
          if (isModalActive && modalQuick)
             renderHudQuickBar(modalQuick, closeOmniboxRef);
@@ -8134,6 +8692,10 @@
          if (closeLongPressSheetRef) closeLongPressSheetRef();
          return true;
       }
+      if (isQrScannerOpen()) {
+         closeQrScannerModal();
+         return true;
+      }
       if (isQrOpenRef && isQrOpenRef()) {
          if (closeQrModalRef) closeQrModalRef();
          return true;
@@ -8300,6 +8862,7 @@
                blocked_ads: 0,
                script_count: 0,
                sf_commands: [],
+               media_resources: [],
                page_is_dark: false,
             };
             if (typeof onPageMetaCb === 'function') {
@@ -8450,6 +9013,30 @@
          try { __fnxAndroidCancelDownload(dmId); } catch (_) {}
       }
    });
+   exposeBridge('__fynexo_on_biometric_result__', function (reqId, ok, reason) {
+      const cb = _fnxBioCallbacks[reqId];
+      if (cb) {
+         delete _fnxBioCallbacks[reqId];
+         try { cb(!!ok, String(reason || '')); } catch (_) {}
+      }
+   });
+   exposeBridge('__fynexo_on_tts_done__', function () {
+      if (readerTtsSpeaking) stopReaderTts();
+   });
+   if (isInternalAny()) {
+      exposeReadOnly('__fynexo_request_biometric__', function (purposeLabel, onAllowed) {
+         if (typeof onAllowed === 'function') {
+            requestBiometricGuard(String(purposeLabel || ''), onAllowed, { force: true });
+         }
+      });
+   }
+   try {
+      window.addEventListener('pagehide', () => {
+         if (readerTtsSpeaking) stopReaderTts();
+         if (isQrScannerOpen()) closeQrScannerModal();
+      }, { passive: true });
+   } catch (_) {}
+
    exposeBridge('__fynexo_android_sync_settings__', function () {
       if (__fnxAndroidForceSyncSettings) {
          try { __fnxAndroidForceSyncSettings(); } catch (_) {}
@@ -8937,22 +9524,66 @@
             'display: flex; align-items: center; gap: 2px; height: 100%; flex-shrink: 0;';
          leftZone.onmousedown = (e) => handleNavBarBlankDrag(e, leftZone);
 
-         const btnBack = makeDesktopIconBtn('back', 'Back (Alt+Left · Right-click for history)', () => {
+         let btnBackLongPressed = false;
+         const btnBack = makeDesktopIconBtn('back', 'Back (Alt+Left · Hold or Right-click for history)', (e) => {
+            if (btnBackLongPressed) {
+               btnBackLongPressed = false;
+               if (e) { e.preventDefault(); e.stopPropagation(); }
+               return;
+            }
             requestHistoryNav('back');
          });
          btnBack.id = '__fynexo_btn_back__';
-         btnBack.oncontextmenu = (e) => showBackForwardHistoryMenu(e, btnBack);
+         btnBack.oncontextmenu = (e) => showBackForwardHistoryMenu(e, btnBack, 'back');
+         (() => {
+            let lp = null;
+            btnBack.addEventListener('pointerdown', (ev) => {
+               btnBackLongPressed = false;
+               if (ev.button !== 0 || btnBack.disabled) return;
+               lp = setTimeout(() => {
+                  lp = null;
+                  btnBackLongPressed = true;
+                  showBackForwardHistoryMenu(ev, btnBack, 'back');
+               }, 460);
+            });
+            const clr = () => { if (lp) { clearTimeout(lp); lp = null; } };
+            btnBack.addEventListener('pointerup', clr);
+            btnBack.addEventListener('pointerleave', clr);
+            btnBack.addEventListener('pointercancel', clr);
+         })();
          leftZone.appendChild(btnBack);
 
+         let btnFwdLongPressed = false;
          const btnForward = makeDesktopIconBtn(
             'forward',
-            'Forward (Alt+Right · Right-click for history)',
-            () => {
+            'Forward (Alt+Right · Hold or Right-click for history)',
+            (e) => {
+               if (btnFwdLongPressed) {
+                  btnFwdLongPressed = false;
+                  if (e) { e.preventDefault(); e.stopPropagation(); }
+                  return;
+               }
                requestHistoryNav('forward');
             },
          );
          btnForward.id = '__fynexo_btn_forward__';
-         btnForward.oncontextmenu = (e) => showBackForwardHistoryMenu(e, btnForward);
+         btnForward.oncontextmenu = (e) => showBackForwardHistoryMenu(e, btnForward, 'forward');
+         (() => {
+            let lp = null;
+            btnForward.addEventListener('pointerdown', (ev) => {
+               btnFwdLongPressed = false;
+               if (ev.button !== 0 || btnForward.disabled) return;
+               lp = setTimeout(() => {
+                  lp = null;
+                  btnFwdLongPressed = true;
+                  showBackForwardHistoryMenu(ev, btnForward, 'forward');
+               }, 460);
+            });
+            const clr = () => { if (lp) { clearTimeout(lp); lp = null; } };
+            btnForward.addEventListener('pointerup', clr);
+            btnForward.addEventListener('pointerleave', clr);
+            btnForward.addEventListener('pointercancel', clr);
+         })();
          leftZone.appendChild(btnForward);
 
          const btnReload = makeDesktopIconBtn(
@@ -10190,6 +10821,49 @@
             moreToolsDrawer,
          );
 
+         const saveArchiveMenuItem = addMenuItem(
+            'download',
+            'Save offline archive',
+            '',
+            () => {
+               saveOfflineArchiveLocal();
+            },
+            '离线保存整页 (MHTML)',
+            moreToolsDrawer,
+         );
+
+         const scanQrMenuItem = addMenuItem(
+            'camera',
+            'Scan QR code',
+            '',
+            () => {
+               openQrScannerModal();
+            },
+            '扫一扫二维码',
+            moreToolsDrawer,
+         );
+
+         if (__fnxAndroidPinShortcut) {
+            const pinHomeMenuItem = addMenuItem(
+               'plus',
+               'Add to Home Screen',
+               '',
+               () => {
+                  const zh = isZh();
+                  const cur = canonicalCurrentUrl();
+                  if (!cur || isInternalAny(cur)) {
+                     showHudToast(zh ? '仅支持将外部网页添加到桌面' : 'Only web pages can be pinned');
+                     return;
+                  }
+                  const title = document.title || formatHostLabel(cur);
+                  __fnxAndroidPinShortcut(title, cur);
+               },
+               '添加到手机桌面',
+               moreToolsDrawer,
+            );
+            pinHomeMenuItem.classList.add('fnx-mobile-only-row');
+         }
+
          const shareMenuItem = addMenuItem(
             'share',
             'Share page',
@@ -10923,7 +11597,114 @@
          speedSection.appendChild(speedRow);
          mediaPopoverEl.appendChild(speedSection);
 
+         // Page Media Resource Sniffer (Videos, Audio & Large Images)
+         const snifferSection = document.createElement('div');
+         snifferSection.className = 'fnx-pop-section';
+         const snifferHeader = document.createElement('div');
+         snifferHeader.className = 'fnx-pop-row';
+         snifferHeader.style.minHeight = '18px';
+         const snifferTitleSpan = document.createElement('span');
+         snifferTitleSpan.className = 'fnx-pop-sub';
+         snifferTitleSpan.style.fontSize = '11.5px';
+         snifferTitleSpan.textContent = 'Detected Media';
+         const snifferCountSpan = document.createElement('span');
+         snifferCountSpan.className = 'fnx-pop-sub';
+         snifferCountSpan.style.fontSize = '11px';
+         snifferHeader.append(snifferTitleSpan, snifferCountSpan);
+         const snifferListEl = document.createElement('div');
+         snifferListEl.style.cssText =
+            'display:flex;flex-direction:column;gap:4px;max-height:140px;overflow-y:auto;margin-top:4px;';
+         snifferSection.append(snifferHeader, snifferListEl);
+         mediaPopoverEl.appendChild(snifferSection);
+
+         function collectLocalMediaResources() {
+            if (isInternalAny()) return [];
+            const seen = new Set();
+            const out = [];
+            const pushRes = (kind, url, label) => {
+               const u = String(url || '').trim();
+               if (!u || !/^https?:\/\//i.test(u) || seen.has(u) || out.length >= 12) return;
+               seen.add(u);
+               out.push({ kind, url: u, label: String(label || formatHostLabel(u)).slice(0, 48) });
+            };
+            try {
+               document.querySelectorAll('video, audio').forEach((m) => {
+                  const tag = m.tagName === 'AUDIO' ? 'AUDIO' : 'VIDEO';
+                  if (m.currentSrc) pushRes(tag, m.currentSrc, m.title || m.currentSrc.split('/').pop());
+                  if (m.src) pushRes(tag, m.src, m.title || m.src.split('/').pop());
+                  m.querySelectorAll('source[src]').forEach((s) => pushRes(tag, s.src, s.src.split('/').pop()));
+               });
+               document.querySelectorAll('img[src]').forEach((img) => {
+                  if (out.length >= 12) return;
+                  if ((img.naturalWidth || 0) >= 420 && (img.naturalHeight || 0) >= 280) {
+                     const u = img.currentSrc || img.src;
+                     pushRes('IMG', u, img.alt || `${img.naturalWidth}x${img.naturalHeight}`);
+                  }
+               });
+            } catch (_) {}
+            return out;
+         }
+
+         function renderMediaSnifferList() {
+            const zh = isZh();
+            snifferTitleSpan.textContent = zh ? '页面嗅探媒体资源' : 'Detected Media';
+            const rawList = IS_HUD_SHELL
+               ? (Array.isArray(remotePageMeta.media_resources) ? remotePageMeta.media_resources : [])
+               : collectLocalMediaResources();
+            const list = rawList.filter((item) => item && /^https?:\/\//i.test(String(item.url || '')));
+            snifferCountSpan.textContent = String(list.length);
+            snifferListEl.textContent = '';
+            if (!list.length) {
+               snifferSection.style.display = 'none';
+               return;
+            }
+            snifferSection.style.display = '';
+            list.forEach((item) => {
+               const row = document.createElement('div');
+               row.style.cssText =
+                  'display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:7px;background:var(--fnx-surface);border:1px solid var(--fnx-border);font-size:11px;';
+               const badge = document.createElement('span');
+               badge.style.cssText =
+                  'font-size:9.5px;font-weight:700;padding:1px 5px;border-radius:4px;background:var(--fnx-accent-bg);color:var(--fnx-accent);flex-shrink:0;';
+               badge.textContent = item.kind || 'MEDIA';
+               const lbl = document.createElement('span');
+               lbl.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fnx-fg);';
+               lbl.textContent = item.label || item.url;
+               lbl.title = item.url;
+               const btnCopy = document.createElement('button');
+               btnCopy.type = 'button';
+               btnCopy.className = 'fnx-icon-btn';
+               btnCopy.style.cssText = 'width:22px;height:22px;flex-shrink:0;';
+               btnCopy.title = zh ? '复制直链' : 'Copy URL';
+               btnCopy.appendChild(createIcon('copy'));
+               btnCopy.onclick = (e) => {
+                  e.stopPropagation();
+                  copyTextToClipboard(item.url, zh ? '已复制媒体直链' : 'Media URL copied');
+               };
+               const btnSave = document.createElement('button');
+               btnSave.type = 'button';
+               btnSave.className = 'fnx-icon-btn';
+               btnSave.style.cssText = 'width:22px;height:22px;flex-shrink:0;';
+               btnSave.title = zh ? '下载保存' : 'Download';
+               btnSave.appendChild(createIcon('download'));
+               btnSave.onclick = (e) => {
+                  e.stopPropagation();
+                  if (__fnxAndroidDownloadUrl) {
+                     try { __fnxAndroidDownloadUrl(item.url, ''); return; } catch (_) {}
+                  }
+                  if (item.kind === 'IMG') {
+                     sendIpc({ type: 'SAVE_IMAGE_URL', url: item.url });
+                  } else {
+                     sendIpc({ type: 'START_TURBO_DOWNLOAD', url: item.url });
+                  }
+               };
+               row.append(badge, lbl, btnCopy, btnSave);
+               snifferListEl.appendChild(row);
+            });
+         }
+
          function syncMediaPopoverUI() {
+            renderMediaSnifferList();
             const zh = isZh();
             mediaHeaderTxt.textContent = zh ? '媒体控制与音量' : 'Media Control';
             btnMute.title = zh ? '静音 / 取消静音' : 'Toggle Mute';
@@ -11105,8 +11886,9 @@
                const mbMoreDot = shadowRoot
                   ? shadowRoot.getElementById('__fynexo_mb_more_dot__')
                   : null;
-               const hasM = !isInternalAny() && !!remotePageMeta.has_media;
-               const isPlay = hasM && !remotePageMeta.media_paused;
+               const hasMediaRes = Array.isArray(remotePageMeta.media_resources) && remotePageMeta.media_resources.length > 0;
+               const hasM = !isInternalAny() && (!!remotePageMeta.has_media || hasMediaRes);
+               const isPlay = !isInternalAny() && !!remotePageMeta.has_media && !remotePageMeta.media_paused;
                if (hasM) {
                   btnMedia.style.display = 'flex';
                   mediaPulse.style.display = isPlay ? 'inline-block' : 'none';
@@ -14414,6 +15196,32 @@
             };
             readerWidthSeg.appendChild(btnRdWidth);
 
+            const readerTtsSeg = document.createElement('div');
+            readerTtsSeg.className = 'fnx-rd-seg';
+            const btnRdTts = document.createElement('button');
+            btnRdTts.type = 'button';
+            btnRdTts.id = '__fynexo_reader_tts__';
+            btnRdTts.className = 'fnx-pop-seg-btn';
+            btnRdTts.title = isZh() ? '语音朗读文章' : 'Read article aloud';
+            btnRdTts.textContent = isZh() ? '朗读' : 'Read';
+            btnRdTts.onclick = () => toggleReaderTts();
+            const btnRdTtsRate = document.createElement('button');
+            btnRdTtsRate.type = 'button';
+            btnRdTtsRate.className = 'fnx-pop-seg-btn';
+            btnRdTtsRate.title = isZh() ? '朗读倍速' : 'Speech speed';
+            btnRdTtsRate.textContent = '1.0x';
+            btnRdTtsRate.onclick = () => {
+               const rates = [1.0, 1.25, 1.5, 2.0];
+               const idx = rates.indexOf(readerTtsRate);
+               readerTtsRate = rates[(idx + 1) % rates.length];
+               btnRdTtsRate.textContent = readerTtsRate + 'x';
+               if (readerTtsSpeaking) {
+                  stopReaderTts();
+                  toggleReaderTts();
+               }
+            };
+            readerTtsSeg.append(btnRdTts, btnRdTtsRate);
+
             const btnRdExit = document.createElement('button');
             btnRdExit.type = 'button';
             btnRdExit.id = '__fynexo_reader_exit__';
@@ -14422,6 +15230,7 @@
             btnRdExit.appendChild(document.createTextNode(isZh() ? '退出阅读' : 'Exit Reader'));
             btnRdExit.onclick = () => closeReaderMode();
 
+            readerCtrls.appendChild(readerTtsSeg);
             readerCtrls.appendChild(readerSizeSeg);
             readerCtrls.appendChild(readerWidthSeg);
             readerCtrls.appendChild(btnRdExit);
@@ -14446,7 +15255,31 @@
          mbBack.className = 'fnx-mb-btn';
          mbBack.setAttribute('aria-label', 'Back');
          mbBack.appendChild(createIcon('back'));
-         mbBack.onclick = () => {
+         let mbBackLongPressed = false;
+         let mbBackLpTimer = null;
+         mbBack.addEventListener('touchstart', (ev) => {
+            mbBackLongPressed = false;
+            if (mbBack.disabled) return;
+            mbBackLpTimer = setTimeout(() => {
+               mbBackLpTimer = null;
+               mbBackLongPressed = true;
+               triggerAndroidHaptic('long');
+               showBackForwardHistoryMenu(ev, mbBack, 'back');
+            }, 460);
+         }, { passive: true });
+         const cancelMbBackLp = () => {
+            if (mbBackLpTimer) { clearTimeout(mbBackLpTimer); mbBackLpTimer = null; }
+         };
+         mbBack.addEventListener('touchmove', cancelMbBackLp, { passive: true });
+         mbBack.addEventListener('touchend', cancelMbBackLp, { passive: true });
+         mbBack.addEventListener('touchcancel', cancelMbBackLp, { passive: true });
+         mbBack.oncontextmenu = (e) => e.preventDefault();
+         mbBack.onclick = (e) => {
+            if (mbBackLongPressed) {
+               mbBackLongPressed = false;
+               if (e) { e.preventDefault(); e.stopPropagation(); }
+               return;
+            }
             requestHistoryNav('back');
          };
 
@@ -15245,6 +16078,55 @@
          drawerHeader.appendChild(drawerTitle);
          drawerHeader.appendChild(drawerHeadRight);
 
+         const drawerModeBar = document.createElement('div');
+         drawerModeBar.style.cssText =
+            'display: flex; align-items: center; gap: 6px; padding-bottom: 10px; margin-bottom: 4px;';
+         const drawerModeSeg = document.createElement('div');
+         drawerModeSeg.className = 'fnx-pop-seg';
+         drawerModeSeg.style.cssText = 'flex: 1; grid-template-columns: 1fr 1fr;';
+         const btnDrawerModeNormal = document.createElement('button');
+         btnDrawerModeNormal.type = 'button';
+         btnDrawerModeNormal.id = '__fynexo_drawer_tab_normal__';
+         btnDrawerModeNormal.className = 'fnx-pop-seg-btn active';
+         btnDrawerModeNormal.textContent = 'Tabs';
+         btnDrawerModeNormal.onclick = () => {
+            mobileDrawerMode = 'normal';
+            lastDrawerTabsSig = '';
+            renderDrawerCards();
+         };
+         const btnDrawerModePriv = document.createElement('button');
+         btnDrawerModePriv.type = 'button';
+         btnDrawerModePriv.id = '__fynexo_drawer_tab_private__';
+         btnDrawerModePriv.className = 'fnx-pop-seg-btn';
+         btnDrawerModePriv.textContent = 'InPrivate';
+         btnDrawerModePriv.onclick = () => {
+            if (mobileDrawerMode === 'private') return;
+            requestBiometricGuard(
+               isZh() ? '验证以查看无痕标签页' : 'Verify to open InPrivate tabs',
+               () => {
+                  mobileDrawerMode = 'private';
+                  lastDrawerTabsSig = '';
+                  renderDrawerCards();
+               },
+            );
+         };
+         drawerModeSeg.appendChild(btnDrawerModeNormal);
+         drawerModeSeg.appendChild(btnDrawerModePriv);
+         const btnDrawerClearPriv = document.createElement('button');
+         btnDrawerClearPriv.type = 'button';
+         btnDrawerClearPriv.id = '__fynexo_drawer_clear_priv__';
+         btnDrawerClearPriv.className = 'fnx-drawer-head-btn';
+         btnDrawerClearPriv.style.display = 'none';
+         btnDrawerClearPriv.textContent = 'Clear private';
+         btnDrawerClearPriv.onclick = () => {
+            sendIpc({ type: 'CLOSE_PRIVATE_TABS' });
+            mobileDrawerMode = 'normal';
+            lastDrawerTabsSig = '';
+            closeMobileDrawer();
+         };
+         drawerModeBar.appendChild(drawerModeSeg);
+         drawerModeBar.appendChild(btnDrawerClearPriv);
+
          const drawerList = document.createElement('div');
          drawerList.id = '__fynexo_drawer_list__';
          drawerList.style.cssText =
@@ -15274,18 +16156,20 @@
          btnSheetStar.onclick = () => toggleCurrentBookmark();
 
          const btnDrawerNew = document.createElement('button');
+         btnDrawerNew.id = '__fynexo_drawer_new_btn__';
          btnDrawerNew.style.cssText =
-            'flex: 1; height: 38px; padding: 0 14px; font-size: 13.5px; font-weight: 500; background: var(--fnx-accent); border: none; color: #ffffff; border-radius: 9px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;';
+            'flex: 1; height: 38px; padding: 0 14px; font-size: 13.5px; font-weight: 500; background: var(--fnx-accent); border: none; color: var(--fnx-on-accent, #ffffff); border-radius: 9px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;';
          btnDrawerNew.appendChild(createIcon('plus'));
          const drawerNewTxt = document.createElement('span');
          drawerNewTxt.id = '__fynexo_drawer_new_txt__';
          drawerNewTxt.textContent = 'New tab';
          btnDrawerNew.appendChild(drawerNewTxt);
          btnDrawerNew.onclick = () => {
+            const wantPrivate = mobileDrawerMode === 'private';
             closeMobileDrawer();
             flushScrollSync();
             if (!IS_HUD_SHELL) triggerProgress();
-            sendIpc({ type: 'NEW_TAB' });
+            sendIpc(wantPrivate ? { type: 'NEW_TAB', private: true } : { type: 'NEW_TAB' });
          };
 
          const btnDrawerDone = document.createElement('button');
@@ -15301,6 +16185,7 @@
          sheetBottomBar.appendChild(btnDrawerDone);
 
          drawerSheet.appendChild(drawerHeader);
+         drawerSheet.appendChild(drawerModeBar);
          drawerSheet.appendChild(drawerList);
          drawerSheet.appendChild(sheetBottomBar);
          mobileDrawer.appendChild(drawerSheet);
@@ -19004,6 +19889,10 @@
                      sendIpc({ type: 'HUD_ACTION', action: 'dismiss_overlays' });
                      return;
                   }
+                  if (isQrScannerOpen()) {
+                     closeQrScannerModal();
+                     return;
+                  }
                   if (isQrOpenRef && isQrOpenRef()) {
                      if (closeQrModalRef) closeQrModalRef();
                      return;
@@ -20725,6 +21614,7 @@
                   '__fynexo_prompt_card__',
                   '__fynexo_clear_data_card__',
                   '__fynexo_qr_card__',
+                  '__fynexo_qr_scan_card__',
                ];
                for (let i = 0; i < modalCardIds.length; i++) {
                   const cr = measureVisibleRect(modalCardIds[i], 0, -1, false);
@@ -20760,7 +21650,8 @@
                   (typeof isHistoryOpenRef === 'function' && isHistoryOpenRef()) ||
                   (typeof isPromptOpenRef === 'function' && isPromptOpenRef()) ||
                   (typeof isClearDataOpenRef === 'function' && isClearDataOpenRef()) ||
-                  (typeof isQrOpenRef === 'function' && isQrOpenRef())
+                  (typeof isQrOpenRef === 'function' && isQrOpenRef()) ||
+                  isQrScannerOpen()
                ) {
                   has_overlay = true;
                }
@@ -21084,6 +21975,9 @@
                      }
                      if (isQrOpenRef && isQrOpenRef() && closeQrModalRef) {
                         closeQrModalRef();
+                     }
+                     if (isQrScannerOpen()) {
+                        closeQrScannerModal();
                      }
                      scheduleSyncHudLayout();
                      break;

@@ -751,6 +751,106 @@ pub fn save_markdown_file(
     });
 }
 
+/// Save an offline HTML snapshot (`.html`) asynchronously into `downloads_dir` (or Android exports).
+pub fn save_offline_html(
+    downloads_dir: std::path::PathBuf,
+    title: String,
+    page_url: String,
+    html: String,
+    proxy: EventLoopProxy<UserEvent>,
+    zh: bool,
+) {
+    if html.trim().is_empty() {
+        let _ = proxy.send_event(UserEvent::Toast(if zh {
+            "当前页面无可保存的离线内容".to_string()
+        } else {
+            "No page content to save offline".to_string()
+        }));
+        return;
+    }
+    if html.len() > 12 * 1024 * 1024 {
+        let _ = proxy.send_event(UserEvent::Toast(if zh {
+            "页面内容过大（超过 12 MB），无法离线保存".to_string()
+        } else {
+            "Page too large (> 12 MB) to save offline".to_string()
+        }));
+        return;
+    }
+    let safe_url = if super::security::is_safe_external_http_url(&page_url) {
+        Some(page_url)
+    } else {
+        None
+    };
+    std::thread::spawn(move || {
+        let safe_stem: String = title
+            .chars()
+            .take(64)
+            .map(|c| {
+                if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
+                    || c.is_control()
+                {
+                    '_'
+                } else {
+                    c
+                }
+            })
+            .collect();
+        let clean_stem = safe_stem.trim().trim_matches('.');
+        let suggested = if clean_stem.is_empty() {
+            format!("fynexo-offline-{}.html", crate::config::now_unix_secs())
+        } else {
+            format!("{}.html", clean_stem)
+        };
+        #[cfg(target_os = "android")]
+        let target_dir = {
+            let _ = &downloads_dir;
+            let d = crate::config::data_dir().join("exports");
+            let _ = std::fs::create_dir_all(&d);
+            d
+        };
+        #[cfg(not(target_os = "android"))]
+        let target_dir = downloads_dir;
+        let dest = crate::config::unique_download_path_in(&target_dir, &suggested);
+        let disp = dest
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("offline.html")
+            .to_string();
+        let byte_len = html.len() as u64;
+        match crate::util::atomic_write(&dest, &html) {
+            Ok(()) => {
+                #[cfg(target_os = "android")]
+                let _ = proxy.send_event(UserEvent::EvalScript {
+                    win_id: 1,
+                    script: android_bridge_call_script(
+                        "flushPendingExports",
+                        "null",
+                        "null",
+                        "flushPendingExports()",
+                    ),
+                });
+                let _ = proxy.send_event(UserEvent::DownloadUpdate {
+                    id: 0,
+                    name: disp,
+                    status: "completed".to_string(),
+                    bytes_received: byte_len,
+                    total_bytes: byte_len,
+                    speed_bps: 0,
+                    saved_path: Some(dest.to_string_lossy().to_string()),
+                    url: safe_url,
+                });
+            }
+            Err(e) => {
+                let _ = proxy.send_event(UserEvent::Toast(if zh {
+                    format!("离线保存网页失败：{}", e)
+                } else {
+                    format!("Failed to save offline page: {}", e)
+                }));
+            }
+        }
+    });
+}
+
 fn decode_base64_bytes(input: &str) -> Option<Vec<u8>> {
     fn val(b: u8) -> Option<u8> {
         match b {

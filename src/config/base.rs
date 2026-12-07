@@ -155,11 +155,24 @@ pub fn unique_download_path_in(base_dir: &Path, suggested_filename: &str) -> Pat
         })
         .collect();
 
-    let clean_name = if sanitized.trim().is_empty() {
+    let trimmed = sanitized.trim().trim_matches('.');
+    let mut clean_name = if trimmed.is_empty() {
         "download.bin".to_string()
     } else {
-        sanitized
+        trimmed.to_string()
     };
+
+    // Guard against Windows reserved DOS device names (CON, PRN, AUX, NUL, COM1-9, LPT1-9)
+    let first_part = clean_name.split('.').next().unwrap_or("");
+    let is_win_reserved = matches!(
+        first_part.to_ascii_uppercase().as_str(),
+        "CON" | "PRN" | "AUX" | "NUL"
+            | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" | "COM6" | "COM7" | "COM8" | "COM9"
+            | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9"
+    );
+    if is_win_reserved {
+        clean_name = format!("_{}", clean_name);
+    }
 
     let path_is_free = |p: &Path| -> bool {
         if p.exists() {

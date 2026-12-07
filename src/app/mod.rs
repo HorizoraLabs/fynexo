@@ -1258,7 +1258,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     }
                     if bw.pool.visible_id() != Some(bw.active_tab_id)
                         && bw.pool.contains(bw.active_tab_id)
-                        && bw.pool.pending_reveal_id() != Some(bw.active_tab_id)
+                        && (bw.pool.visible_id().is_none()
+                            || bw.pool.pending_reveal_id() != Some(bw.active_tab_id))
                     {
                         bw.reveal_tab_safe(bw.active_tab_id, &bridge_tok_js);
                     }
@@ -1306,11 +1307,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     };
                     let tab_changed = {
                         let mut tm = bw.tab_manager.lock_safe();
+                        let keep_priv = tm.is_tab_private_ephemeral(tab_id) || is_ephemeral;
                         let ch = tm.update_tab_info_with_ephemeral(
                             tab_id,
                             None,
                             Some(&url),
-                            is_ephemeral,
+                            keep_priv,
                         );
                         if tm.active_id == tab_id {
                             adblock::set_active_page_url(&url);
@@ -1351,11 +1353,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     };
                     let (expected_url, scroll_y, is_tab_muted, android_tabs_json) = {
                         let mut tm = bw.tab_manager.lock_safe();
+                        let keep_priv = tm.is_tab_private_ephemeral(tab_id) || is_ephemeral;
                         let _ = tm.update_tab_info_with_ephemeral(
                             tab_id,
                             None,
                             Some(&url),
-                            is_ephemeral,
+                            keep_priv,
                         );
                         if tm.active_id == tab_id {
                             adblock::set_active_page_url(&url);
@@ -1489,7 +1492,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             }) => {
                 let focused_is_incog = windows
                     .get(&focused_win_id)
-                    .map(|bw| bw.incognito_window)
+                    .map(|bw| {
+                        bw.incognito_window
+                            || bw.tab_manager.lock_safe().is_tab_private_ephemeral(bw.active_tab_id)
+                    })
                     .unwrap_or(false);
                 let (downloads_json, toast_msg) = {
                     let mut st = state_for_event.lock_safe();
@@ -3996,9 +4002,21 @@ fn perform_switch_tab(
             }
             let target_js = serde_json::to_string(&target)
                 .unwrap_or_else(|_| "\"about:blank\"".to_string());
+            let old_tab_saveable = old_id > 0
+                && tab_state
+                    .tabs
+                    .iter()
+                    .any(|t| t.id == old_id && !t.private_ephemeral);
+            let save_prev_id = if old_tab_saveable { old_id } else { 0 };
+            if !old_tab_saveable && old_id > 0 {
+                script.push_str(&format!(
+                    "if(window.__fynexo_android__&&typeof window.__fynexo_android__.evictTabState==='function'){{window.__fynexo_android__.evictTabState({},{});}}",
+                    old_id, bridge_tok_js
+                ));
+            }
             script.push_str(&format!(
                 "if(window.__fynexo_android__&&typeof window.__fynexo_android__.switchTabState==='function'){{window.__fynexo_android__.switchTabState({},{},{},{});}}else{{location.replace({});}}",
-                old_id, id, target_js, bridge_tok_js, target_js
+                save_prev_id, id, target_js, bridge_tok_js, target_js
             ));
             if wv.evaluate_script(&script).is_err() {
                 let _ = wv.load_url(&target);
@@ -4165,7 +4183,9 @@ fn perform_switch_tab(
             bw.loading_tabs.insert(id);
         }
 
-        if let Some(tv) = bw.pool.take_idle_for(id) {
+        let want_incog = bw.incognito_window
+            || bw.tab_manager.lock_safe().is_tab_private_ephemeral(id);
+        if let Some(tv) = bw.pool.take_idle_for(id, want_incog) {
             #[cfg(target_os = "windows")]
             {
                 let _ = tv.webview.set_memory_usage_level(MemoryUsageLevel::Normal);

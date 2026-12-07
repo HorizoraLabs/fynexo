@@ -40,6 +40,14 @@ pub fn handle_ipc_message(
     tab_manager: &Arc<Mutex<TabManager>>,
     proxy: &EventLoopProxy<UserEvent>,
 ) {
+    // Hard payload size cap before JSON AST allocation to prevent unauthenticated OOM DoS.
+    const MAX_IPC_BODY_BYTES: usize = 16 * 1024 * 1024;
+    if body.len() > MAX_IPC_BODY_BYTES {
+        #[cfg(debug_assertions)]
+        eprintln!("[IPC] rejected oversized message ({} bytes) from {}", body.len(), origin);
+        return;
+    }
+
     let Ok(val) = serde_json::from_str::<serde_json::Value>(body) else {
         return;
     };
