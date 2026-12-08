@@ -71,7 +71,7 @@
         }
 
         .bm-title {
-            font-size: 18px;
+            font-size: var(--t-xl);
             font-weight: 600;
             letter-spacing: -0.02em;
             color: var(--bm-fg);
@@ -80,7 +80,7 @@
 
         .bm-count-pill {
             font-family: var(--font-mono);
-            font-size: 11px;
+            font-size: var(--t-2xs);
             font-weight: 500;
             color: var(--bm-muted);
             background: var(--bm-surface);
@@ -102,13 +102,13 @@
         }
 
         .bm-view-btn {
-            height: 24px;
+            height: var(--ctrl-sm);
             padding: 0 10px;
-            border-radius: calc(var(--r-md) - 2px);
+            border-radius: var(--r-sm);
             border: none;
             background: transparent;
             color: var(--bm-muted);
-            font-size: 12px;
+            font-size: var(--t-xs);
             font-weight: 500;
             cursor: pointer;
             white-space: nowrap;
@@ -130,7 +130,7 @@
             opacity: 0.52;
         }
         .bm-read-badge {
-            font-size: 10.5px;
+            font-size: var(--t-2xs);
             padding: 2px 7px;
             border-radius: var(--r-pill);
             border: 1px solid var(--bm-border);
@@ -153,13 +153,13 @@
         }
 
         .bm-btn {
-            height: 32px;
-            padding: 0 11px;
+            height: var(--ctrl-md);
+            padding: 0 12px;
             border-radius: var(--r-md);
             border: 1px solid var(--bm-border);
             background: var(--bm-surface);
             color: var(--bm-fg);
-            font-size: 12px;
+            font-size: var(--t-xs);
             font-weight: 500;
             cursor: pointer;
             white-space: nowrap;
@@ -176,7 +176,7 @@
         .bm-btn-primary {
             background: var(--bm-accent);
             border-color: var(--bm-accent);
-            color: var(--fnx-on-accent, #ffffff);
+            color: var(--fnx-on-accent);
         }
         .bm-btn-primary:hover {
             filter: brightness(1.08);
@@ -185,7 +185,7 @@
         }
 
         .bm-search-box {
-            height: 38px;
+            height: var(--ctrl-lg);
             display: flex;
             align-items: center;
             gap: 8px;
@@ -212,7 +212,7 @@
             outline: none;
             background: transparent;
             color: var(--bm-fg);
-            font-size: 13px;
+            font-size: var(--t-md);
         }
         .bm-search-input::placeholder {
             color: var(--bm-muted);
@@ -220,7 +220,7 @@
 
         .bm-search-kbd {
             font-family: var(--font-mono);
-            font-size: 10.5px;
+            font-size: var(--t-2xs);
             color: var(--bm-muted);
             background: var(--bm-bg);
             border: 1px solid var(--bm-border);
@@ -230,13 +230,13 @@
         }
 
         .bm-search-clear {
-            width: 22px;
-            height: 22px;
+            width: 24px;
+            height: 24px;
             border: none;
             border-radius: var(--r-sm);
             background: transparent;
             color: var(--bm-muted);
-            font-size: 15px;
+            font-size: var(--t-lg);
             cursor: pointer;
             display: flex;
             align-items: center;
@@ -258,13 +258,13 @@
         .bm-folder-bar::-webkit-scrollbar { display: none; }
 
         .bm-chip {
-            height: 28px;
+            height: var(--ctrl-sm);
             padding: 0 10px;
             border-radius: var(--r-pill);
             border: 1px solid var(--bm-border);
             background: transparent;
             color: var(--bm-secondary);
-            font-size: 12px;
+            font-size: var(--t-xs);
             font-weight: 500;
             cursor: pointer;
             white-space: nowrap;
@@ -285,7 +285,7 @@
         }
         .bm-chip-num {
             font-family: var(--font-mono);
-            font-size: 10.5px;
+            font-size: var(--t-2xs);
             opacity: 0.72;
         }
 
@@ -345,13 +345,13 @@
         }
 
         .bm-input {
-            height: 34px;
+            height: var(--ctrl-md);
             padding: 0 10px;
             border-radius: var(--r-md);
             border: 1px solid var(--bm-border);
             background: var(--bm-bg);
             color: var(--bm-fg);
-            font-size: 12.5px;
+            font-size: var(--t-sm);
             outline: none;
             min-width: 0;
         }
@@ -384,14 +384,14 @@
         }
 
         .bm-group-title {
-            font-size: 12.5px;
+            font-size: var(--t-sm);
             font-weight: 600;
             color: var(--bm-fg);
         }
 
         .bm-group-count {
             font-family: var(--font-mono);
-            font-size: 11px;
+            font-size: var(--t-2xs);
             color: var(--bm-muted);
         }
 
@@ -436,7 +436,7 @@
             position: absolute;
             width: 16px;
             height: 16px;
-            border-radius: 3px;
+            border-radius: var(--r-xs);
             object-fit: contain;
             opacity: 0;
             pointer-events: none;
@@ -455,7 +455,7 @@
         }
 
         .bm-row-title {
-            font-size: 13px;
+            font-size: var(--t-md);
             font-weight: 500;
             color: var(--bm-fg);
             overflow: hidden;
@@ -469,7 +469,7 @@
         }
 
         .bm-row-url {
-            font-size: 11.5px;
+            font-size: var(--t-xs);
             color: var(--bm-muted);
             overflow: hidden;
             text-overflow: ellipsis;
@@ -478,7 +478,7 @@
 
         .bm-folder-tag {
             font-family: var(--font-mono);
-            font-size: 10.5px;
+            font-size: var(--t-2xs);
             padding: 2px 7px;
             border-radius: var(--r-sm);
             border: 1px solid var(--bm-border);
@@ -496,8 +496,8 @@
         }
 
         .bm-act-btn {
-            width: 28px;
-            height: 28px;
+            width: var(--ctrl-sm);
+            height: var(--ctrl-sm);
             border: none;
             border-radius: var(--r-sm);
             background: transparent;
@@ -539,12 +539,12 @@
             border: 1px solid var(--bm-border);
         }
         .bm-empty-title {
-            font-size: 14.5px;
+            font-size: var(--t-lg);
             font-weight: 600;
             color: var(--bm-fg);
         }
         .bm-empty-desc {
-            font-size: 12.5px;
+            font-size: var(--t-sm);
             color: var(--bm-muted);
         }
 
@@ -558,7 +558,7 @@
                 row-gap: 8px;
             }
             .bm-title {
-                font-size: 16px;
+                font-size: var(--t-lg);
             }
             .bm-search-kbd,
             .bm-folder-tag {
@@ -576,7 +576,7 @@
             }
             .bm-act-btn {
                 opacity: 1;
-                width: 30px;
-                height: 30px;
+                width: var(--ctrl-md);
+                height: var(--ctrl-md);
             }
         }

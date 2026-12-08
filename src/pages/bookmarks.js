@@ -38,11 +38,23 @@
             return el;
         }
 
+        function isLightHex(hex) {
+            const s = String(hex || '').trim();
+            if (!/^#[0-9a-f]{6}$/i.test(s)) return false;
+            const r = parseInt(s.slice(1, 3), 16);
+            const g = parseInt(s.slice(3, 5), 16);
+            const b = parseInt(s.slice(5, 7), 16);
+            return (0.299 * r + 0.587 * g + 0.114 * b) > 150;
+        }
+
         function applyTheme() {
             const useCustom = !!(styles && styles.colors && styles.colors.use_custom_colors);
             const t = useCustom ? (styles.colors || {}) : (activeTheme || {});
             const root = document.documentElement;
             const bg = t.bg || '#111218';
+            const light = isLightHex(bg);
+            if (light) root.setAttribute('data-theme-kind', 'light');
+            else root.removeAttribute('data-theme-kind');
             const fg = t.fg || '#E6E9F2';
             const surface = t.surface || t.panel || bg;
             const accent = t.accent || '#6366F1';
@@ -51,12 +63,13 @@
             const muted = t.muted || 'rgba(230,233,242,0.58)';
             const secondary = t.secondary || 'rgba(230,233,242,0.78)';
             const hover = t.hover || 'rgba(255,255,255,0.06)';
-            const danger = t.danger || '#F43F5E';
+            const danger = t.danger || (light ? '#b91c1c' : '#f87171');
 
             root.style.setProperty('--bm-bg', bg);
             root.style.setProperty('--bm-fg', fg);
             root.style.setProperty('--bm-surface', surface);
             root.style.setProperty('--bm-accent', accent);
+            root.style.setProperty('--fnx-on-accent', isLightHex(accent) ? '#0b0e17' : '#ffffff');
             root.style.setProperty('--bm-accent-soft', `color-mix(in srgb, ${accent} 16%, transparent)`);
             root.style.setProperty('--bm-border', border);
             root.style.setProperty('--bm-border-hover', borderHover);

@@ -375,6 +375,7 @@
             return zh ? '夜深了' : 'Good night';
         }
 
+        let lastClockSig = '';
         function updateClock() {
             const nt = (styles && styles.newtab) || {};
             const clockWrap = document.getElementById('ntClockWrap');
@@ -410,16 +411,37 @@
             }
 
             if (showClock) {
-                let timeStr;
+                let hhStr;
+                let ampmStr = '';
+                const mmStr = String(d.getMinutes()).padStart(2, '0');
                 if (nt.use_24h_clock === false) {
-                    let h = d.getHours();
-                    const ampm = h >= 12 ? 'PM' : 'AM';
-                    h = h % 12 || 12;
-                    timeStr = `${h}:${String(d.getMinutes()).padStart(2, '0')} ${ampm}`;
+                    const rawH = d.getHours();
+                    ampmStr = rawH >= 12 ? 'PM' : 'AM';
+                    hhStr = String(rawH % 12 || 12);
                 } else {
-                    timeStr = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+                    hhStr = String(d.getHours()).padStart(2, '0');
                 }
-                clockEl.textContent = timeStr;
+                const clockSig = `${hhStr}:${mmStr}:${ampmStr}`;
+                if (lastClockSig !== clockSig) {
+                    lastClockSig = clockSig;
+                    clockEl.textContent = '';
+                    const hSpan = document.createElement('span');
+                    hSpan.textContent = hhStr;
+                    const colonSpan = document.createElement('span');
+                    colonSpan.className = 'nt-clock-colon';
+                    colonSpan.textContent = ':';
+                    const mSpan = document.createElement('span');
+                    mSpan.textContent = mmStr;
+                    clockEl.appendChild(hSpan);
+                    clockEl.appendChild(colonSpan);
+                    clockEl.appendChild(mSpan);
+                    if (ampmStr) {
+                        const apSpan = document.createElement('span');
+                        apSpan.className = 'nt-clock-ampm';
+                        apSpan.textContent = ampmStr;
+                        clockEl.appendChild(apSpan);
+                    }
+                }
                 clockEl.style.display = '';
             } else {
                 clockEl.style.display = 'none';

@@ -744,7 +744,7 @@ fn host_is_builtin_adult(host: &str) -> bool {
 
 /// Returns true if a page should be excluded from history, recent visits, closed-tab stack,
 /// and (optionally) session persistence.
-pub fn should_skip_history(url: &str, _title: &str, nsfw_meta: bool, cfg: &AppConfig) -> bool {
+pub fn should_skip_history(url: &str, title: &str, nsfw_meta: bool, cfg: &AppConfig) -> bool {
     let Some(host) = extract_host(url) else {
         return false;
     };
@@ -770,7 +770,33 @@ pub fn should_skip_history(url: &str, _title: &str, nsfw_meta: bool, cfg: &AppCo
     }
 
     // Layer 2: Dedicated adult TLD + curated root domain HashSet
-    host_is_builtin_adult(&host)
+    if host_is_builtin_adult(&host) {
+        return true;
+    }
+
+    // Layer 2.5: Unambiguous explicit 18+ title keywords on non-reference domains
+    // (catches obscure/new adult sites that omit RTA meta tags and aren't in the curated domain list)
+    const SAFE_REFERENCE_DOMAINS: &[&str] = &[
+        "wikipedia.org",
+        "wiktionary.org",
+        "github.com",
+        "gitlab.com",
+        "stackoverflow.com",
+        "docs.rs",
+        "developer.mozilla.org",
+        "britannica.com",
+        "mayoclinic.org",
+        "nih.gov",
+        "who.int",
+        "bbc.com",
+        "bbc.co.uk",
+        "reuters.com",
+        "nytimes.com",
+    ];
+    let is_reference = SAFE_REFERENCE_DOMAINS
+        .iter()
+        .any(|d| host_matches_domain(&host, d));
+    !is_reference && is_nsfw_search_query(title)
 }
 
 /// Convenience helper for checking stored history URLs (without live DOM meta tag).
@@ -875,6 +901,18 @@ mod tests {
         assert!(!should_skip_history(
             "https://obscure-indie-site.example/gallery",
             "Gallery",
+            false,
+            &cfg
+        ));
+        assert!(should_skip_history(
+            "https://unknown-random-domain.example/",
+            "MeetSweetMeet: The only porn source you need",
+            false,
+            &cfg
+        ));
+        assert!(!should_skip_history(
+            "https://en.wikipedia.org/wiki/Pornography",
+            "Pornography - Wikipedia",
             false,
             &cfg
         ));

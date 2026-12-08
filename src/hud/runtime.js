@@ -3889,7 +3889,7 @@
       if (mobLabel) {
          const mobText =
             isNt || !href || href === 'about:blank'
-               ? (zh ? `在 ${engName} 搜索或输入网址` : `Search ${engName} or type URL`)
+               ? (zh ? '搜索或输入网址' : 'Search or enter URL')
                : label;
          if (mobLabel.textContent !== mobText) mobLabel.textContent = mobText;
       }
@@ -16138,7 +16138,7 @@
          const btnSheetFwd = document.createElement('button');
          btnSheetFwd.id = '__fynexo_sheet_fwd__';
          btnSheetFwd.style.cssText =
-            'height: 38px; width: 42px; border: 1px solid var(--fnx-border); background: var(--fnx-surface); color: var(--fnx-secondary); border-radius: 9px; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0;';
+            'height: 40px; width: 40px; border: 1px solid var(--fnx-border); background: var(--fnx-surface); color: var(--fnx-secondary); border-radius: var(--r-md, 8px); display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0;';
          btnSheetFwd.title = 'Forward';
          btnSheetFwd.appendChild(createIcon('forward'));
          btnSheetFwd.onclick = () => {
@@ -16150,7 +16150,7 @@
          btnSheetStar.id = '__fynexo_sheet_star__';
          btnSheetStar.dataset.starKind = 'star';
          btnSheetStar.style.cssText =
-            'height: 38px; width: 42px; border: 1px solid var(--fnx-border); background: var(--fnx-surface); color: var(--fnx-secondary); border-radius: 9px; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0;';
+            'height: 40px; width: 40px; border: 1px solid var(--fnx-border); background: var(--fnx-surface); color: var(--fnx-secondary); border-radius: var(--r-md, 8px); display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0;';
          btnSheetStar.title = 'Bookmark page';
          btnSheetStar.appendChild(createIcon('star'));
          btnSheetStar.onclick = () => toggleCurrentBookmark();
@@ -16158,7 +16158,7 @@
          const btnDrawerNew = document.createElement('button');
          btnDrawerNew.id = '__fynexo_drawer_new_btn__';
          btnDrawerNew.style.cssText =
-            'flex: 1; height: 38px; padding: 0 14px; font-size: 13.5px; font-weight: 500; background: var(--fnx-accent); border: none; color: var(--fnx-on-accent, #ffffff); border-radius: 9px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;';
+            'flex: 1; height: 40px; padding: 0 14px; font-size: var(--t-md, 14px); font-weight: 500; background: var(--fnx-accent); border: none; color: var(--fnx-on-accent, #ffffff); border-radius: var(--r-md, 8px); cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;';
          btnDrawerNew.appendChild(createIcon('plus'));
          const drawerNewTxt = document.createElement('span');
          drawerNewTxt.id = '__fynexo_drawer_new_txt__';
@@ -16176,7 +16176,7 @@
          btnDrawerDone.id = '__fynexo_drawer_done__';
          btnDrawerDone.textContent = 'Done';
          btnDrawerDone.style.cssText =
-            'height: 38px; padding: 0 15px; font-size: 13px; font-weight: 500; background: var(--fnx-surface); border: 1px solid var(--fnx-border); color: var(--fnx-fg); border-radius: 9px; cursor: pointer; flex-shrink: 0;';
+            'height: 40px; padding: 0 14px; font-size: var(--t-sm, 13px); font-weight: 500; background: var(--fnx-surface); border: 1px solid var(--fnx-border); color: var(--fnx-fg); border-radius: var(--r-md, 8px); cursor: pointer; flex-shrink: 0;';
          btnDrawerDone.onclick = () => closeMobileDrawer();
 
          sheetBottomBar.appendChild(btnSheetFwd);
@@ -23418,10 +23418,10 @@
       userInput.type = 'text';
       userInput.value = String(data.username || '');
       userInput.placeholder = zh ? '用户名 / 邮箱' : 'Username / Email';
-      userInput.style.cssText = 'height:30px;padding:0 9px;border-radius:7px;border:1px solid var(--fnx-border);background:var(--fnx-bg);color:inherit;font-size:12px;outline:none;width:100%;';
+      userInput.style.cssText = 'height:32px;padding:0 10px;border-radius:var(--r-md,8px);border:1px solid var(--fnx-border);background:var(--fnx-bg);color:inherit;font-size:var(--t-xs,12px);outline:none;width:100%;';
 
       const pwRow = document.createElement('div');
-      pwRow.style.cssText = 'font-size:11.5px;opacity:0.7;font-family:monospace;padding:0 2px;';
+      pwRow.style.cssText = 'font-size:var(--t-xs,12px);opacity:0.7;font-family:var(--font-mono,monospace);padding:0 2px;';
       pwRow.textContent = (zh ? '密码：' : 'Password: ') + '•'.repeat(Math.min(16, String(data.password).length));
 
       const actRow = document.createElement('div');
@@ -23430,7 +23430,7 @@
       const neverBtn = document.createElement('button');
       neverBtn.type = 'button';
       neverBtn.textContent = zh ? '永不' : 'Never';
-      neverBtn.style.cssText = 'height:28px;padding:0 10px;border-radius:7px;border:1px solid var(--fnx-border);background:transparent;color:inherit;opacity:0.78;font-size:11.5px;cursor:pointer;';
+      neverBtn.style.cssText = 'height:28px;padding:0 10px;border-radius:var(--r-md,8px);border:1px solid var(--fnx-border);background:transparent;color:inherit;opacity:0.78;font-size:var(--t-xs,12px);cursor:pointer;';
       neverBtn.onclick = () => {
          sendIpc({ type: 'VAULT_SAVE_DECISION', decision: 'never', origin: data.origin });
          closeVaultSaveCard();

@@ -30,12 +30,25 @@
             return (0.299 * r + 0.587 * g + 0.114 * b) > 155 ? '#0b0e17' : '#ffffff';
         }
 
+        function isLightHex(hex) {
+            const s = String(hex || '').trim();
+            if (!/^#[0-9a-f]{6}$/i.test(s)) return false;
+            const r = parseInt(s.slice(1, 3), 16);
+            const g = parseInt(s.slice(3, 5), 16);
+            const b = parseInt(s.slice(5, 7), 16);
+            return (0.299 * r + 0.587 * g + 0.114 * b) > 150;
+        }
+
         function applyTheme() {
-            const r = document.documentElement.style;
+            const root = document.documentElement;
+            const r = root.style;
             const d = (typeof DEFAULT_STYLES !== 'undefined' && DEFAULT_STYLES.colors) || {};
             const useCustom = !!(styles && styles.colors && styles.colors.use_custom_colors);
             const c = useCustom ? (styles.colors || d) : (activeTheme || d);
-            r.setProperty('--dl-bg', c.bg || d.bg || '');
+            const bgVal = c.bg || d.bg || '';
+            if (isLightHex(bgVal)) root.setAttribute('data-theme-kind', 'light');
+            else root.removeAttribute('data-theme-kind');
+            r.setProperty('--dl-bg', bgVal);
             r.setProperty('--dl-panel', c.panel || d.panel || '');
             r.setProperty('--dl-surface', c.surface || d.surface || '');
             r.setProperty('--dl-border', c.border || d.border || '');

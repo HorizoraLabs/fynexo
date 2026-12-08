@@ -71,14 +71,14 @@
         }
 
         .dl-title-group h1 {
-            font-size: 18px;
+            font-size: var(--t-xl);
             font-weight: 600;
             letter-spacing: -0.02em;
             white-space: nowrap;
         }
 
         .dl-count-badge {
-            font-size: 11px;
+            font-size: var(--t-2xs);
             font-weight: 500;
             font-family: var(--font-mono);
             color: var(--dl-muted);
@@ -105,13 +105,13 @@
 
         .dl-search-input {
             width: 100%;
-            height: 36px;
+            height: var(--ctrl-lg);
             padding: 0 38px 0 34px;
             border-radius: var(--r-md);
             border: 1px solid var(--dl-border);
             background: var(--dl-surface);
             color: var(--dl-fg);
-            font-size: 13px;
+            font-size: var(--t-md);
             outline: none;
             transition: border-color 0.14s ease, background 0.14s ease;
         }
@@ -129,7 +129,7 @@
             position: absolute;
             right: 9px;
             font-family: var(--font-mono);
-            font-size: 10.5px;
+            font-size: var(--t-2xs);
             color: var(--dl-muted);
             border: 1px solid var(--dl-border);
             border-radius: var(--r-xs);
@@ -141,13 +141,13 @@
         .dl-clear-search {
             position: absolute;
             right: 7px;
-            width: 22px;
-            height: 22px;
+            width: 24px;
+            height: 24px;
             border: none;
             border-radius: var(--r-sm);
             background: transparent;
             color: var(--dl-muted);
-            font-size: 15px;
+            font-size: var(--t-lg);
             cursor: pointer;
             display: none;
             align-items: center;
@@ -171,13 +171,13 @@
         }
 
         .dl-btn {
-            height: 32px;
-            padding: 0 11px;
+            height: var(--ctrl-md);
+            padding: 0 12px;
             border-radius: var(--r-md);
             border: 1px solid var(--dl-border);
             background: var(--dl-surface);
             color: var(--dl-fg);
-            font-size: 12px;
+            font-size: var(--t-xs);
             font-weight: 500;
             cursor: pointer;
             white-space: nowrap;
@@ -204,9 +204,9 @@
         }
 
         .dl-btn.danger:hover {
-            border-color: color-mix(in srgb, #ef4444 45%, var(--dl-border));
-            background: rgba(239, 68, 68, 0.12);
-            color: #f87171;
+            border-color: color-mix(in srgb, var(--fnx-danger) 45%, var(--dl-border));
+            background: color-mix(in srgb, var(--fnx-danger) 12%, transparent);
+            color: var(--fnx-danger);
         }
 
         .dl-filter-row {
@@ -225,13 +225,13 @@
         }
 
         .dl-chip {
-            height: 28px;
+            height: var(--ctrl-sm);
             padding: 0 10px;
             border-radius: var(--r-pill);
             border: 1px solid var(--dl-border);
             background: transparent;
             color: var(--dl-secondary);
-            font-size: 12px;
+            font-size: var(--t-xs);
             font-weight: 500;
             cursor: pointer;
             transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
@@ -308,14 +308,14 @@
         }
 
         .dl-ext-badge {
-            width: 40px;
-            height: 40px;
+            width: var(--ctrl-lg);
+            height: var(--ctrl-lg);
             border-radius: var(--r-md);
             background: var(--dl-surface);
             border: 1px solid var(--dl-border);
             color: var(--dl-accent);
             font-family: var(--font-mono);
-            font-size: 10.5px;
+            font-size: var(--t-2xs);
             font-weight: 700;
             text-transform: uppercase;
             display: flex;
@@ -325,11 +325,11 @@
         }
 
         .dl-ext-badge.failed {
-            color: #f87171;
+            color: var(--fnx-danger);
         }
 
         .dl-ext-badge.paused {
-            color: #fbbf24;
+            color: var(--fnx-warning);
         }
 
         .dl-info {
@@ -348,7 +348,7 @@
         }
 
         .dl-name {
-            font-size: 13.5px;
+            font-size: var(--t-md);
             font-weight: 600;
             color: var(--dl-fg);
             overflow: hidden;
@@ -357,10 +357,10 @@
         }
 
         .dl-status-pill {
-            font-size: 10.5px;
+            font-size: var(--t-2xs);
             font-weight: 600;
             padding: 1px 7px;
-            border-radius: 999px;
+            border-radius: var(--r-pill);
             background: var(--dl-surface);
             border: 1px solid var(--dl-border);
             color: var(--dl-secondary);
@@ -374,36 +374,25 @@
         }
 
         .dl-status-pill.paused {
-            color: #fbbf24;
-            border-color: rgba(251, 191, 36, 0.35);
-            background: rgba(251, 191, 36, 0.1);
+            color: var(--fnx-warning);
+            border-color: color-mix(in srgb, var(--fnx-warning) 35%, transparent);
+            background: color-mix(in srgb, var(--fnx-warning) 12%, transparent);
         }
 
         .dl-status-pill.completed {
-            color: #34d399;
-            border-color: rgba(52, 211, 153, 0.3);
-            background: rgba(16, 185, 129, 0.1);
+            color: var(--fnx-success);
+            border-color: color-mix(in srgb, var(--fnx-success) 32%, transparent);
+            background: color-mix(in srgb, var(--fnx-success) 12%, transparent);
         }
 
         .dl-status-pill.stopped {
-            color: #f87171;
-            border-color: rgba(248, 113, 113, 0.3);
-            background: rgba(239, 68, 68, 0.1);
-        }
-        html[data-theme-kind="light"] .dl-ext-badge.failed,
-        html[data-theme-kind="light"] .dl-status-pill.stopped {
-            color: #b91c1c;
-        }
-        html[data-theme-kind="light"] .dl-ext-badge.paused,
-        html[data-theme-kind="light"] .dl-status-pill.paused {
-            color: #b45309;
-        }
-        html[data-theme-kind="light"] .dl-status-pill.completed {
-            color: #047857;
+            color: var(--fnx-danger);
+            border-color: color-mix(in srgb, var(--fnx-danger) 32%, transparent);
+            background: color-mix(in srgb, var(--fnx-danger) 12%, transparent);
         }
 
         .dl-meta {
-            font-size: 11.5px;
+            font-size: var(--t-xs);
             color: var(--dl-muted);
             display: flex;
             align-items: center;
@@ -420,7 +409,7 @@
 
         .dl-prog-track {
             height: 4px;
-            border-radius: 999px;
+            border-radius: var(--r-pill);
             background: var(--dl-border);
             overflow: hidden;
             margin-top: 3px;
@@ -429,12 +418,12 @@
         .dl-prog-fill {
             height: 100%;
             background: var(--dl-accent);
-            border-radius: 999px;
+            border-radius: var(--r-pill);
             transition: width 0.18s ease;
         }
 
         .dl-prog-fill.paused {
-            background: #fbbf24;
+            background: var(--fnx-warning);
         }
 
         .dl-actions {
@@ -446,13 +435,13 @@
         }
 
         .dl-act-btn {
-            height: 29px;
+            height: var(--ctrl-sm);
             padding: 0 10px;
             border-radius: var(--r-sm);
             border: 1px solid var(--dl-border);
             background: var(--dl-surface);
             color: var(--dl-secondary);
-            font-size: 11.5px;
+            font-size: var(--t-xs);
             font-weight: 500;
             cursor: pointer;
             display: inline-flex;
@@ -474,9 +463,9 @@
         }
 
         .dl-act-btn.danger:hover {
-            color: #f87171;
-            border-color: rgba(239, 68, 68, 0.45);
-            background: rgba(239, 68, 68, 0.12);
+            color: var(--fnx-danger);
+            border-color: color-mix(in srgb, var(--fnx-danger) 45%, var(--dl-border));
+            background: color-mix(in srgb, var(--fnx-danger) 12%, transparent);
         }
 
         .dl-empty {
@@ -490,13 +479,13 @@
         }
 
         .dl-empty-title {
-            font-size: 14.5px;
+            font-size: var(--t-lg);
             font-weight: 600;
             color: var(--dl-secondary);
         }
 
         .dl-empty-sub {
-            font-size: 12.5px;
+            font-size: var(--t-sm);
             color: var(--dl-muted);
         }
 
@@ -505,6 +494,9 @@
         }
 
         @media (max-width: 768px) {
+            .dl-title-group h1 {
+                font-size: var(--t-lg);
+            }
             .dl-header-inner {
                 padding: 14px 14px 12px;
                 gap: 10px;

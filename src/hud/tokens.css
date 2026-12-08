@@ -26,6 +26,11 @@
     --s-5: 24px;
     --s-6: 32px;
 
+    /* Control Height Scale */
+    --ctrl-sm: 28px;
+    --ctrl-md: 32px;
+    --ctrl-lg: 40px;
+
     /* Motion & Easing */
     --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
     --dur-fast: 120ms;
@@ -45,6 +50,8 @@
     --fnx-accent: #818cf8;
     --fnx-accent-bg: #22274a;
     --fnx-accent-soft: color-mix(in srgb, var(--fnx-accent) 16%, transparent);
+    --fnx-success: #34d399;
+    --fnx-warning: #fbbf24;
     --fnx-danger: #f87171;
     --fnx-on-accent: #0b0e17;
     --fnx-hover: #252a36;
@@ -70,6 +77,13 @@
     --nt-accent: var(--fnx-accent);
     --nt-on-accent: var(--fnx-on-accent);
     --nt-accent-soft: color-mix(in srgb, var(--fnx-accent) 16%, transparent);
+}
+
+html[data-theme-kind="light"],
+:host([data-theme-kind="light"]) {
+    --fnx-success: #047857;
+    --fnx-warning: #b45309;
+    --fnx-danger: #b91c1c;
 }
 
 :focus-visible {
