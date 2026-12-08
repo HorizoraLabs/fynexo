@@ -16,7 +16,8 @@ use tao::event_loop::EventLoopProxy;
 #[cfg(target_os = "windows")]
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2Deferral, ICoreWebView2DownloadOperation, ICoreWebView2DownloadStartingEventArgs,
-    ICoreWebView2_2, ICoreWebView2_4, COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED,
+    ICoreWebView2_2, ICoreWebView2_4, ICoreWebView2_9,
+    COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED,
     COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED, COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED,
     COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS, COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED,
     COREWEBVIEW2_PERMISSION_KIND_CAMERA, COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ,
@@ -27,7 +28,8 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 #[cfg(target_os = "windows")]
 use webview2_com::{
     take_pwstr, BytesReceivedChangedEventHandler, ContainsFullScreenElementChangedEventHandler,
-    DownloadStartingEventHandler, GetCookiesCompletedHandler, PermissionRequestedEventHandler,
+    DownloadStartingEventHandler, GetCookiesCompletedHandler,
+    IsDefaultDownloadDialogOpenChangedEventHandler, PermissionRequestedEventHandler,
     StateChangedEventHandler,
 };
 #[cfg(target_os = "windows")]
@@ -419,6 +421,7 @@ pub fn handle_download_probe_finished(
     let dl_id = next_download_id();
     if supports_range && total_bytes >= super::dl_accel::MIN_ACCEL_BYTES && p.threads >= 2 {
         unsafe {
+            let _ = p.args.SetHandled(true);
             let _ = p.args.SetCancel(true);
             let _ = p.deferral.Complete();
         }
@@ -443,6 +446,7 @@ pub fn handle_download_probe_finished(
             proxy,
         );
         unsafe {
+            let _ = p.args.SetHandled(true);
             let _ = p.deferral.Complete();
         }
     }
@@ -475,6 +479,33 @@ pub fn attach_windows_downloads(
         }
     };
 
+    let wv9_opt = core_wv.cast::<ICoreWebView2_9>().ok();
+    if let Some(ref wv9) = wv9_opt {
+        unsafe {
+            let _ = wv9.CloseDefaultDownloadDialog();
+            let mut dlg_tok: i64 = 0;
+            let _ = wv9.add_IsDefaultDownloadDialogOpenChanged(
+                &IsDefaultDownloadDialogOpenChangedEventHandler::create(Box::new(
+                    move |sender, _| {
+                        if let Some(wv) = sender {
+                            if let Ok(wv9_cb) = wv.cast::<ICoreWebView2_9>() {
+                                let mut is_open = windows::core::BOOL(0);
+                                if wv9_cb.IsDefaultDownloadDialogOpen(&mut is_open).is_ok()
+                                    && is_open.as_bool()
+                                {
+                                    let _ = wv9_cb.CloseDefaultDownloadDialog();
+                                }
+                            }
+                        }
+                        Ok(())
+                    },
+                )),
+                &mut dlg_tok,
+            );
+        }
+    }
+    let wv9_for_dl = wv9_opt;
+
     unsafe {
         let mut token: i64 = 0;
         let _ = wv4.add_DownloadStarting(
@@ -483,6 +514,9 @@ pub fn attach_windows_downloads(
                     return Ok(());
                 };
                 let _ = args.SetHandled(true);
+                if let Some(ref wv9) = wv9_for_dl {
+                    let _ = wv9.CloseDefaultDownloadDialog();
+                }
 
                 let mut default_path_pwstr = PWSTR::null();
                 let default_path_str = if args.ResultFilePath(&mut default_path_pwstr).is_ok() {

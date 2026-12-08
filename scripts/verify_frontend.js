@@ -186,6 +186,8 @@ function runVmSmokeTests() {
       getAttribute(k) { return attrs[k] ?? null; },
       removeAttribute(k) { delete attrs[k]; },
       appendChild(c) { if (c && c.tagName === 'FRAGMENT' && Array.isArray(c.children)) { c.children.forEach((ch) => { ch.parentNode = el; children.push(ch); }); } else if (c) { c.parentNode = el; children.push(c); } return c; },
+      append(...nodes) { nodes.forEach((n) => this.appendChild(typeof n === 'string' ? { nodeType: 3, textContent: n } : n)); },
+      prepend(...nodes) { nodes.reverse().forEach((n) => { const c = typeof n === 'string' ? { nodeType: 3, textContent: n } : n; if (c) { c.parentNode = el; children.unshift(c); } }); },
       insertBefore(c) { return this.appendChild(c); },
       cloneNode() { return makeEl(this.tagName, ''); },
       remove() {},
@@ -293,7 +295,11 @@ function runVmSmokeTests() {
       createTextNode: (t) => ({ nodeType: 3, textContent: String(t) }),
       createDocumentFragment: () => makeEl('FRAGMENT', ''),
       querySelector: (s) => (s.startsWith('#') ? byId.get(s.slice(1).split(/[\s.:[]/)[0]) || null : null),
-      querySelectorAll: () => [],
+      querySelectorAll: (s) => {
+        const attrMatch = typeof s === 'string' && s.match(/^\[([a-z0-9-]+)\]$/i);
+        if (attrMatch && docEl.getAttribute(attrMatch[1]) !== null) return [docEl];
+        return [];
+      },
       addEventListener() {},
     };
     const boot = JSON.stringify({
@@ -307,6 +313,7 @@ function runVmSmokeTests() {
     const sb = { window: null, document: doc, location: { hash: '', href: 'http://fynexo.localhost/newtab' }, navigator: { userAgent: 'Chrome/134' }, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, console, setTimeout, clearTimeout, setInterval: () => 1, clearInterval() {}, URL, encodeURIComponent, decodeURIComponent, requestAnimationFrame: (fn) => fn() };
     sb.window = sb; sb.window.addEventListener = () => {}; sb.window.ipc = { postMessage() {} };
     vm.runInNewContext(code, sb);
+    if (docEl.textContent) throw new Error('documentElement.textContent was clobbered during newtab boot: ' + JSON.stringify(docEl.textContent));
     if (docEl.style._props['--nt-surface'] !== '#1d222e') throw new Error('Expected --nt-surface mapped to panel #1d222e, got ' + docEl.style._props['--nt-surface']);
     if (docEl.style._props['--nt-on-accent'] !== '#0b0e17') throw new Error('Expected --nt-on-accent=#0b0e17, got ' + docEl.style._props['--nt-on-accent']);
   } catch (e) {
@@ -406,7 +413,7 @@ function runVmSmokeTests() {
     vmSmokeErrors.push('content_agent.js assembled boot: ' + (e && e.stack ? e.stack.split('\n')[0] : String(e)));
   }
 
-  // 4. Assembled runtime.js full syntax & placeholder check
+  // 4. Assembled runtime.js full syntax, placeholder & HudShell boot smoke check
   try {
     const rtJs = fs.readFileSync(path.join('src', 'hud', 'runtime.js'), 'utf8');
     const sfJs = fs.readFileSync(path.join('src', 'hud', 'scriptforge.js'), 'utf8');
@@ -426,8 +433,84 @@ function runVmSmokeTests() {
       .replace('__FNX_FORCE_DARK__;', () => fdJs)
       .replace('__FNX_INITIAL_JSON__', () => '{}');
     new vm.Script(assembledRt, { filename: 'assembled_runtime.js' });
+
+    const hudBootJson = JSON.stringify({
+      config: { theme: 'dark', language: 'en', search_engine: 'google', homepage: 'fynexo://newtab' },
+      styles: { colors: { use_custom_colors: false }, topbar: { layout: 'deck', bookmarks_bar: 'always' }, tabs: {}, address_bar: {}, search_modal: {}, mobile_bar: {}, tab_drawer: {}, tokens: {} },
+      active_theme: { bg: '#111318', panel: '#1f232d', surface: '#181b22', elevated: '#292e3b', border: '#2e3444', border_hover: '#434b61', fg: '#dfe3ec', secondary: '#b4bccb', muted: '#8d96ab', accent: '#818cf8', accent_bg: '#22274a', hover: '#252a36', tab_active: '#272c39', tab_inactive: 'transparent' },
+      bookmarks: [{ title: 'GitHub', url: 'https://github.com' }],
+      tabs: { tabs: [{ id: 1, title: 'New Tab · Fynexo', url: 'fynexo://newtab', is_active: true }], active_id: 1, closed_count: 0 },
+      keybinds: {},
+    });
+    const hudCode = rtJs
+      .replace('__FNX_IPC_TOKEN__', 'tok-test')
+      .replace('__FNX_BRIDGE_TOKEN__', 'bridge-test')
+      .replace('__FNX_ROLE__', 'hud')
+      .replace('__FNX_MOBILE_HOST__', 'false')
+      .replace('__FNX_ICONS__', () => iconsJs)
+      .replace('__FNX_I18N__;', () => i18nJs)
+      .replace('__FNX_DEFAULTS__', () => sharedDefaults)
+      .replace('__FNX_BASE_CSS__', () => '""')
+      .replace('__FNX_SCRIPTFORGE__;', () => '')
+      .replace('__FNX_EXTENSIONS__;', () => '')
+      .replace('__FNX_FORCE_DARK__;', () => '')
+      .replace('__FNX_INITIAL_JSON__', () => hudBootJson);
+    const hudSent = [];
+    const hudErrs = [];
+    const hudDocEl = makeEl('HTML', '');
+    hudDocEl.setAttribute('data-fynexo-hud-shell', '1');
+    const hudHead = makeEl('HEAD', '');
+    const hudBody = makeEl('BODY', '');
+    hudDocEl.appendChild(hudHead);
+    hudDocEl.appendChild(hudBody);
+    const hudDoc = {
+      readyState: 'complete',
+      documentElement: hudDocEl,
+      head: hudHead,
+      body: hudBody,
+      title: 'Fynexo HUD',
+      activeElement: hudBody,
+      getElementById: (id) => hudDocEl.getElementById(id),
+      createElement: (t) => makeEl(t, ''),
+      createElementNS: (_ns, t) => makeEl(t, ''),
+      createTextNode: (t) => ({ nodeType: 3, textContent: String(t) }),
+      createDocumentFragment: () => makeEl('FRAGMENT', ''),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    const hudSb = {
+      window: null, self: null, top: null, document: hudDoc,
+      innerWidth: 1280, innerHeight: 720,
+      location: { href: 'http://fynexo.localhost/hud', hostname: 'fynexo.localhost', protocol: 'http:', port: '', pathname: '/hud', origin: 'http://fynexo.localhost', hash: '' },
+      navigator: { userAgent: 'Chrome/134' },
+      history: { pushState() {}, replaceState() {} },
+      localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+      sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+      console: Object.assign({}, console, { error: (...a) => hudErrs.push(a.map((x) => (x && x.stack ? x.stack : String(x))).join(' ')) }),
+      setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {},
+      URL, encodeURIComponent, decodeURIComponent,
+      requestAnimationFrame: (fn) => { fn(); return 1; },
+      cancelAnimationFrame() {},
+      getComputedStyle: (el) => ({ display: (el && el.style && el.style.display) || 'flex', visibility: 'visible', opacity: '1', position: 'fixed', top: '0px', left: '0px', right: 'auto', bottom: 'auto', borderTopLeftRadius: '0px' }),
+      MutationObserver: class { observe() {} disconnect() {} },
+      ResizeObserver: class { observe() {} disconnect() {} },
+      WeakSet, Set, Map,
+      ipc: { postMessage(raw) { try { hudSent.push(JSON.parse(raw)); } catch (_) {} } },
+    };
+    hudSb.window = hudSb; hudSb.self = hudSb; hudSb.top = hudSb;
+    hudSb.window.addEventListener = () => {};
+    hudSb.window.removeEventListener = () => {};
+    hudSb.window.matchMedia = () => ({ matches: false, addEventListener() {} });
+    vm.runInNewContext(hudCode, hudSb);
+    if (hudErrs.length) throw new Error('HUD boot console.error: ' + hudErrs[0].split('\n')[0]);
+    const hostEl = hudDocEl.getElementById('__fynexo_host__');
+    const bmListEl = hostEl && hostEl.shadowRoot && hostEl.shadowRoot.getElementById('__fynexo_bm_list__');
+    if (!bmListEl || bmListEl.children.length === 0) throw new Error('Bookmarks bar failed to render in HudShell boot');
+    if (!hudSent.some((m) => m.type === 'SYNC_HUD_LAYOUT')) throw new Error('HudShell boot did not emit SYNC_HUD_LAYOUT');
   } catch (e) {
-    vmSmokeErrors.push('runtime.js assembled syntax: ' + (e && e.stack ? e.stack.split('\n')[0] : String(e)));
+    vmSmokeErrors.push('runtime.js assembled boot: ' + (e && e.stack ? e.stack.split('\n')[0] : String(e)));
   }
   // 5. Internal management pages (bookmarks, history, downloads) VM boot smoke checks
   ['bookmarks', 'history', 'downloads'].forEach((pageName) => {

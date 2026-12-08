@@ -275,6 +275,7 @@ impl TabPool {
         }
         if let Some(tv) = self.live_webviews.get(&id) {
             let _ = tv.webview.set_memory_usage_level(MemoryUsageLevel::Normal);
+            self.mem_level_normal.borrow_mut().insert(id, true);
             enable_clip_siblings(&tv.webview);
             sync_webview_bounds_rect(&tv.webview, bounds);
             bring_webview_below_hud(&tv.webview, hud_wv);
@@ -354,6 +355,11 @@ impl TabPool {
 
     pub fn insert_live(&mut self, id: usize, tv: TabWebView) {
         self.runtime_hashes.remove(&id);
+        self.adblock_gens.remove(&id);
+        self.ua_hashes.remove(&id);
+        self.zoom_cache.remove(&id);
+        #[cfg(target_os = "windows")]
+        self.mem_level_normal.borrow_mut().remove(&id);
         if let Some(prev) = self.live_webviews.insert(id, tv) {
             self.recycle_or_drop(prev);
         }
@@ -453,6 +459,7 @@ impl TabPool {
             {
                 use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
                 let _ = next_tv.webview.set_memory_usage_level(MemoryUsageLevel::Normal);
+                self.mem_level_normal.borrow_mut().insert(id, true);
                 enable_clip_siblings(&next_tv.webview);
                 sync_webview_bounds_rect(&next_tv.webview, bounds);
                 bring_webview_below_hud(&next_tv.webview, hud_wv);
@@ -555,6 +562,9 @@ impl TabPool {
                 self.runtime_hashes.remove(&victim_id);
                 self.adblock_gens.remove(&victim_id);
                 self.ua_hashes.remove(&victim_id);
+                self.zoom_cache.remove(&victim_id);
+                #[cfg(target_os = "windows")]
+                self.mem_level_normal.borrow_mut().remove(&victim_id);
                 if let Some(tv) = self.live_webviews.remove(&victim_id) {
                     self.recycle_or_drop(tv);
                     cached_normal -= 1;
@@ -618,6 +628,9 @@ impl TabPool {
             self.runtime_hashes.remove(&tid);
             self.adblock_gens.remove(&tid);
             self.ua_hashes.remove(&tid);
+            self.zoom_cache.remove(&tid);
+            #[cfg(target_os = "windows")]
+            self.mem_level_normal.borrow_mut().remove(&tid);
             if let Some(tv) = self.live_webviews.remove(&tid) {
                 self.recycle_or_drop(tv);
                 slept += 1;
@@ -709,6 +722,9 @@ impl TabPool {
             self.runtime_hashes.remove(&tid);
             self.adblock_gens.remove(&tid);
             self.ua_hashes.remove(&tid);
+            self.zoom_cache.remove(&tid);
+            #[cfg(target_os = "windows")]
+            self.mem_level_normal.borrow_mut().remove(&tid);
             if self.visible_tab_id == Some(tid) {
                 self.visible_tab_id = None;
             }
@@ -741,6 +757,9 @@ impl TabPool {
         self.runtime_hashes.clear();
         self.adblock_gens.clear();
         self.ua_hashes.clear();
+        self.zoom_cache.clear();
+        #[cfg(target_os = "windows")]
+        self.mem_level_normal.borrow_mut().clear();
         let drained: Vec<TabWebView> = self.live_webviews.drain().map(|(_, tv)| tv).collect();
         for tv in drained {
             self.recycle_or_drop(tv);
@@ -757,6 +776,9 @@ impl TabPool {
         self.runtime_hashes.clear();
         self.adblock_gens.clear();
         self.ua_hashes.clear();
+        self.zoom_cache.clear();
+        #[cfg(target_os = "windows")]
+        self.mem_level_normal.borrow_mut().clear();
         self.live_webviews.clear();
         self.idle_webview = None;
     }
@@ -767,6 +789,9 @@ impl TabPool {
         self.runtime_hashes.remove(&tab_id);
         self.adblock_gens.remove(&tab_id);
         self.ua_hashes.remove(&tab_id);
+        self.zoom_cache.remove(&tab_id);
+        #[cfg(target_os = "windows")]
+        self.mem_level_normal.borrow_mut().remove(&tab_id);
         if self.visible_tab_id == Some(tab_id) {
             self.visible_tab_id = None;
         }
@@ -788,11 +813,18 @@ impl TabPool {
 
     #[cfg(target_os = "windows")]
     pub fn set_all_memory_low(&self) {
-        for tv in self.live_webviews.values() {
+        let mut cache = self.mem_level_normal.borrow_mut();
+        for (&tid, tv) in &self.live_webviews {
             let _ = tv.webview.set_memory_usage_level(MemoryUsageLevel::Low);
+            cache.insert(tid, false);
         }
         if let Some(ref idle) = self.idle_webview {
             let _ = idle.webview.set_memory_usage_level(MemoryUsageLevel::Low);
         }
+    }
+
+    #[cfg(target_os = "windows")]
+    pub fn mark_memory_normal(&self, id: usize) {
+        self.mem_level_normal.borrow_mut().insert(id, true);
     }
 }

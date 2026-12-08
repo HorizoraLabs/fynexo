@@ -842,6 +842,8 @@
    let renderDevNetworkRef = null;
    let toggleDevFpsHudRef = null;
    let syncMainMenuUIRef = null;
+   let renderShieldBlockedHostsRef = null;
+   let currentMediaEl = null;
    let syncHudLocalizationRef = null;
    let syncSidePanelLocalizationRef = null;
    let syncPinnedChainButtonsRef = null;
@@ -3136,8 +3138,9 @@
       }
       if (typeof syncPinnedChainButtonsRef === 'function') syncPinnedChainButtonsRef();
       if (typeof syncSidePanelWebChipsRef === 'function') syncSidePanelWebChipsRef();
-      if (sidePanelEl) {
-         sidePanelEl.dataset.spSide = String(config.side_panel_side || 'right').toLowerCase() === 'left' ? 'left' : 'right';
+      const spEl = shadowRoot.getElementById('__fynexo_side_panel__');
+      if (spEl) {
+         spEl.dataset.spSide = String(config.side_panel_side || 'right').toLowerCase() === 'left' ? 'left' : 'right';
       }
       if (isReaderOpen) syncReaderTypography();
 
@@ -7342,7 +7345,8 @@
             if (isUrl) {
                sendIpc({ type: 'NAVIGATE', url: text });
             } else {
-               sendIpc({ type: 'NAVIGATE', url: buildSearchUrl(text) });
+               const eng = currentEngineObj();
+               sendIpc({ type: 'NAVIGATE', url: fillQueryTemplate(eng && eng.url, encodeURIComponent(text)) });
             }
          };
          const cpy = document.createElement('button');
@@ -7602,7 +7606,7 @@
          makeChip('−', false, () => {
             const cur = Number(config.default_zoom) || 1.0;
             const next = scheduleZoomCommit(cur - 0.1, 220);
-            if (typeof syncMainMenuUI === 'function') syncMainMenuUI();
+            if (typeof syncMainMenuUIRef === 'function') syncMainMenuUIRef();
             renderHudQuickBar(quickRow, closeFn);
             showHudToast((zh ? '缩放：' : 'Zoom: ') + Math.round(next * 100) + '%');
          }),
@@ -7610,7 +7614,7 @@
       rightGroup.appendChild(
          makeChip(`${zoomPct}%`, zoomPct !== 100, () => {
             scheduleZoomCommit(1.0, 220);
-            if (typeof syncMainMenuUI === 'function') syncMainMenuUI();
+            if (typeof syncMainMenuUIRef === 'function') syncMainMenuUIRef();
             renderHudQuickBar(quickRow, closeFn);
          }),
       );
@@ -7618,7 +7622,7 @@
          makeChip('+', false, () => {
             const cur = Number(config.default_zoom) || 1.0;
             const next = scheduleZoomCommit(cur + 0.1, 220);
-            if (typeof syncMainMenuUI === 'function') syncMainMenuUI();
+            if (typeof syncMainMenuUIRef === 'function') syncMainMenuUIRef();
             renderHudQuickBar(quickRow, closeFn);
             showHudToast((zh ? '缩放：' : 'Zoom: ') + Math.round(next * 100) + '%');
          }),
@@ -10050,6 +10054,9 @@
                }
             }
             activeNavPopoverEl = null;
+            if (IS_HUD_SHELL && typeof syncHudLayoutRef === 'function') {
+               syncHudLayoutRef();
+            }
          }
          closeAllNavPopoversRef = closeAllNavPopovers;
          isAnyNavPopoverOpenRef = () => !!activeNavPopoverEl;
@@ -10128,6 +10135,9 @@
                popoverEl.classList.remove('fnx-nav-popover--up');
             }
             popoverEl.style.visibility = 'visible';
+            if (IS_HUD_SHELL && typeof syncHudLayoutRef === 'function') {
+               syncHudLayoutRef();
+            }
          }
 
          // Popover 1: Main Menu (Three dots)
@@ -11253,7 +11263,7 @@
          mediaPopoverEl.className = 'fnx-nav-popover fnx-nav-popover--panel';
          mediaPopoverEl.style.width = '288px';
 
-         let currentMediaEl = null;
+         currentMediaEl = null;
          let currentMediaTitle = '';
          let mediaGainValue = 100;
          let mediaAudioCtx = null;
@@ -12188,7 +12198,6 @@
          shieldBlockedHostsWrap.appendChild(shieldBlockedHostsList);
          shieldPageToolsSection.appendChild(shieldBlockedHostsWrap);
 
-         let renderShieldBlockedHostsRef = null;
          function renderShieldBlockedHosts(pageHost, items) {
             const zh = isZh();
             const list = Array.isArray(items) ? items : [];
@@ -18526,7 +18535,11 @@
          closePromptModalRef = closePromptModal;
          isPromptOpenRef = () => isPromptDialogOpen;
          requestWindowCloseRef = function () {
-            if (isMobilePlatform() || config.confirm_window_close === false) {
+            if (
+               isMobilePlatform() ||
+               config.confirm_window_close === false ||
+               (IS_HUD_SHELL && typeof syncHudLayoutRef !== 'function')
+            ) {
                sendIpc({ type: 'WINDOW_CLOSE' });
                return;
             }

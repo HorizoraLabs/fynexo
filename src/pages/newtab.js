@@ -2160,20 +2160,24 @@
             const wpNamesZh = ['默认纯色', '深空极光', '静谧深海', '暮光紫霞', '森系暗绿', '暖阳落日'];
             const wpNamesEn = ['Minimal', 'Aurora', 'Ocean', 'Twilight', 'Forest', 'Sunset'];
             const curWp = String(nt.background_image || '').trim();
-            document.querySelectorAll('[data-nt-wp]').forEach((chip, i) => {
-                chip.textContent = zh ? (wpNamesZh[i] || chip.textContent) : (wpNamesEn[i] || chip.textContent);
-                chip.classList.toggle('active', chip.getAttribute('data-nt-wp') === curWp);
-            });
+            if (custPanel) {
+                custPanel.querySelectorAll('.nt-cust-chip[data-nt-wp]').forEach((chip, i) => {
+                    chip.textContent = zh ? (wpNamesZh[i] || chip.textContent) : (wpNamesEn[i] || chip.textContent);
+                    chip.classList.toggle('active', chip.getAttribute('data-nt-wp') === curWp);
+                });
+            }
 
             if (custDimRange) custDimRange.value = String(nt.background_dim !== undefined ? nt.background_dim : 45);
             if (custBlurRange) custBlurRange.value = String(nt.background_blur || 0);
 
             const curCols = Number(nt.shortcuts_columns) || 0;
-            document.querySelectorAll('[data-nt-cols]').forEach((chip) => {
-                const c = Number(chip.getAttribute('data-nt-cols')) || 0;
-                if (c === 0) chip.textContent = zh ? '自适应' : 'Auto';
-                chip.classList.toggle('active', c === curCols);
-            });
+            if (custPanel) {
+                custPanel.querySelectorAll('.nt-cust-chip[data-nt-cols]').forEach((chip) => {
+                    const c = Number(chip.getAttribute('data-nt-cols')) || 0;
+                    if (c === 0) chip.textContent = zh ? '自适应' : 'Auto';
+                    chip.classList.toggle('active', c === curCols);
+                });
+            }
 
             if (modClockBtn) {
                 modClockBtn.textContent = zh ? '时钟' : 'Clock';
@@ -2215,11 +2219,13 @@
                 center: zh ? '居中' : 'Center',
                 bottom: zh ? '底部' : 'Bottom',
             };
-            document.querySelectorAll('[data-nt-align]').forEach((chip) => {
-                const k = chip.getAttribute('data-nt-align') || 'center';
-                if (alignMap[k]) chip.textContent = alignMap[k];
-                chip.classList.toggle('active', k === curAlign);
-            });
+            if (custPanel) {
+                custPanel.querySelectorAll('.nt-cust-chip[data-nt-align]').forEach((chip) => {
+                    const k = chip.getAttribute('data-nt-align') || 'center';
+                    if (alignMap[k]) chip.textContent = alignMap[k];
+                    chip.classList.toggle('active', k === curAlign);
+                });
+            }
             const istyleLbl = document.getElementById('ntCustIconStyleLabel');
             if (istyleLbl) istyleLbl.textContent = zh ? '快捷图标' : 'Tile Icons';
             const curIstyle = String(nt.shortcut_icon_style || 'favicon').toLowerCase();
@@ -2228,11 +2234,13 @@
                 monogram: zh ? '极简字母' : 'Monogram',
                 minimal: zh ? '素雅线框' : 'Minimal',
             };
-            document.querySelectorAll('[data-nt-istyle]').forEach((chip) => {
-                const k = chip.getAttribute('data-nt-istyle') || 'favicon';
-                if (istyleMap[k]) chip.textContent = istyleMap[k];
-                chip.classList.toggle('active', k === curIstyle);
-            });
+            if (custPanel) {
+                custPanel.querySelectorAll('.nt-cust-chip[data-nt-istyle]').forEach((chip) => {
+                    const k = chip.getAttribute('data-nt-istyle') || 'favicon';
+                    if (istyleMap[k]) chip.textContent = istyleMap[k];
+                    chip.classList.toggle('active', k === curIstyle);
+                });
+            }
         }
 
         function patchNewtabPref(patch) {
@@ -2260,7 +2268,7 @@
             document.getElementById('ntCustFullBtn').onclick = () => {
                 sendIpc({ type: 'NAVIGATE', url: 'fynexo://settings#sec-styles' });
             };
-            document.querySelectorAll('[data-nt-wp]').forEach((chip) => {
+            custPanel.querySelectorAll('.nt-cust-chip[data-nt-wp]').forEach((chip) => {
                 chip.onclick = () => patchNewtabPref({ background_image: chip.getAttribute('data-nt-wp') || '' });
             });
             let sliderSaveTimer = null;
@@ -2287,7 +2295,7 @@
             if (custBlurRange) {
                 custBlurRange.oninput = () => scheduleSliderPref({ background_blur: Number(custBlurRange.value) || 0 });
             }
-            document.querySelectorAll('[data-nt-cols]').forEach((chip) => {
+            custPanel.querySelectorAll('.nt-cust-chip[data-nt-cols]').forEach((chip) => {
                 chip.onclick = () => patchNewtabPref({ shortcuts_columns: Number(chip.getAttribute('data-nt-cols')) || 0 });
             });
             if (modClockBtn) modClockBtn.onclick = () => patchNewtabPref({ show_clock: (styles.newtab && styles.newtab.show_clock) === false });
@@ -2298,10 +2306,10 @@
             if (modNotesBtn) modNotesBtn.onclick = () => patchNewtabPref({ show_notes_widget: !(styles.newtab && styles.newtab.show_notes_widget) });
             if (modPomoBtn) modPomoBtn.onclick = () => patchNewtabPref({ show_pomodoro_widget: !(styles.newtab && styles.newtab.show_pomodoro_widget) });
             if (modStatsBtn) modStatsBtn.onclick = () => patchNewtabPref({ show_stats_widget: !(styles.newtab && styles.newtab.show_stats_widget) });
-            document.querySelectorAll('[data-nt-align]').forEach((chip) => {
+            custPanel.querySelectorAll('.nt-cust-chip[data-nt-align]').forEach((chip) => {
                 chip.onclick = () => patchNewtabPref({ content_align: chip.getAttribute('data-nt-align') || 'center' });
             });
-            document.querySelectorAll('[data-nt-istyle]').forEach((chip) => {
+            custPanel.querySelectorAll('.nt-cust-chip[data-nt-istyle]').forEach((chip) => {
                 chip.onclick = () => patchNewtabPref({ shortcut_icon_style: chip.getAttribute('data-nt-istyle') || 'favicon' });
             });
             syncNewtabCustomizerUI();

@@ -3172,21 +3172,10 @@
             if (searchInp) {
                 searchInp.placeholder = zh ? '搜索设置...' : 'Search settings...';
             }
-            const isPowerTier = document.documentElement.dataset.settingsTier === 'power';
-            const btnTierStd = document.getElementById('btnTierStandard');
-            const btnTierPow = document.getElementById('btnTierPower');
-            if (btnTierStd) btnTierStd.textContent = zh ? '简洁' : 'Standard';
-            if (btnTierPow) btnTierPow.textContent = zh ? '极客' : 'Power';
-            setPlainRowI18n(document.getElementById('bannerPowerAppTitle'), '想要更深度的外观自定义？', 'Want deeper visual customization?');
-            setPlainRowI18n(document.getElementById('bannerPowerAppDesc'), '切换到极客模式可解锁自定义调色盘、字体、左侧竖排边栏、毛玻璃、主题包与 userChrome CSS。', 'Unlock custom color tokens, fonts, vertical sidebar, glass blur, theme packs, and userChrome CSS.');
-            setPlainRowI18n(document.getElementById('btnUnlockPowerAppearance'), '切换到极客模式 →', 'Switch to Power mode →');
-            setPlainRowI18n(document.getElementById('bannerPowerGenTitle'), '需要更丰富的极客控制？', 'Need power-user controls?');
-            setPlainRowI18n(document.getElementById('bannerPowerGenDesc'), '解锁标签行为策略、UA 伪装、自定义鼠标手势、命令链、侧边栏 Web Panels 与开发者工具。', 'Unlock tab rules, User-Agent spoofing, custom mouse gestures, command chains, Web Panels, and DevTools.');
-            setPlainRowI18n(document.getElementById('btnUnlockPowerGeneral'), '切换到极客模式 →', 'Switch to Power mode →');
             const footerEl = document.getElementById('sidebarFooterText');
             if (footerEl) {
                 const bn = String((styles && styles.tokens && styles.tokens.brand_name) || '').trim() || 'Fynexo';
-                footerEl.textContent = isPowerTier ? `${bn} Studio · v${appVersion}` : `${bn} · v${appVersion}`;
+                footerEl.textContent = `${bn} · v${appVersion}`;
             }
 
             const navGroups = document.querySelectorAll('.nav-group-label');
@@ -3200,34 +3189,20 @@
                 const info = SECTION_I18N[secId];
                 const navBtn = document.querySelector(`.nav-link[data-sec="${secId}"] span:not(.nav-pill-count):not(.nav-search-badge)`);
                 if (navBtn) {
-                    if (secId === 'sec-search' && !isPowerTier) {
-                        navBtn.textContent = zh ? '搜索引擎' : 'Search';
-                    } else {
-                        navBtn.textContent = zh ? info.navZh : info.navEn;
-                    }
+                    navBtn.textContent = zh ? info.navZh : info.navEn;
                 }
 
                 const secEl = document.getElementById(secId);
                 if (!secEl) return;
                 const titleEl = secEl.querySelector('.sec-title');
                 if (titleEl) {
-                    if (secId === 'sec-search' && !isPowerTier) {
-                        titleEl.textContent = zh ? '搜索引擎' : 'Search';
-                    } else {
-                        titleEl.textContent = zh ? info.titleZh : info.titleEn;
-                    }
+                    titleEl.textContent = zh ? info.titleZh : info.titleEn;
                 }
 
                 const descEl = secEl.querySelector('.sec-desc');
                 if (descEl) {
                     if (secId === 'sec-styles' && descEl.firstChild && descEl.firstChild.nodeType === 3) {
                         descEl.firstChild.textContent = zh ? info.prefixZh : info.prefixEn;
-                    } else if (!isPowerTier && secId === 'sec-appearance') {
-                        setRichI18nText(descEl, '挑选喜欢的界面主题，或设置跟随系统日夜自动切换。', 'Pick a theme palette or follow your system light and dark mode.', zh);
-                    } else if (!isPowerTier && secId === 'sec-general') {
-                        setRichI18nText(descEl, '管理界面语言、启动页、字体缩放、下载位置与网页翻译。', 'Manage language, startup page, zoom, downloads, and translation.', zh);
-                    } else if (!isPowerTier && secId === 'sec-search') {
-                        setRichI18nText(descEl, '选择或添加你常用的默认搜索引擎。', 'Choose or add your preferred default search engine.', zh);
                     } else if (info.descZh && info.descEn && descEl.id !== 'shortcutsHint') {
                         setRichI18nText(descEl, info.descZh, info.descEn, zh);
                     }
@@ -4033,8 +4008,7 @@
             const brandSideEl = document.getElementById('sidebarFooterText');
             if (brandSideEl) {
                 const bn = String((styles && styles.tokens && styles.tokens.brand_name) || '').trim() || 'Fynexo';
-                const isPow = document.documentElement.dataset.settingsTier === 'power';
-                brandSideEl.textContent = isPow ? `${bn} Studio · v${appVersion}` : `${bn} · v${appVersion}`;
+                brandSideEl.textContent = `${bn} · v${appVersion}`;
             }
             setSwitchState('qsBtnDlToggle', tb.show_downloads_btn !== false);
 
@@ -7183,12 +7157,8 @@
             updateSearchChromeUI(q);
             if (!q) {
                 clearSearchHighlightsAndVisibility();
-                const isStdTier = document.documentElement.dataset.settingsTier !== 'power';
                 const activeNav = navLinks.find((l) => l.classList.contains('active'));
-                const targetId =
-                    activeNav && !(isStdTier && activeNav.classList.contains('geek-only'))
-                        ? activeNav.dataset.sec
-                        : 'sec-appearance';
+                const targetId = activeNav ? activeNav.dataset.sec : 'sec-appearance';
                 switchSettingsView(targetId || 'sec-appearance', false, true);
                 return;
             }
@@ -7264,7 +7234,6 @@
                                 nxt.style.display !== 'none' &&
                                 !TRANSIENT_HIDDEN_IDS.has(nxt.id) &&
                                 !nxt.classList.contains('perf-custom-note') &&
-                                !nxt.classList.contains('standard-only-banner') &&
                                 !(isMobilePlat && nxt.classList.contains('desktop-only-sec')) &&
                                 !(!isMobilePlat && nxt.classList.contains('mobile-only-sec'))
                             ) {
@@ -7407,68 +7376,6 @@
             }
         });
 
-        function setSettingsTier(tier, silent) {
-            const next = tier === 'power' ? 'power' : 'standard';
-            document.documentElement.dataset.settingsTier = next;
-            try { localStorage.setItem('fynexo_settings_tier', next); } catch (_) {}
-            const btnStd = document.getElementById('btnTierStandard');
-            const btnPow = document.getElementById('btnTierPower');
-            if (btnStd) {
-                btnStd.classList.toggle('active', next === 'standard');
-                btnStd.setAttribute('aria-selected', next === 'standard' ? 'true' : 'false');
-            }
-            if (btnPow) {
-                btnPow.classList.toggle('active', next === 'power');
-                btnPow.setAttribute('aria-selected', next === 'power' ? 'true' : 'false');
-            }
-            if (next === 'standard') {
-                if (isSettingsSearchActive && settingsSearchInp) {
-                    settingsSearchInp.value = '';
-                    clearSearchHighlightsAndVisibility();
-                }
-                const activeNav = navLinks.find((l) => l.classList.contains('active'));
-                if (activeNav && activeNav.classList.contains('geek-only')) {
-                    switchSettingsView('sec-appearance', true);
-                }
-            }
-            applySettingsLocalization();
-            if (!silent) {
-                showToast(next === 'power'
-                    ? (isZh() ? '已切换到极客模式（全部高级自定义已展开）' : 'Switched to Power mode (all advanced controls unlocked)')
-                    : (isZh() ? '已切换到简洁模式（仅显示常用设置）' : 'Switched to Standard mode (everyday settings)'));
-            }
-        }
-
-        const btnTierStdEl = document.getElementById('btnTierStandard');
-        const btnTierPowEl = document.getElementById('btnTierPower');
-        if (btnTierStdEl) btnTierStdEl.onclick = () => setSettingsTier('standard', false);
-        if (btnTierPowEl) btnTierPowEl.onclick = () => setSettingsTier('power', false);
-        const tierSwitchEl = document.getElementById('settingsTierSwitcher');
-        if (tierSwitchEl) {
-            tierSwitchEl.addEventListener('keydown', (e) => {
-                if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-                    e.preventDefault();
-                    const cur = document.documentElement.dataset.settingsTier === 'power' ? 'power' : 'standard';
-                    const next = cur === 'power' ? 'standard' : 'power';
-                    setSettingsTier(next, false);
-                    const focusBtn = next === 'power' ? btnTierPowEl : btnTierStdEl;
-                    if (focusBtn && typeof focusBtn.focus === 'function') focusBtn.focus();
-                }
-            });
-        }
-        const btnUnlockAppEl = document.getElementById('btnUnlockPowerAppearance');
-        const btnUnlockGenEl = document.getElementById('btnUnlockPowerGeneral');
-        if (btnUnlockAppEl) btnUnlockAppEl.onclick = () => setSettingsTier('power', false);
-        if (btnUnlockGenEl) btnUnlockGenEl.onclick = () => setSettingsTier('power', false);
-
-        (() => {
-            let savedTier = 'standard';
-            try {
-                if (localStorage.getItem('fynexo_settings_tier') === 'power') savedTier = 'power';
-            } catch (_) {}
-            setSettingsTier(savedTier, true);
-        })();
-
         function switchSettingsView(secId, updateHash, keepSearch) {
             if (!keepSearch && settingsSearchInp && settingsSearchInp.value) {
                 const targetDuringSearch = viewBlocks.find((v) => v.id === secId);
@@ -7483,10 +7390,6 @@
             }
             const target = viewBlocks.find((v) => v.id === secId) || viewBlocks[0];
             if (!target) return;
-            const targetLink = navLinks.find((l) => l.dataset.sec === target.id);
-            if (targetLink && targetLink.classList.contains('geek-only') && document.documentElement.dataset.settingsTier !== 'power') {
-                setSettingsTier('power', true);
-            }
             viewBlocks.forEach(v => v.classList.toggle('active', v === target));
             navLinks.forEach(l => l.classList.toggle('active', l.dataset.sec === target.id));
             const activeLink = navLinks.find(l => l.dataset.sec === target.id);

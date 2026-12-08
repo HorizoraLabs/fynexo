@@ -444,11 +444,7 @@ pub fn spawn_accelerated_download(
         saved_path: Some(saved_path_str.clone()),
         url: Some(url.clone()),
     });
-    let _ = proxy.send_event(UserEvent::Toast(if zh {
-        format!("已启用 {} 线程分片加速下载：{}", thread_count, display_name)
-    } else {
-        format!("Turbo {}-thread download started: {}", thread_count, display_name)
-    }));
+    let _ = (thread_count, zh);
 
     std::thread::spawn(move || {
         let mut part_os = dest_path.as_os_str().to_os_string();
@@ -469,6 +465,7 @@ pub fn spawn_accelerated_download(
                 g.remove(&dl_id);
             }
             let _ = std::fs::remove_file(&part_path);
+            let _ = e;
             let _ = proxy.send_event(UserEvent::DownloadUpdate {
                 id: dl_id,
                 name: display_name,
@@ -479,11 +476,6 @@ pub fn spawn_accelerated_download(
                 saved_path: None,
                 url: Some(url),
             });
-            let _ = proxy.send_event(UserEvent::Toast(if zh {
-                format!("创建下载文件失败：{}", e)
-            } else {
-                format!("Download file error: {}", e)
-            }));
             return;
         }
 
@@ -851,6 +843,7 @@ fn single_stream_download(
         });
     } else {
         let _ = std::fs::remove_file(&dest_path);
+        let _ = zh;
         let _ = proxy.send_event(UserEvent::DownloadUpdate {
             id: dl_id,
             name: display_name,
@@ -861,11 +854,6 @@ fn single_stream_download(
             saved_path: None,
             url: Some(url),
         });
-        let _ = proxy.send_event(UserEvent::Toast(if zh {
-            "下载失败，请检查链接是否可直接访问".to_string()
-        } else {
-            "Download failed — check that the URL is directly accessible".to_string()
-        }));
     }
 }
 

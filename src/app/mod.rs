@@ -634,6 +634,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             | "open_clear_data"
                             | "open_qr"
                             | "save_workspace_prompt"
+                            | "request_window_close"
                     ) {
                         let _ = bw.hud_webview.focus();
                     }
@@ -746,6 +747,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             #[cfg(target_os = "windows")]
                             {
                                 let _ = fg.set_memory_usage_level(MemoryUsageLevel::Normal);
+                                bw.pool.mark_memory_normal(active_id);
                             }
                             let _ = fg.load_url(&target);
                         }
@@ -3105,11 +3107,17 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         }
                     }
                     if let Some(bw) = windows.get(&win_id) {
-                        if let Some(vis) = bw.pool.visible_webview() {
-                            let _ = vis.set_memory_usage_level(MemoryUsageLevel::Normal);
+                        if let Some(vid) = bw.pool.visible_id() {
+                            if let Some(vis) = bw.pool.visible_webview() {
+                                let _ = vis.set_memory_usage_level(MemoryUsageLevel::Normal);
+                                bw.pool.mark_memory_normal(vid);
+                            }
                         }
-                        if let Some(sec) = bw.pool.secondary_visible_webview() {
-                            let _ = sec.set_memory_usage_level(MemoryUsageLevel::Normal);
+                        if let Some(sid) = bw.pool.secondary_visible_id() {
+                            if let Some(sec) = bw.pool.secondary_visible_webview() {
+                                let _ = sec.set_memory_usage_level(MemoryUsageLevel::Normal);
+                                bw.pool.mark_memory_normal(sid);
+                            }
                         }
                     }
                     let (browser_pids, live_tabs, total_tabs, window_count) =
@@ -3704,8 +3712,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             if bw.was_minimized {
                                 bw.was_minimized = false;
                                 #[cfg(target_os = "windows")]
-                                if let Some(vis) = bw.pool.visible_webview() {
-                                    let _ = vis.set_memory_usage_level(MemoryUsageLevel::Normal);
+                                if let Some(vid) = bw.pool.visible_id() {
+                                    if let Some(vis) = bw.pool.visible_webview() {
+                                        let _ = vis.set_memory_usage_level(MemoryUsageLevel::Normal);
+                                        bw.pool.mark_memory_normal(vid);
+                                    }
                                 }
                             }
                         }
@@ -3765,6 +3776,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                     #[cfg(target_os = "windows")]
                                     {
                                         let _ = vis.set_memory_usage_level(MemoryUsageLevel::Normal);
+                                        if let Some(vid) = bw.pool.visible_id() {
+                                            bw.pool.mark_memory_normal(vid);
+                                        }
                                     }
                                 }
                             }
