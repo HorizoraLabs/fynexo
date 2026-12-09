@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-fynexo-hud-shell="1" data-fnx-platform="desktop">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fynexo HUD</title>
+  <style>
+    html, body, #root {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: transparent !important;
+      overflow: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+  </style>
+  <script>
+    window.__FNX_PLATFORM__ = "desktop";
+    window.__FNX_IPC_TOKEN__ = __FNX_IPC_TOKEN_JSON__;
+    window.__FNX_BRIDGE_TOKEN__ = __FNX_BRIDGE_TOKEN_JSON__;
+    window.__FNX_BOOT__ = __FNX_BOOT_JSON__;
+  </script>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module" src="/src/entries/hud.tsx"></script>
+</body>
+</html>

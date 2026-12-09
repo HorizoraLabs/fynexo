@@ -1,0 +1,292 @@
+import React, { createContext, useContext, useState } from 'react';
+import { Button, Input } from '@/components/Primitives';
+import type {
+   AdblockConfig,
+   AppConfig,
+   BootPayload,
+   ComponentStyles,
+   DetectedBrowserProfile,
+   PerfTelemetry,
+   SiteRule,
+   VaultEntry,
+} from '@/lib/types';
+
+export type SectionId =
+   | 'sec-appearance'
+   | 'sec-styles'
+   | 'sec-general'
+   | 'sec-performance'
+   | 'sec-modes'
+   | 'sec-search'
+   | 'sec-bookmarks'
+   | 'sec-shortcuts'
+   | 'sec-rules'
+   | 'sec-passwords'
+   | 'sec-privacy'
+   | 'sec-extensions';
+
+export interface UpdateCheckState {
+   checking?: boolean;
+   status?: string;
+   current_version?: string;
+   latest_version?: string;
+   release_url?: string;
+   message?: string;
+}
+
+export interface SettingsContextValue {
+   payload: BootPayload;
+   config: AppConfig;
+   styles: ComponentStyles;
+   adblock: AdblockConfig;
+   siteRules: SiteRule[];
+   keybinds: Record<string, string>;
+   zh: boolean;
+   isMobile: boolean;
+   activeSection: SectionId;
+   setActiveSection: (id: SectionId) => void;
+   showToast: (msg: string) => void;
+   updateConfig: (patch: Partial<AppConfig>, toastMsg?: string) => void;
+   replaceConfig: (next: AppConfig, toastMsg?: string) => void;
+   updateStyles: (
+      updater: (prev: ComponentStyles) => ComponentStyles,
+      toastMsg?: string,
+   ) => void;
+   saveAdblock: (next: AdblockConfig, toastMsg?: string) => void;
+   saveRules: (next: SiteRule[], toastMsg?: string) => void;
+   saveKeybinds: (next: Record<string, string>, toastMsg?: string) => void;
+   // Live pushed state
+   perfTelemetry: PerfTelemetry | null;
+   vaultEntries: VaultEntry[];
+   vaultNeverHosts: string[];
+   vaultLoaded: boolean;
+   generatedPassword: string;
+   clearGeneratedPassword: () => void;
+   detectedBrowsers: DetectedBrowserProfile[] | null;
+   updateStatus: UpdateCheckState | null;
+   setUpdateStatus: (next: UpdateCheckState | null) => void;
+   // Biometric guard helper
+   withBiometric: (
+      purposeZh: string,
+      purposeEn: string,
+      action: () => void,
+   ) => void;
+}
+
+export const SettingsContext = createContext<SettingsContextValue | null>(null);
+
+export function useSettings(): SettingsContextValue {
+   const ctx = useContext(SettingsContext);
+   if (!ctx) throw new Error('useSettings must be used within SettingsContext');
+   return ctx;
+}
+
+export const SectionHeader: React.FC<{
+   title: string;
+   desc?: React.ReactNode;
+   actions?: React.ReactNode;
+}> = ({ title, desc, actions }) => (
+   <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-[var(--fnx-border)] pb-4">
+      <div className="min-w-0 flex-1">
+         <h2 className="text-[19px] font-semibold tracking-tight text-[var(--fnx-fg)]">
+            {title}
+         </h2>
+         {desc && (
+            <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--fnx-secondary)]">
+               {desc}
+            </p>
+         )}
+      </div>
+      {actions && (
+         <div className="flex flex-wrap items-center gap-1.5">{actions}</div>
+      )}
+   </div>
+);
+
+export const GroupLabel: React.FC<{ children: React.ReactNode }> = ({
+   children,
+}) => (
+   <div className="mt-6 mb-2 flex items-center gap-2 text-[11px] font-semibold tracking-wider text-[var(--fnx-muted)] uppercase first:mt-0">
+      <span>{children}</span>
+      <span className="h-px flex-1 bg-[var(--fnx-border)]/70" />
+   </div>
+);
+
+export const SettingCard: React.FC<{
+   children: React.ReactNode;
+   className?: string;
+}> = ({ children, className = '' }) => (
+   <div
+      className={`rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] px-4 py-1 ${className}`}
+   >
+      {children}
+   </div>
+);
+
+export const ConfirmButton: React.FC<{
+   label: string;
+   confirmLabel?: string;
+   onConfirm: () => void;
+   variant?: 'default' | 'danger' | 'ghost';
+   size?: 'sm' | 'md';
+   disabled?: boolean;
+}> = ({
+   label,
+   confirmLabel,
+   onConfirm,
+   variant = 'default',
+   size = 'sm',
+   disabled,
+}) => {
+   const [armed, setArmed] = useState(false);
+   const { zh } = useSettings();
+   return (
+      <Button
+         size={size}
+         variant={armed ? 'danger' : variant}
+         disabled={disabled}
+         onClick={() => {
+            if (!armed) {
+               setArmed(true);
+               window.setTimeout(() => setArmed(false), 3200);
+            } else {
+               setArmed(false);
+               onConfirm();
+            }
+         }}
+      >
+         {armed ? confirmLabel || (zh ? '确认？' : 'Confirm?') : label}
+      </Button>
+   );
+};
+
+export function SegmentedControl<T extends string>({
+   value,
+   options,
+   onChange,
+}: {
+   value: T;
+   options: Array<{ value: T; label: string }>;
+   onChange: (val: T) => void;
+}) {
+   return (
+      <div className="inline-flex rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] p-0.5">
+         {options.map((opt) => {
+            const active = opt.value === value;
+            return (
+               <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => onChange(opt.value)}
+                  className={`cursor-pointer rounded-[calc(var(--r-md)-2px)] px-2.5 py-1 text-[12px] font-medium transition-colors ${
+                     active
+                        ? 'bg-[var(--fnx-elevated)] text-[var(--fnx-fg)] shadow-xs'
+                        : 'text-[var(--fnx-secondary)] hover:text-[var(--fnx-fg)]'
+                  }`}
+               >
+                  {opt.label}
+               </button>
+            );
+         })}
+      </div>
+   );
+}
+
+export const DomainTagEditor: React.FC<{
+   items: string[];
+   placeholder: string;
+   addLabel: string;
+   emptyText: string;
+   disabled?: boolean;
+   onAdd: (val: string) => void;
+   onRemove: (val: string) => void;
+}> = ({
+   items,
+   placeholder,
+   addLabel,
+   emptyText,
+   disabled,
+   onAdd,
+   onRemove,
+}) => {
+   const [draft, setDraft] = useState('');
+   const submit = () => {
+      const clean = draft
+         .trim()
+         .toLowerCase()
+         .replace(/^https?:\/\//, '')
+         .split('/')[0];
+      if (!clean) return;
+      onAdd(clean);
+      setDraft('');
+   };
+   return (
+      <div className="space-y-2.5">
+         <div className="flex items-center gap-2">
+            <Input
+               value={draft}
+               onChange={(e) => setDraft(e.target.value)}
+               onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                     e.preventDefault();
+                     submit();
+                  }
+               }}
+               placeholder={placeholder}
+               disabled={disabled}
+               className="h-8 flex-1 font-mono text-[12px]"
+            />
+            <Button
+               size="sm"
+               onClick={submit}
+               disabled={disabled || !draft.trim()}
+            >
+               {addLabel}
+            </Button>
+         </div>
+         {items.length === 0 ? (
+            <div className="text-[12px] text-[var(--fnx-muted)]">
+               {emptyText}
+            </div>
+         ) : (
+            <div className="flex flex-wrap gap-1.5">
+               {items.map((dom) => (
+                  <span
+                     key={dom}
+                     className="inline-flex items-center gap-1.5 rounded-[var(--r-sm)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] px-2 py-0.5 font-mono text-[11.5px] text-[var(--fnx-fg)]"
+                  >
+                     <span>{dom}</span>
+                     {!disabled && (
+                        <button
+                           type="button"
+                           onClick={() => onRemove(dom)}
+                           aria-label={`Remove ${dom}`}
+                           className="cursor-pointer text-[var(--fnx-muted)] hover:text-[#f87171]"
+                        >
+                           ×
+                        </button>
+                     )}
+                  </span>
+               ))}
+            </div>
+         )}
+      </div>
+   );
+};
+
+export function pickJsonFile(
+   onLoad: (text: string, filename: string) => void,
+   accept = 'application/json,text/plain',
+) {
+   const input = document.createElement('input');
+   input.type = 'file';
+   input.accept = accept;
+   input.onchange = () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => onLoad(String(reader.result || ''), file.name);
+      reader.readAsText(file);
+   };
+   input.click();
+}

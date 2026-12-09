@@ -1,0 +1,147 @@
+import type {
+  AppConfig,
+  BookmarkItem,
+  ChromeExtensionItem,
+  ComponentStyles,
+  DownloadItem,
+  HistoryItem,
+  PerfTelemetry,
+  ReadingListItem,
+  SharedTabItem,
+  ThemeColors,
+} from '@/lib/types';
+
+export interface TabGroup {
+  id: string;
+  title: string;
+  color: string;
+  collapsed?: boolean;
+}
+
+export interface TabItem {
+  id: number;
+  title: string;
+  url: string;
+  is_active: boolean;
+  scroll_y?: number;
+  pinned?: boolean;
+  background_play?: boolean;
+  muted?: boolean;
+  playing_audio?: boolean;
+  suspended?: boolean;
+  group_id?: string;
+  private_ephemeral?: boolean;
+}
+
+export interface TabState {
+  tabs: TabItem[];
+  active_id: number;
+  closed_count?: number;
+  groups?: TabGroup[];
+}
+
+export interface HudBootPayload {
+  config?: AppConfig;
+  styles?: ComponentStyles;
+  active_theme?: ThemeColors;
+  keybinds?: Record<string, string>;
+  bookmarks?: BookmarkItem[];
+  history?: HistoryItem[];
+  recent_searches?: string[];
+  tabs?: TabState;
+  mode_themes?: Record<string, ThemeColors>;
+  downloads?: DownloadItem[];
+  chrome_extensions?: ChromeExtensionItem[];
+  chrome_ext_engine_active?: boolean;
+  site_permissions?: Record<string, Record<string, string>>;
+  profiles?: Array<{ id: string; name: string; avatar_color?: string }>;
+  active_profile_id?: string;
+  shared_tabs?: SharedTabItem[];
+  reading_list?: ReadingListItem[];
+  adblock_whitelist?: string[];
+  site_blacklist?: string[];
+}
+
+export interface PageBlockedHostsData {
+  host?: string;
+  blocked_hosts?: string[];
+  total_blocked?: number;
+}
+
+export interface PageMetaData {
+  url?: string;
+  title?: string;
+  page_is_dark?: boolean;
+  readerable?: boolean;
+}
+
+export interface SiteCookieItem {
+  name: string;
+  value?: string;
+  domain?: string;
+  path?: string;
+  http_only?: boolean;
+  secure?: boolean;
+}
+
+export interface VaultMatchPayload {
+  origin?: string;
+  entries?: Array<{ id: string; username?: string; title?: string; origin?: string }>;
+}
+
+export interface VaultSavePromptPayload {
+  origin: string;
+  username: string;
+  password?: string;
+  title?: string;
+  is_update?: boolean;
+}
+
+export interface PopupBlockedPayload {
+  source_host?: string;
+  target_url?: string;
+}
+
+export type ActivePopover =
+  | null
+  | 'main_menu'
+  | 'shield'
+  | 'site_info'
+  | 'downloads'
+  | 'extensions'
+  | 'mode'
+  | 'taskmgr'
+  | 'folder';
+
+export type ActiveModal =
+  | null
+  | 'command_palette'
+  | 'tab_search'
+  | 'clear_data'
+  | 'confirm_close'
+  | 'save_workspace'
+  | 'qr_code';
+
+export interface TabContextMenuState {
+  tab: TabItem;
+  x: number;
+  y: number;
+}
+
+export interface HoverTabCardState {
+  tab: TabItem;
+  x: number;
+  y: number;
+}
+
+export interface HudRegionRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  r: number;
+}
+
+export interface HudPerfStats extends PerfTelemetry {
+  ram_mb?: number;
+}

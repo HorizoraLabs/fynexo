@@ -1,0 +1,622 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Plus, Shield, Trash2, X } from 'lucide-react';
+import { Button, Input, ToastBanner, useToast } from '@/components/Primitives';
+import { SiteEmblem } from '@/components/SiteEmblem';
+import { CustomizerPanel } from './CustomizerPanel';
+import { OnboardingModal } from './OnboardingModal';
+import { SearchOmnibox } from './SearchOmnibox';
+import { WidgetsGrid } from './WidgetsGrid';
+import {
+   formatHost,
+   formatTimeAgo,
+   getBootPayload,
+   isZhLocale,
+   normalizeUrlInput,
+   sendIpc,
+   syncDocLangAndTitle,
+} from '@/lib/ipc';
+import { applyThemeAndTokens } from '@/lib/theme';
+import type {
+   AppConfig,
+   BookmarkItem,
+   BootPayload,
+   ComponentStyles,
+   HistoryItem,
+   NewTabPrefs,
+   ThemeColors,
+} from '@/lib/types';
+
+const DEFAULT_NEWTAB_TITLE = 'Fynexo';
+const DEFAULT_NEWTAB_SUBTITLE =
+   'Modular studio browser · Deeply customizable UI & workflows';
+
+function greetingForHour(hour: number, zh: boolean): string {
+   if (hour >= 5 && hour < 12) return zh ? '早上好' : 'Good morning';
+   if (hour >= 12 && hour < 14) return zh ? '中午好' : 'Good afternoon';
+   if (hour >= 14 && hour < 18) return zh ? '下午好' : 'Good afternoon';
+   if (hour >= 18 && hour < 23) return zh ? '晚上好' : 'Good evening';
+   return zh ? '夜深了' : 'Good night';
+}
+
+export const NewTabApp: React.FC = () => {
+   const initial = useMemo(() => getBootPayload(), []);
+   const [config, setConfig] = useState<AppConfig>(initial.config || {});
+   const [styles, setStyles] = useState<ComponentStyles>(initial.styles || {});
+   const [activeTheme, setActiveTheme] = useState<ThemeColors>(
+      initial.active_theme || {},
+   );
+   const [bookmarks, setBookmarks] = useState<BookmarkItem[]>(
+      Array.isArray(initial.bookmarks) ? initial.bookmarks : [],
+   );
+   const [historyItems, setHistoryItems] = useState<HistoryItem[]>(
+      Array.isArray(initial.history) ? initial.history : [],
+   );
+   const [recentSearches, setRecentSearches] = useState<string[]>(
+      Array.isArray(initial.recent_searches) ? initial.recent_searches : [],
+   );
+   const [blockedAds, setBlockedAds] = useState<number>(
+      Number(initial.blocked_ads) || 0,
+   );
+
+   const [now, setNow] = useState(() => new Date());
+   const [addBarOpen, setAddBarOpen] = useState(false);
+   const [addTitle, setAddTitle] = useState('');
+   const [addUrl, setAddUrl] = useState('');
+   const [bmEditMode, setBmEditMode] = useState(false);
+   const [clearHistArmed, setClearHistArmed] = useState(false);
+   const [customizerOpen, setCustomizerOpen] = useState(false);
+   const [obDismissed, setObDismissed] = useState(false);
+
+   const { message, visible, showToast } = useToast();
+   const zh = isZhLocale(config.language);
+   const nt: NewTabPrefs = styles.newtab || {};
+
+   // Tick clock aligned to minute boundaries
+   useEffect(() => {
+      let timer = 0;
+      const schedule = () => {
+         const delay = Math.max(250, 60000 - (Date.now() % 60000) + 40);
+         timer = window.setTimeout(() => {
+            setNow(new Date());
+            schedule();
+         }, delay);
+      };
+      schedule();
+      return () => window.clearTimeout(timer);
+   }, []);
+
+   // Apply theme, tokens, wallpaper, and document title
+   useEffect(() => {
+      applyThemeAndTokens(
+         styles,
+         activeTheme,
+         config,
+         '__fynexo_newtab_custom_css__',
+         nt.custom_css,
+      );
+      const root = document.documentElement;
+      const rawBg = String(nt.background_image || '').trim();
+      if (rawBg) {
+         const isCssFn =
+            /^(?:url|linear-gradient|radial-gradient|conic-gradient|repeating-linear-gradient|repeating-radial-gradient)\s*\(/i.test(
+               rawBg,
+            );
+         const safeCssBg = isCssFn
+            ? rawBg
+            : /^(?:https?:\/\/|data:image\/)/i.test(rawBg)
+              ? `url("${rawBg.replace(/"/g, '\\"')}")`
+              : '';
+         if (safeCssBg) {
+            const dimPct =
+               nt.background_dim !== undefined ? Number(nt.background_dim) : 45;
+            const dimVal =
+               Math.max(
+                  0,
+                  Math.min(90, Number.isFinite(dimPct) ? dimPct : 45),
+               ) / 100;
+            const blurVal = Math.max(
+               0,
+               Math.min(24, Number(nt.background_blur) || 0),
+            );
+            root.style.setProperty('--nt-wallpaper-img', safeCssBg);
+            root.style.setProperty('--nt-wallpaper-dim', String(dimVal));
+            root.style.setProperty('--nt-wallpaper-blur', `${blurVal}px`);
+            root.classList.add('has-wallpaper');
+         } else {
+            root.classList.remove('has-wallpaper');
+         }
+      } else {
+         root.classList.remove('has-wallpaper');
+      }
+
+      const brand = String(styles.tokens?.brand_name || '').trim() || 'Fynexo';
+      const incog = !!config.incognito;
+      syncDocLangAndTitle(
+         zh,
+         incog ? `无痕起始页 · ${brand}` : `起始页 · ${brand}`,
+         incog ? `InPrivate · ${brand}` : `New Tab · ${brand}`,
+      );
+   }, [
+      styles,
+      activeTheme,
+      config,
+      nt.background_image,
+      nt.background_dim,
+      nt.background_blur,
+      nt.custom_css,
+      zh,
+   ]);
+
+   // Listen to live runtime pushes from Rust
+   useEffect(() => {
+      window.__fynexo_on_settings_runtime__ = (payload: BootPayload) => {
+         if (!payload) return;
+         if (payload.config)
+            setConfig((prev) => ({ ...prev, ...payload.config }));
+         if (payload.styles) setStyles(payload.styles);
+         if (payload.active_theme) setActiveTheme(payload.active_theme);
+         if (Array.isArray(payload.bookmarks)) setBookmarks(payload.bookmarks);
+         if (Array.isArray(payload.history)) setHistoryItems(payload.history);
+         if (Array.isArray(payload.recent_searches))
+            setRecentSearches(payload.recent_searches);
+         if (typeof payload.blocked_ads === 'number')
+            setBlockedAds(payload.blocked_ads);
+      };
+   }, []);
+
+   useEffect(() => {
+      if (!clearHistArmed) return;
+      const t = window.setTimeout(() => setClearHistArmed(false), 3500);
+      return () => window.clearTimeout(t);
+   }, [clearHistArmed]);
+
+   const patchConfig = useCallback((patch: Partial<AppConfig>) => {
+      setConfig((prev) => ({ ...prev, ...patch }));
+   }, []);
+
+   const patchNewtabPref = useCallback((patch: Partial<NewTabPrefs>) => {
+      setStyles((prev) => ({
+         ...prev,
+         newtab: { ...(prev.newtab || {}), ...patch },
+      }));
+      sendIpc({ type: 'PATCH_HUD_PREFS', newtab_prefs: patch });
+   }, []);
+
+   const handleSaveShortcut = (e: React.FormEvent) => {
+      e.preventDefault();
+      const url = normalizeUrlInput(addUrl);
+      if (!url) {
+         showToast(zh ? '请输入有效网址' : 'Enter a valid URL');
+         return;
+      }
+      const title = addTitle.trim() || formatHost(url);
+      sendIpc({ type: 'ADD_BOOKMARK', url, title });
+      setAddTitle('');
+      setAddUrl('');
+      setAddBarOpen(false);
+      showToast(zh ? '已添加到常用网站' : 'Shortcut saved');
+   };
+
+   // Clock values
+   const showClock = nt.show_clock !== false;
+   const showGreeting = nt.show_greeting !== false;
+   const rawH = now.getHours();
+   const use24h = nt.use_24h_clock !== false;
+   const hhStr = use24h
+      ? String(rawH).padStart(2, '0')
+      : String(rawH % 12 || 12);
+   const mmStr = String(now.getMinutes()).padStart(2, '0');
+   const ampmStr = use24h ? '' : rawH >= 12 ? 'PM' : 'AM';
+   const wk = now.toLocaleDateString(zh ? 'zh-CN' : 'en-US', {
+      weekday: zh ? 'short' : 'long',
+   });
+   const md = now.toLocaleDateString(zh ? 'zh-CN' : 'en-US', {
+      month: 'short',
+      day: 'numeric',
+   });
+   const longDate = zh ? `${wk} ${md}` : `${wk}, ${md}`;
+
+   const rawTitle = String(nt.title ?? '').trim();
+   const rawSub = String(nt.subtitle ?? '').trim();
+   const hasCustomTitle = rawTitle !== '' && rawTitle !== DEFAULT_NEWTAB_TITLE;
+   const hasCustomSub = rawSub !== '' && rawSub !== DEFAULT_NEWTAB_SUBTITLE;
+
+   const alignVal = String(nt.content_align || 'center').toLowerCase();
+   const justifyCls =
+      alignVal === 'top'
+         ? 'justify-start'
+         : alignVal === 'bottom'
+           ? 'justify-end'
+           : 'justify-center';
+
+   const fixedCols = Number(nt.shortcuts_columns) || 0;
+   const gridStyle: React.CSSProperties | undefined =
+      fixedCols >= 2 && fixedCols <= 6
+         ? { gridTemplateColumns: `repeat(${fixedCols}, minmax(0, 1fr))` }
+         : undefined;
+
+   const showOnboarding =
+      config.onboarding_completed === false &&
+      !config.incognito &&
+      !obDismissed;
+   const iconStyle = String(nt.shortcut_icon_style || 'favicon').toLowerCase();
+
+   return (
+      <div
+         id="__fynexo_newtab_app__"
+         data-fnx="newtab-app"
+         className={`relative z-10 flex min-h-dvh w-full flex-col items-center px-4 py-6 sm:px-6 ${justifyCls}`}
+      >
+         <div
+            data-fnx="newtab-shell"
+            className="flex w-full max-w-[620px] flex-col gap-7"
+         >
+            {/* Hero: Clock + Search */}
+            <section className="flex flex-col items-center gap-5 text-center">
+               {(showClock || showGreeting) && (
+                  <div
+                     data-fnx="newtab-clock"
+                     className="flex flex-col items-center gap-1.5 select-none"
+                  >
+                     {showClock && (
+                        <div className="inline-flex items-baseline justify-center text-[clamp(52px,6.2vw,68px)] font-light leading-[0.94] tracking-[-0.04em] text-[var(--nt-fg)] tabular-nums">
+                           <span>{hhStr}</span>
+                           <span className="mx-[0.04em] inline-block -translate-y-[0.06em] text-[var(--nt-accent)] opacity-92">
+                              :
+                           </span>
+                           <span>{mmStr}</span>
+                           {ampmStr && (
+                              <span className="ml-2 text-[var(--t-md)] font-medium tracking-[0.04em] text-[var(--nt-dim)]">
+                                 {ampmStr}
+                              </span>
+                           )}
+                        </div>
+                     )}
+                     <div
+                        className={`flex items-center gap-2 text-[var(--nt-dim)] ${showClock ? 'text-[var(--t-sm)]' : 'text-[var(--t-md)]'}`}
+                     >
+                        {showGreeting && (
+                           <span
+                              className={
+                                 showClock
+                                    ? 'font-medium text-[var(--nt-fg)]'
+                                    : 'text-[var(--t-xl)] font-semibold text-[var(--nt-fg)]'
+                              }
+                           >
+                              {greetingForHour(rawH, zh)}
+                           </span>
+                        )}
+                        {showGreeting && (
+                           <span className="opacity-45" aria-hidden="true">
+                              /
+                           </span>
+                        )}
+                        <span>{longDate}</span>
+                     </div>
+                  </div>
+               )}
+
+               {(hasCustomTitle || hasCustomSub) && (
+                  <div className="flex flex-col items-center gap-1 select-none">
+                     {hasCustomTitle && (
+                        <h1 className="text-[var(--t-xl)] font-semibold tracking-tight text-[var(--nt-fg)]">
+                           {rawTitle}
+                        </h1>
+                     )}
+                     {hasCustomSub && (
+                        <p className="text-[var(--t-xs)] text-[var(--nt-dim)]">
+                           {rawSub}
+                        </p>
+                     )}
+                  </div>
+               )}
+
+               <SearchOmnibox
+                  config={config}
+                  bookmarks={bookmarks}
+                  historyItems={historyItems}
+                  recentSearches={recentSearches}
+                  zh={zh}
+                  onConfigPatch={patchConfig}
+                  autoFocus={!showOnboarding}
+               />
+            </section>
+
+            {/* InPrivate Banner */}
+            {config.incognito && (
+               <section
+                  aria-live="polite"
+                  className="flex items-center gap-3 rounded-(--r-lg) border border-[color-mix(in_srgb,var(--fnx-incog-accent)_38%,var(--nt-hairline))] bg-[color-mix(in_srgb,var(--fnx-incog-accent)_10%,var(--nt-surface))] px-3.5 py-3"
+               >
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--r-md)] bg-[color-mix(in_srgb,var(--fnx-incog-accent)_18%,transparent)] text-[var(--fnx-incog-accent)]">
+                     <Shield className="h-[18px] w-[18px]" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                     <div className="flex items-center gap-2">
+                        <span className="text-[var(--t-sm)] font-semibold text-[var(--nt-fg)]">
+                           {zh
+                              ? '无痕浏览模式已开启'
+                              : 'InPrivate Session Active'}
+                        </span>
+                        <span className="rounded-full bg-[color-mix(in_srgb,var(--fnx-incog-accent)_20%,transparent)] px-2 py-0.5 text-[10px] font-medium text-[var(--fnx-incog-accent)]">
+                           {zh ? '会话隔离' : 'Isolated'}
+                        </span>
+                     </div>
+                     <p className="mt-0.5 text-[var(--t-xs)] text-[var(--nt-dim)]">
+                        {zh
+                           ? '无痕窗口内的浏览历史、搜索建议缓存、自动填表与关闭标签均不会写入本地磁盘。'
+                           : 'Browsing history, search queries, form entries, and closed tabs are not saved to disk.'}
+                     </p>
+                  </div>
+                  <Button
+                     size="sm"
+                     onClick={() => {
+                        patchConfig({ incognito: false });
+                        sendIpc({
+                           type: 'PATCH_HUD_PREFS',
+                           incognito: false,
+                           exit_incognito_window: true,
+                        });
+                     }}
+                  >
+                     {zh ? '退出无痕' : 'Exit'}
+                  </Button>
+               </section>
+            )}
+
+            {/* Shortcuts Grid */}
+            {nt.show_shortcuts !== false && (
+               <section
+                  data-fnx="newtab-shortcuts"
+                  className="flex flex-col gap-3"
+               >
+                  <div className="flex items-center justify-between">
+                     <span className="text-[var(--t-xs)] font-medium text-[var(--nt-faint)]">
+                        {zh ? '常用网站' : 'Shortcuts'}
+                     </span>
+                     <div className="flex items-center gap-1">
+                        <Button
+                           size="sm"
+                           variant="ghost"
+                           className="sm:hidden"
+                           active={bmEditMode}
+                           onClick={() => setBmEditMode((v) => !v)}
+                        >
+                           {bmEditMode
+                              ? zh
+                                 ? '完成'
+                                 : 'Done'
+                              : zh
+                                ? '编辑'
+                                : 'Edit'}
+                        </Button>
+                        <Button
+                           size="sm"
+                           variant="ghost"
+                           onClick={() =>
+                              sendIpc({
+                                 type: 'NAVIGATE',
+                                 url: 'fynexo://bookmarks',
+                              })
+                           }
+                        >
+                           {zh ? '管理' : 'Manage'}
+                        </Button>
+                        <Button
+                           size="sm"
+                           variant="ghost"
+                           active={addBarOpen}
+                           onClick={() => setAddBarOpen((v) => !v)}
+                        >
+                           <Plus className="h-3.5 w-3.5" />
+                           <span>{zh ? '添加' : 'Add'}</span>
+                        </Button>
+                     </div>
+                  </div>
+
+                  {addBarOpen && (
+                     <form
+                        onSubmit={handleSaveShortcut}
+                        className="flex flex-col gap-2 sm:flex-row"
+                     >
+                        <Input
+                           value={addTitle}
+                           onChange={(e) => setAddTitle(e.target.value)}
+                           placeholder={zh ? '名称（可选）' : 'Name (optional)'}
+                           className="sm:max-w-[180px]"
+                        />
+                        <Input
+                           value={addUrl}
+                           onChange={(e) => setAddUrl(e.target.value)}
+                           placeholder={
+                              zh
+                                 ? '网址 (例如 github.com)'
+                                 : 'URL (e.g. github.com)'
+                           }
+                           autoFocus
+                        />
+                        <Button
+                           type="submit"
+                           variant="primary"
+                           className="shrink-0"
+                        >
+                           {zh ? '保存' : 'Save'}
+                        </Button>
+                     </form>
+                  )}
+
+                  {bookmarks.length === 0 ? (
+                     <div className="rounded-(--r-lg) border border-dashed border-[var(--nt-hairline)] py-6 text-center text-[var(--t-xs)] text-[var(--nt-faint)]">
+                        {zh
+                           ? '暂无常用网站，点击右上角「添加」即可固定到这里。'
+                           : 'No shortcuts yet — click Add above to pin your favorite sites.'}
+                     </div>
+                  ) : (
+                     <div
+                        style={gridStyle}
+                        className={
+                           gridStyle
+                              ? 'grid justify-items-center gap-3'
+                              : 'grid grid-cols-4 justify-items-center gap-3 sm:grid-cols-[repeat(auto-fill,minmax(84px,1fr))]'
+                        }
+                     >
+                        {bookmarks.map((bm) => (
+                           <div
+                              key={bm.url}
+                              onClick={() => {
+                                 if (!bmEditMode)
+                                    sendIpc({ type: 'NAVIGATE', url: bm.url });
+                              }}
+                              title={`${bm.title || formatHost(bm.url)}\n${bm.url}`}
+                              className="group relative flex w-full max-w-[92px] flex-col items-center gap-2 rounded-(--r-lg) px-1.5 py-2 transition-colors hover:bg-[var(--nt-hover)]/60 cursor-pointer"
+                           >
+                              <SiteEmblem
+                                 url={bm.url}
+                                 title={bm.title}
+                                 incognito={!!config.incognito}
+                                 iconStyle={iconStyle}
+                                 size="lg"
+                                 className="transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:border-[var(--nt-hairline-hover)]"
+                              />
+                              <span className="w-full truncate text-center text-[var(--t-xs)] font-medium text-[var(--nt-dim)] group-hover:text-[var(--nt-fg)]">
+                                 {bm.title || formatHost(bm.url)}
+                              </span>
+                              <button
+                                 type="button"
+                                 aria-label={zh ? '移除' : 'Remove'}
+                                 onClick={(e) => {
+                                    e.stopPropagation();
+                                    sendIpc({
+                                       type: 'REMOVE_BOOKMARK',
+                                       url: bm.url,
+                                    });
+                                 }}
+                                 className={`absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full border border-[var(--nt-hairline-hover)] bg-[var(--nt-elevated)] text-[var(--nt-dim)] hover:border-[var(--fnx-danger)] hover:text-[var(--fnx-danger)] cursor-pointer transition-opacity ${
+                                    bmEditMode
+                                       ? 'opacity-100'
+                                       : 'opacity-0 group-hover:opacity-100'
+                                 }`}
+                              >
+                                 <X className="h-3 w-3" />
+                              </button>
+                           </div>
+                        ))}
+                     </div>
+                  )}
+               </section>
+            )}
+
+            {/* Modular Widgets */}
+            <WidgetsGrid
+               nt={nt}
+               config={config}
+               blockedAds={blockedAds}
+               bookmarksCount={bookmarks.length}
+               zh={zh}
+               onPatchNotes={(notes_text) => patchNewtabPref({ notes_text })}
+               onToast={showToast}
+            />
+
+            {/* Recent History */}
+            {nt.show_history !== false && historyItems.length > 0 && (
+               <section
+                  data-fnx="newtab-history"
+                  className="flex flex-col gap-2"
+               >
+                  <div className="flex items-center justify-between">
+                     <span className="text-[var(--t-xs)] font-medium text-[var(--nt-faint)]">
+                        {zh ? '最近访问' : 'Recent'}
+                     </span>
+                     <div className="flex items-center gap-1">
+                        <Button
+                           size="sm"
+                           variant="ghost"
+                           onClick={() =>
+                              sendIpc({
+                                 type: 'NAVIGATE',
+                                 url: 'fynexo://history',
+                              })
+                           }
+                        >
+                           {zh ? '全部' : 'All'}
+                        </Button>
+                        <Button
+                           size="sm"
+                           variant={clearHistArmed ? 'danger' : 'ghost'}
+                           onClick={() => {
+                              if (!clearHistArmed) {
+                                 setClearHistArmed(true);
+                                 return;
+                              }
+                              setClearHistArmed(false);
+                              sendIpc({ type: 'CLEAR_HISTORY' });
+                           }}
+                        >
+                           {clearHistArmed ? (
+                              <>
+                                 <Trash2 className="h-3 w-3" />
+                                 <span>{zh ? '确认清空？' : 'Confirm?'}</span>
+                              </>
+                           ) : (
+                              <span>{zh ? '清空' : 'Clear'}</span>
+                           )}
+                        </Button>
+                     </div>
+                  </div>
+                  <div className="flex flex-col gap-1">
+                     {historyItems.slice(0, 6).map((item, idx) => (
+                        <div
+                           key={`${item.url}-${item.visited_at}-${idx}`}
+                           onClick={() =>
+                              sendIpc({ type: 'NAVIGATE', url: item.url })
+                           }
+                           className="flex items-center justify-between gap-3 rounded-[var(--r-md)] border border-transparent px-2.5 py-2 hover:border-[var(--nt-hairline)] hover:bg-[var(--nt-surface)]/80 cursor-pointer transition-colors"
+                        >
+                           <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                              <SiteEmblem
+                                 url={item.url}
+                                 title={item.title}
+                                 incognito={!!config.incognito}
+                                 size="sm"
+                              />
+                              <span className="truncate text-[var(--t-sm)] font-medium text-[var(--nt-fg)]">
+                                 {item.title || formatHost(item.url)}
+                              </span>
+                           </div>
+                           <div className="flex shrink-0 items-center gap-2.5 text-[var(--t-2xs)] text-[var(--nt-faint)]">
+                              <span className="hidden sm:inline max-w-[140px] truncate">
+                                 {formatHost(item.url)}
+                              </span>
+                              <span>{formatTimeAgo(item.visited_at, zh)}</span>
+                           </div>
+                        </div>
+                     ))}
+                  </div>
+               </section>
+            )}
+         </div>
+
+         {/* Live Customizer */}
+         <CustomizerPanel
+            open={customizerOpen}
+            onToggle={() => setCustomizerOpen((v) => !v)}
+            onClose={() => setCustomizerOpen(false)}
+            nt={nt}
+            zh={zh}
+            onPatch={patchNewtabPref}
+         />
+
+         {/* First-Run Onboarding */}
+         {showOnboarding && (
+            <OnboardingModal
+               config={config}
+               zh={zh}
+               onPatchConfig={patchConfig}
+               onDone={() => setObDismissed(true)}
+            />
+         )}
+
+         <ToastBanner message={message} visible={visible} />
+      </div>
+   );
+};

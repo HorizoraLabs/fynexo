@@ -1,0 +1,706 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { isZhLocale, sendIpc } from '@/lib/ipc';
+import { applyThemeAndTokens } from '@/lib/theme';
+import type { AppConfig, ComponentStyles, DownloadItem, ModeProfile } from '@/lib/types';
+import type {
+  ActiveModal,
+  ActivePopover,
+  HoverTabCardState,
+  HudBootPayload,
+  HudPerfStats,
+  HudRegionRect,
+  PageBlockedHostsData,
+  PageMetaData,
+  PopupBlockedPayload,
+  SiteCookieItem,
+  TabContextMenuState,
+  TabItem,
+  TabState,
+  VaultMatchPayload,
+  VaultSavePromptPayload,
+} from './types';
+
+function getIpcToken(): string {
+  return String((window as unknown as Record<string, unknown>).__FNX_IPC_TOKEN__ || '');
+}
+
+function getBridgeToken(): string {
+  return String((window as unknown as Record<string, unknown>).__FNX_BRIDGE_TOKEN__ || '');
+}
+
+export function hudIpc(data: Record<string, unknown>): void {
+  const tok = getIpcToken();
+  sendIpc(tok ? { ...data, token: tok } : data);
+}
+
+function parseBoot(): HudBootPayload {
+  const raw = (window as unknown as Record<string, unknown>).__FNX_BOOT__;
+  return (raw && typeof raw === 'object' ? raw : {}) as HudBootPayload;
+}
+
+export function resolveActiveMode(config: AppConfig, url: string): ModeProfile | null {
+  const modeKey = String(config.active_mode || 'auto').toLowerCase();
+  const profiles = config.mode_profiles ?? [];
+  if (modeKey === 'off' || profiles.length === 0) return null;
+  if (modeKey !== 'auto') {
+    return profiles.find((p) => p.id.toLowerCase() === modeKey) ?? null;
+  }
+  let host = '';
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+  if (!host) return null;
+  for (const p of profiles) {
+    for (const pat of p.auto_domains ?? []) {
+      const clean = pat.trim().toLowerCase();
+      if (!clean) continue;
+      if (clean.startsWith('*.')) {
+        const suffix = clean.slice(2);
+        if (host === suffix || host.endsWith(`.${suffix}`)) return p;
+      } else if (host === clean || host.endsWith(`.${clean}`)) {
+        return p;
+      }
+    }
+  }
+  return null;
+}
+
+export interface HudContextValue {
+  boot: HudBootPayload;
+  config: AppConfig;
+  styles: ComponentStyles;
+  tabsState: TabState;
+  activeTab: TabItem | null;
+  activeMode: ModeProfile | null;
+  zh: boolean;
+  canBack: boolean;
+  canForward: boolean;
+  isFullscreen: boolean;
+  fullscreenPeek: boolean;
+  setFullscreenPeek: (v: boolean) => void;
+  progress: { active: boolean; pct: number };
+  downloads: DownloadItem[];
+  splitTabId: number;
+  splitRatio: number;
+  setSplitRatioLocal: (ratio: number) => void;
+  pageBlocked: PageBlockedHostsData;
+  pageMeta: PageMetaData;
+  siteCookies: SiteCookieItem[];
+  remoteSuggestions: { reqId: number; items: string[] };
+  perfStats: HudPerfStats | null;
+  vaultMatches: VaultMatchPayload | null;
+  clearVaultMatches: () => void;
+  vaultSavePrompt: VaultSavePromptPayload | null;
+  clearVaultSavePrompt: () => void;
+  popupBlocked: PopupBlockedPayload | null;
+  clearPopupBlocked: () => void;
+  activePopover: ActivePopover;
+  setActivePopover: (p: ActivePopover) => void;
+  openFolderName: string | null;
+  setOpenFolderName: (f: string | null) => void;
+  folderAnchorX: number;
+  setFolderAnchorX: (x: number) => void;
+  activeModal: ActiveModal;
+  setActiveModal: (m: ActiveModal) => void;
+  sidePanelOpen: boolean;
+  setSidePanelOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  sidePanelTab: 'notes' | 'reading' | 'bookmarks' | 'history' | 'web';
+  setSidePanelTab: (t: 'notes' | 'reading' | 'bookmarks' | 'history' | 'web') => void;
+  omniboxFocused: boolean;
+  setOmniboxFocused: (v: boolean) => void;
+  omniboxTriggerSeq: number;
+  focusOmnibox: () => void;
+  tabCtxMenu: TabContextMenuState | null;
+  setTabCtxMenu: (s: TabContextMenuState | null) => void;
+  hoverCard: HoverTabCardState | null;
+  setHoverCard: (s: HoverTabCardState | null) => void;
+  toast: { msg: string; visible: boolean };
+  showToast: (msg: string) => void;
+  dismissAllOverlays: () => void;
+  requestLayoutSync: () => void;
+  patchConfigOptimistic: (patch: Partial<AppConfig>) => void;
+}
+
+const HudContext = createContext<HudContextValue | null>(null);
+
+export function useHud(): HudContextValue {
+  const ctx = useContext(HudContext);
+  if (!ctx) throw new Error('useHud must be used within HudProvider');
+  return ctx;
+}
+
+export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [boot, setBoot] = useState<HudBootPayload>(() => parseBoot());
+  const [tabsState, setTabsState] = useState<TabState>(
+    () => parseBoot().tabs ?? { tabs: [], active_id: 0, closed_count: 0, groups: [] }
+  );
+  const [canBack, setCanBack] = useState(false);
+  const [canForward, setCanForward] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [fullscreenPeek, setFullscreenPeek] = useState(false);
+  const [progress, setProgress] = useState<{ active: boolean; pct: number }>({ active: false, pct: 0 });
+  const [downloads, setDownloads] = useState<DownloadItem[]>(() => parseBoot().downloads ?? []);
+  const [splitTabId, setSplitTabId] = useState(0);
+  const [splitRatio, setSplitRatioLocal] = useState(0.5);
+  const [pageBlocked, setPageBlocked] = useState<PageBlockedHostsData>({});
+  const [pageMeta, setPageMeta] = useState<PageMetaData>({});
+  const [siteCookies, setSiteCookies] = useState<SiteCookieItem[]>([]);
+  const [remoteSuggestions, setRemoteSuggestions] = useState<{ reqId: number; items: string[] }>({
+    reqId: 0,
+    items: [],
+  });
+  const [perfStats, setPerfStats] = useState<HudPerfStats | null>(null);
+  const [vaultMatches, setVaultMatches] = useState<VaultMatchPayload | null>(null);
+  const [vaultSavePrompt, setVaultSavePrompt] = useState<VaultSavePromptPayload | null>(null);
+  const [popupBlocked, setPopupBlocked] = useState<PopupBlockedPayload | null>(null);
+
+  const [activePopover, setActivePopover] = useState<ActivePopover>(null);
+  const [openFolderName, setOpenFolderName] = useState<string | null>(null);
+  const [folderAnchorX, setFolderAnchorX] = useState(120);
+  const [activeModal, setActiveModal] = useState<ActiveModal>(null);
+  const [sidePanelOpen, setSidePanelOpen] = useState(false);
+  const [sidePanelTab, setSidePanelTab] = useState<'notes' | 'reading' | 'bookmarks' | 'history' | 'web'>('notes');
+  const [omniboxFocused, setOmniboxFocused] = useState(false);
+  const [omniboxTriggerSeq, setOmniboxTriggerSeq] = useState(0);
+  const [tabCtxMenu, setTabCtxMenu] = useState<TabContextMenuState | null>(null);
+  const [hoverCard, setHoverCard] = useState<HoverTabCardState | null>(null);
+
+  const [toast, setToast] = useState<{ msg: string; visible: boolean }>({ msg: '', visible: false });
+  const toastTimerRef = useRef<number | null>(null);
+  const progressTimerRef = useRef<number | null>(null);
+  const layoutRafRef = useRef<number | null>(null);
+  const lastLayoutJsonRef = useRef('');
+
+  const config: AppConfig = boot.config ?? {};
+  const styles: ComponentStyles = boot.styles ?? {};
+  const zh = isZhLocale(config.language);
+
+  const activeTab = useMemo(
+    () => tabsState.tabs.find((t) => t.id === tabsState.active_id || t.is_active) ?? tabsState.tabs[0] ?? null,
+    [tabsState]
+  );
+  const activeMode = useMemo(
+    () => resolveActiveMode(config, activeTab?.url || ''),
+    [config, activeTab?.url]
+  );
+
+  const showToast = useCallback((msg: string) => {
+    const clean = String(msg || '').trim();
+    if (!clean) return;
+    setToast({ msg: clean, visible: true });
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast((t) => ({ ...t, visible: false }));
+    }, 2600);
+  }, []);
+
+  const dismissAllOverlays = useCallback(() => {
+    setActivePopover(null);
+    setOpenFolderName(null);
+    setActiveModal(null);
+    setTabCtxMenu(null);
+    setHoverCard(null);
+    setOmniboxFocused(false);
+  }, []);
+
+  const focusOmnibox = useCallback(() => {
+    setActivePopover(null);
+    setActiveModal(null);
+    setTabCtxMenu(null);
+    setOmniboxFocused(true);
+    setOmniboxTriggerSeq((s) => s + 1);
+  }, []);
+
+  const patchConfigOptimistic = useCallback((patch: Partial<AppConfig>) => {
+    setBoot((prev) => ({ ...prev, config: { ...(prev.config ?? {}), ...patch } }));
+  }, []);
+
+  // Apply theme CSS vars + userChrome.css (tokens.chrome_css)
+  useEffect(() => {
+    const modeTheme = activeMode?.theme ? boot.mode_themes?.[activeMode.theme] : undefined;
+    const effectiveTheme = modeTheme ?? boot.active_theme;
+    applyThemeAndTokens(
+      styles,
+      effectiveTheme,
+      config,
+      '__fynexo_user_chrome_css__',
+      styles.tokens?.chrome_css || ''
+    );
+    document.documentElement.lang = zh ? 'zh-CN' : 'en';
+  }, [boot, styles, config, activeMode, zh]);
+
+  // Compute & emit SYNC_HUD_LAYOUT to Rust for Win32 HRGN cutout + content bounds
+  const syncHudLayoutNow = useCallback(() => {
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 720;
+
+    const measure = (el: Element | null, fallbackRadius = 0): HudRegionRect | null => {
+      if (!el) return null;
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 1 || rect.height < 1) return null;
+      const cs = window.getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity || '1') < 0.02) {
+        return null;
+      }
+      const rAttr = el.getAttribute('data-hud-radius');
+      const r =
+        rAttr !== null
+          ? Number(rAttr) || 0
+          : fallbackRadius >= 0
+            ? fallbackRadius
+            : parseFloat(cs.borderTopLeftRadius || '0') || 0;
+      return {
+        x: Math.max(0, Math.round(rect.left)),
+        y: Math.max(0, Math.round(rect.top)),
+        w: Math.min(vw, Math.round(rect.width)),
+        h: Math.min(vh, Math.round(rect.height)),
+        r: Math.max(0, Math.round(r)),
+      };
+    };
+
+    const topbarEl = document.querySelector('[data-hud-chrome="topbar"]');
+    const vertEl = document.querySelector('[data-hud-chrome="vertical"]');
+    const spEl = document.querySelector('[data-hud-chrome="sidepanel"]');
+
+    const tbRect = measure(topbarEl, 0);
+    const vertRect = measure(vertEl, 0);
+    const spRect = measure(spEl, 0);
+
+    const topbar = (styles.topbar ?? {}) as Record<string, unknown>;
+    const dockBottom = String(topbar.dock_position || 'top').toLowerCase() === 'bottom';
+    const autoHide = Boolean(topbar.auto_hide);
+    const vertSide = String(topbar.vertical_side || 'left').toLowerCase();
+    const vertAutoExpand = Boolean(topbar.vertical_auto_expand);
+    const spSideLeft = String(config.side_panel_side || 'right').toLowerCase() === 'left';
+
+    const vertInsetW = vertRect ? (vertAutoExpand ? Math.min(52, vertRect.w) : vertRect.w) : 0;
+    const spLeftW = spRect && spSideLeft ? spRect.w : 0;
+    const spRightW = spRect && !spSideLeft ? spRect.w : 0;
+
+    const content_inset = {
+      top: isFullscreen || dockBottom || autoHide ? 0 : tbRect ? tbRect.y + tbRect.h : 0,
+      left: isFullscreen ? 0 : (vertSide === 'right' ? 0 : vertInsetW) + spLeftW,
+      right: isFullscreen ? 0 : (vertSide === 'right' ? vertInsetW : 0) + spRightW,
+      bottom: isFullscreen || !dockBottom || autoHide ? 0 : tbRect ? tbRect.h : 0,
+    };
+
+    const regions: HudRegionRect[] = [];
+    if (tbRect) {
+      regions.push(tbRect);
+    } else if (isFullscreen || autoHide) {
+      regions.push({ x: 0, y: dockBottom ? Math.max(0, vh - 4) : 0, w: vw, h: 4, r: 0 });
+    }
+    if (vertRect) regions.push(vertRect);
+    if (spRect) regions.push(spRect);
+
+    let has_overlay = false;
+    const overlayEls = document.querySelectorAll('[data-hud-region="overlay"]');
+    overlayEls.forEach((el) => {
+      const rect = measure(el, -1);
+      if (rect) {
+        regions.push(rect);
+        has_overlay = true;
+      }
+    });
+
+    const passiveEls = document.querySelectorAll('[data-hud-region="passive"]');
+    passiveEls.forEach((el) => {
+      const rect = measure(el, -1);
+      if (rect) regions.push(rect);
+    });
+
+    if (
+      activePopover !== null ||
+      activeModal !== null ||
+      tabCtxMenu !== null ||
+      omniboxFocused
+    ) {
+      has_overlay = true;
+    }
+
+    const payload = {
+      type: 'SYNC_HUD_LAYOUT',
+      content_inset,
+      regions,
+      has_overlay,
+    };
+    const serialized = JSON.stringify(payload);
+    if (serialized === lastLayoutJsonRef.current) return;
+    lastLayoutJsonRef.current = serialized;
+    hudIpc(payload);
+  }, [
+    styles.topbar,
+    config.side_panel_side,
+    isFullscreen,
+    activePopover,
+    activeModal,
+    tabCtxMenu,
+    omniboxFocused,
+  ]);
+
+  const requestLayoutSync = useCallback(() => {
+    if (layoutRafRef.current !== null) return;
+    layoutRafRef.current = window.requestAnimationFrame(() => {
+      layoutRafRef.current = null;
+      syncHudLayoutNow();
+    });
+  }, [syncHudLayoutNow]);
+
+  // Sync layout on mount, resize, state changes, and DOM mutations
+  useEffect(() => {
+    requestLayoutSync();
+    const t = window.setTimeout(requestLayoutSync, 60);
+    return () => window.clearTimeout(t);
+  }, [
+    requestLayoutSync,
+    activePopover,
+    openFolderName,
+    activeModal,
+    sidePanelOpen,
+    omniboxFocused,
+    tabCtxMenu,
+    hoverCard,
+    toast.visible,
+    splitTabId,
+    splitRatio,
+    isFullscreen,
+    fullscreenPeek,
+    vaultMatches,
+    vaultSavePrompt,
+    popupBlocked,
+    styles,
+    tabsState.active_id,
+    tabsState.tabs.length,
+  ]);
+
+  useEffect(() => {
+    const onResize = () => {
+      lastLayoutJsonRef.current = '';
+      requestLayoutSync();
+    };
+    window.addEventListener('resize', onResize);
+    const mo = new MutationObserver(() => requestLayoutSync());
+    const rootEl = document.getElementById('root');
+    if (rootEl) {
+      mo.observe(rootEl, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'data-hud-region'] });
+    }
+    return () => {
+      window.removeEventListener('resize', onResize);
+      mo.disconnect();
+    };
+  }, [requestLayoutSync]);
+
+  // Expose ALL Rust -> HUD window.__fynexo_* bridges with bridge_token verification
+  useEffect(() => {
+    const expectedTok = getBridgeToken();
+    const win = window as unknown as Record<string, unknown>;
+
+    const expose = (name: string, fn: (...args: unknown[]) => void) => {
+      win[name] = (...args: unknown[]) => {
+        if (expectedTok) {
+          if (args.length < 1 || args[args.length - 1] !== expectedTok) return;
+          fn(...args.slice(0, -1));
+        } else {
+          fn(...args);
+        }
+      };
+    };
+
+    expose('__fynexo_boot_sync__', (rtPayload, tPayload) => {
+      if (rtPayload && typeof rtPayload === 'object') {
+        const next = rtPayload as HudBootPayload;
+        setBoot((prev) => ({ ...prev, ...next }));
+        if (Array.isArray(next.downloads)) setDownloads(next.downloads);
+      }
+      if (tPayload && typeof tPayload === 'object') {
+        setTabsState(tPayload as TabState);
+      }
+      lastLayoutJsonRef.current = '';
+      requestLayoutSync();
+    });
+
+    expose('__fynexo_set_runtime__', (rtPayload) => {
+      if (rtPayload && typeof rtPayload === 'object') {
+        const next = rtPayload as HudBootPayload;
+        setBoot((prev) => ({ ...prev, ...next }));
+        if (Array.isArray(next.downloads)) setDownloads(next.downloads);
+      }
+    });
+
+    expose('__fynexo_set_config__', (newCfg) => {
+      if (newCfg && typeof newCfg === 'object') {
+        setBoot((prev) => ({ ...prev, config: { ...(prev.config ?? {}), ...(newCfg as AppConfig) } }));
+      }
+    });
+
+    expose('__fynexo_set_tabs__', (state) => {
+      if (state && typeof state === 'object') {
+        setTabsState(state as TabState);
+      }
+    });
+
+    expose('__fynexo_set_nav_state__', (back, fwd) => {
+      setCanBack(Boolean(back));
+      setCanForward(Boolean(fwd));
+    });
+
+    expose('__fynexo_set_fullscreen__', (full) => {
+      setIsFullscreen(Boolean(full));
+      if (!full) setFullscreenPeek(false);
+    });
+
+    expose('__fynexo_trigger_progress__', () => {
+      if (progressTimerRef.current) window.clearTimeout(progressTimerRef.current);
+      setProgress({ active: true, pct: 28 });
+      progressTimerRef.current = window.setTimeout(() => {
+        setProgress((p) => (p.active ? { active: true, pct: 76 } : p));
+      }, 280);
+    });
+
+    expose('__fynexo_finish_progress__', (immediate) => {
+      if (progressTimerRef.current) window.clearTimeout(progressTimerRef.current);
+      if (immediate) {
+        setProgress({ active: false, pct: 0 });
+      } else {
+        setProgress({ active: true, pct: 100 });
+        progressTimerRef.current = window.setTimeout(() => {
+          setProgress({ active: false, pct: 0 });
+        }, 220);
+      }
+    });
+
+    expose('__fynexo_toast__', (msg) => {
+      showToast(String(msg || ''));
+    });
+
+    expose('__fynexo_set_downloads__', (list) => {
+      if (Array.isArray(list)) setDownloads(list as DownloadItem[]);
+    });
+
+    expose('__fynexo_set_split_state__', (sid, ratio) => {
+      setSplitTabId(Number(sid) || 0);
+      const r = Number(ratio);
+      if (Number.isFinite(r) && r >= 0.2 && r <= 0.8) setSplitRatioLocal(r);
+    });
+
+    expose('__fynexo_on_search_suggestions__', (data) => {
+      if (data && typeof data === 'object') {
+        const d = data as { req_id?: number; items?: string[] };
+        setRemoteSuggestions({ reqId: Number(d.req_id) || 0, items: Array.isArray(d.items) ? d.items : [] });
+      }
+    });
+
+    expose('__fynexo_on_resource_stats__', (stats) => {
+      if (stats && typeof stats === 'object') setPerfStats(stats as HudPerfStats);
+    });
+
+    expose('__fynexo_on_site_cookies__', (data) => {
+      if (Array.isArray(data)) {
+        setSiteCookies(data as SiteCookieItem[]);
+      } else if (data && typeof data === 'object' && Array.isArray((data as { cookies?: unknown[] }).cookies)) {
+        setSiteCookies((data as { cookies: SiteCookieItem[] }).cookies);
+      }
+    });
+
+    expose('__fynexo_set_page_blocked_hosts__', (data) => {
+      if (data && typeof data === 'object') setPageBlocked(data as PageBlockedHostsData);
+    });
+
+    expose('__fynexo_set_page_meta__', (data) => {
+      if (data && typeof data === 'object') setPageMeta(data as PageMetaData);
+    });
+
+    expose('__fynexo_vault_matches__', (data) => {
+      if (data && typeof data === 'object') {
+        const payload = data as VaultMatchPayload;
+        if (Array.isArray(payload.entries) && payload.entries.length > 0) {
+          setVaultMatches(payload);
+        } else {
+          setVaultMatches(null);
+        }
+      }
+    });
+
+    expose('__fynexo_vault_prompt_save__', (data) => {
+      if (data && typeof data === 'object') setVaultSavePrompt(data as VaultSavePromptPayload);
+    });
+
+    expose('__fynexo_popup_blocked__', (data) => {
+      if (data && typeof data === 'object') setPopupBlocked(data as PopupBlockedPayload);
+    });
+
+    const handleRequestClose = () => {
+      const tabCount = tabsState.tabs.length;
+      if (config.confirm_window_close !== false && tabCount > 1) {
+        setActivePopover(null);
+        setActiveModal('confirm_close');
+      } else {
+        hudIpc({ type: 'WINDOW_CLOSE' });
+      }
+    };
+
+    expose('__fynexo_request_window_close__', handleRequestClose);
+
+    expose('__fynexo_hud_action__', (rawAction) => {
+      const action = String(rawAction || '').trim();
+      switch (action) {
+        case 'dismiss_overlays':
+          dismissAllOverlays();
+          break;
+        case 'open_omnibox':
+          focusOmnibox();
+          break;
+        case 'open_command_palette':
+          setActivePopover(null);
+          setActiveModal((m) => (m === 'command_palette' ? null : 'command_palette'));
+          break;
+        case 'open_tab_search':
+          setActivePopover(null);
+          setActiveModal((m) => (m === 'tab_search' ? null : 'tab_search'));
+          break;
+        case 'open_clear_data':
+          setActivePopover(null);
+          setActiveModal('clear_data');
+          break;
+        case 'open_history':
+          hudIpc({ type: 'NEW_TAB', url: 'fynexo://history' });
+          break;
+        case 'request_window_close':
+          handleRequestClose();
+          break;
+        case 'save_workspace_prompt':
+          setActivePopover(null);
+          setActiveModal('save_workspace');
+          break;
+        case 'toggle_downloads':
+          setActiveModal(null);
+          setActivePopover((p) => (p === 'downloads' ? null : 'downloads'));
+          break;
+        case 'toggle_side_panel':
+          setSidePanelOpen((v) => !v);
+          break;
+        case 'toggle_split_view':
+          hudIpc({ type: 'TOGGLE_SPLIT_VIEW' });
+          break;
+        case 'toggle_bookmark':
+          if (activeTab?.url) {
+            hudIpc({ type: 'TOGGLE_BOOKMARK', title: activeTab.title || activeTab.url, url: activeTab.url });
+          }
+          break;
+        case 'toggle_bookmarks_bar': {
+          const cur = String(styles.topbar?.bookmarks_bar || 'always');
+          const next = cur === 'never' ? 'always' : 'never';
+          hudIpc({ type: 'PATCH_HUD_PREFS', bookmarks_bar: next });
+          break;
+        }
+        case 'copy_url':
+          if (activeTab?.url) {
+            navigator.clipboard?.writeText(activeTab.url).catch(() => {});
+            showToast(zh ? '已复制当前网址' : 'Copied URL');
+          }
+          break;
+        case 'capture_full_screenshot':
+          hudIpc({ type: 'CAPTURE_FULL_SCREENSHOT' });
+          break;
+        case 'export_markdown':
+          hudIpc({ type: 'CONTENT_ACTION', action: 'export_markdown' });
+          break;
+        case 'open_qr':
+          setActivePopover(null);
+          setActiveModal('qr_code');
+          break;
+        case 'toggle_preferences':
+          hudIpc({ type: 'NEW_TAB', url: 'fynexo://settings' });
+          break;
+        case 'toggle_force_dark': {
+          const next = !config.force_dark;
+          hudIpc({ type: 'PATCH_HUD_PREFS', force_dark: next });
+          showToast(next ? (zh ? '已开启智能夜间模式' : 'Smart Force Dark enabled') : (zh ? '已关闭智能夜间模式' : 'Smart Force Dark disabled'));
+          break;
+        }
+        case 'fullscreen_peek':
+          setFullscreenPeek(true);
+          break;
+        default:
+          break;
+      }
+    });
+  }, [
+    activeTab,
+    config.confirm_window_close,
+    config.force_dark,
+    dismissAllOverlays,
+    focusOmnibox,
+    requestLayoutSync,
+    showToast,
+    styles.topbar?.bookmarks_bar,
+    tabsState.tabs.length,
+    zh,
+  ]);
+
+  // Signal Rust on initial boot so tabs & downloads sync immediately
+  useEffect(() => {
+    hudIpc({ type: 'BOOT_SYNC' });
+    requestLayoutSync();
+  }, [requestLayoutSync]);
+
+  const value: HudContextValue = {
+    boot,
+    config,
+    styles,
+    tabsState,
+    activeTab,
+    activeMode,
+    zh,
+    canBack,
+    canForward,
+    isFullscreen,
+    fullscreenPeek,
+    setFullscreenPeek,
+    progress,
+    downloads,
+    splitTabId,
+    splitRatio,
+    setSplitRatioLocal,
+    pageBlocked,
+    pageMeta,
+    siteCookies,
+    remoteSuggestions,
+    perfStats,
+    vaultMatches,
+    clearVaultMatches: () => setVaultMatches(null),
+    vaultSavePrompt,
+    clearVaultSavePrompt: () => setVaultSavePrompt(null),
+    popupBlocked,
+    clearPopupBlocked: () => setPopupBlocked(null),
+    activePopover,
+    setActivePopover,
+    openFolderName,
+    setOpenFolderName,
+    folderAnchorX,
+    setFolderAnchorX,
+    activeModal,
+    setActiveModal,
+    sidePanelOpen,
+    setSidePanelOpen,
+    sidePanelTab,
+    setSidePanelTab,
+    omniboxFocused,
+    setOmniboxFocused,
+    omniboxTriggerSeq,
+    focusOmnibox,
+    tabCtxMenu,
+    setTabCtxMenu,
+    hoverCard,
+    setHoverCard,
+    toast,
+    showToast,
+    dismissAllOverlays,
+    requestLayoutSync,
+    patchConfigOptimistic,
+  };
+
+  return <HudContext.Provider value={value}>{children}</HudContext.Provider>;
+};

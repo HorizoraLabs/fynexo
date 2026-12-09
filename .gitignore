@@ -6,3 +6,4 @@ target/
 *.local.json
 /config/
 /themes/
+ui/node_modules/

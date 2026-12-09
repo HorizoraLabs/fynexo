@@ -1,0 +1,194 @@
+@import "tailwindcss";
+
+@theme {
+  --color-fnx-bg: var(--fnx-bg);
+  --color-fnx-panel: var(--fnx-panel);
+  --color-fnx-surface: var(--fnx-surface);
+  --color-fnx-elevated: var(--fnx-elevated);
+  --color-fnx-border: var(--fnx-border);
+  --color-fnx-border-hover: var(--fnx-border-hover);
+  --color-fnx-fg: var(--fnx-fg);
+  --color-fnx-secondary: var(--fnx-secondary);
+  --color-fnx-muted: var(--fnx-muted);
+  --color-fnx-faint: var(--fnx-faint);
+  --color-fnx-accent: var(--fnx-accent);
+  --color-fnx-accent-bg: var(--fnx-accent-bg);
+  --color-fnx-accent-soft: var(--fnx-accent-soft);
+  --color-fnx-on-accent: var(--fnx-on-accent);
+  --color-fnx-hover: var(--fnx-hover);
+  --color-fnx-success: var(--fnx-success);
+  --color-fnx-warning: var(--fnx-warning);
+  --color-fnx-danger: var(--fnx-danger);
+  --color-fnx-hairline: var(--fnx-hairline);
+  --color-fnx-hairline-hover: var(--fnx-hairline-hover);
+  --color-fnx-incog: var(--fnx-incog-accent);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+}
+
+:root {
+  --font-sans: "Inter Variable", "Inter", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Consolas, ui-monospace, monospace;
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
+  --r-xl: 16px;
+  --r-pill: 999px;
+  --t-2xs: 11px;
+  --t-xs: 12px;
+  --t-sm: 13px;
+  --t-md: 14px;
+  --t-lg: 16px;
+  --t-xl: 20px;
+  --ctrl-sm: 28px;
+  --ctrl-md: 32px;
+  --ctrl-lg: 40px;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --dur-fast: 120ms;
+  --dur: 180ms;
+
+  --fnx-bg: #111318;
+  --fnx-panel: #1f232d;
+  --fnx-surface: #181b22;
+  --fnx-elevated: #292e3b;
+  --fnx-border: #2e3444;
+  --fnx-border-hover: #434b61;
+  --fnx-fg: #dfe3ec;
+  --fnx-secondary: #b4bccb;
+  --fnx-muted: #8d96ab;
+  --fnx-faint: #6c758b;
+  --fnx-accent: #818cf8;
+  --fnx-accent-bg: #22274a;
+  --fnx-accent-soft: color-mix(in srgb, var(--fnx-accent) 16%, transparent);
+  --fnx-success: #34d399;
+  --fnx-warning: #fbbf24;
+  --fnx-danger: #f87171;
+  --fnx-on-accent: #0b0e17;
+  --fnx-hover: #252a36;
+  --fnx-tab-active: #272c39;
+  --fnx-divider: rgba(243, 245, 249, 0.06);
+  --fnx-hairline: rgba(243, 245, 249, 0.09);
+  --fnx-hairline-hover: rgba(243, 245, 249, 0.16);
+  --fnx-btn-bg: rgba(243, 245, 249, 0.05);
+  --fnx-btn-bg-hover: rgba(243, 245, 249, 0.10);
+  --fnx-btn-top: rgba(243, 245, 249, 0.15);
+  --fnx-incog-accent: #8b5cf6;
+
+  --nt-bg: var(--fnx-bg);
+  --nt-surface: var(--fnx-panel);
+  --nt-elevated: var(--fnx-elevated);
+  --nt-hover: var(--fnx-hover);
+  --nt-hairline: var(--fnx-hairline);
+  --nt-hairline-hover: var(--fnx-hairline-hover);
+  --nt-top-highlight: var(--fnx-btn-top);
+  --nt-fg: var(--fnx-fg);
+  --nt-dim: var(--fnx-secondary);
+  --nt-faint: var(--fnx-muted);
+  --nt-accent: var(--fnx-accent);
+  --nt-on-accent: var(--fnx-on-accent);
+  --nt-accent-soft: color-mix(in srgb, var(--fnx-accent) 16%, transparent);
+}
+
+html[data-theme-kind="light"] {
+  --fnx-success: #047857;
+  --fnx-warning: #b45309;
+  --fnx-danger: #b91c1c;
+  --nt-top-highlight: rgba(255, 255, 255, 0.9);
+}
+
+@layer base {
+  *, *::before, *::after {
+    box-sizing: border-box;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    width: 100%;
+    min-height: 100dvh;
+    margin: 0;
+    padding: 0;
+    background-color: var(--fnx-bg);
+    color: var(--fnx-fg);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    font-size: var(--t-sm);
+    line-height: 1.5;
+  }
+
+  button, input, select, textarea, a {
+    font-family: inherit;
+    touch-action: manipulation;
+  }
+
+  :focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--fnx-accent) 75%, transparent);
+    outline-offset: 2px;
+  }
+}
+
+html.zero-fx *, html.zero-fx *::before, html.zero-fx *::after {
+  box-shadow: none !important;
+  text-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Wallpaper ambient layer for Start Page */
+html.has-wallpaper body::before {
+  content: '';
+  position: fixed;
+  inset: -16px;
+  background-image: var(--nt-wallpaper-img, none);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  filter: blur(var(--nt-wallpaper-blur, 0px));
+  transform: scale(1.03);
+  z-index: 0;
+  pointer-events: none;
+}
+
+html.has-wallpaper body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, var(--nt-wallpaper-dim, 0.45));
+  z-index: 0;
+  pointer-events: none;
+}
+
+html[data-fynexo-internal="newtab"]:not(.has-wallpaper):not(.zero-fx) body {
+  background-image:
+    radial-gradient(ellipse 72% 48% at 50% -4%, color-mix(in srgb, var(--nt-accent) 18%, transparent), transparent 68%),
+    radial-gradient(ellipse 46% 32% at 50% 24%, color-mix(in srgb, var(--nt-fg) 3.2%, transparent), transparent 66%);
+  background-repeat: no-repeat;
+}
+
+html[data-fynexo-internal="newtab"][data-theme-kind="light"]:not(.has-wallpaper):not(.zero-fx) body {
+  background-image:
+    radial-gradient(ellipse 72% 48% at 50% -4%, color-mix(in srgb, var(--nt-accent) 11%, transparent), transparent 68%),
+    radial-gradient(ellipse 46% 32% at 50% 24%, color-mix(in srgb, var(--nt-accent) 4%, transparent), transparent 66%);
+}
+
+html[data-fynexo-internal="newtab"].is-incognito:not(.has-wallpaper):not(.zero-fx) body {
+  background-image:
+    radial-gradient(ellipse 68% 46% at 50% -4%, color-mix(in srgb, var(--fnx-incog-accent) 24%, transparent), transparent 70%);
+}

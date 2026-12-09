@@ -1,0 +1,683 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+   Calculator,
+   ChevronDown,
+   Clock,
+   CornerDownLeft,
+   Search,
+   Sparkles,
+   Star,
+   Terminal,
+   X,
+} from 'lucide-react';
+import { SiteEmblem } from '@/components/SiteEmblem';
+import {
+   currentEngineObj,
+   evalSafeMathExpr,
+   fillQueryTemplate,
+   formatHost,
+   getBangs,
+   getEngines,
+   resolveQuery,
+   sendIpc,
+} from '@/lib/ipc';
+import type { AppConfig, BookmarkItem, HistoryItem } from '@/lib/types';
+
+interface SuggestEntry {
+   kind:
+      | 'math'
+      | 'command'
+      | 'bookmark'
+      | 'history'
+      | 'recent'
+      | 'remote'
+      | 'bang';
+   key: string;
+   label: string;
+   sub?: string;
+   url?: string;
+   query?: string;
+   run: () => void;
+   onRemove?: () => void;
+}
+
+interface SearchOmniboxProps {
+   config: AppConfig;
+   bookmarks: BookmarkItem[];
+   historyItems: HistoryItem[];
+   recentSearches: string[];
+   zh: boolean;
+   onConfigPatch: (patch: Partial<AppConfig>) => void;
+   autoFocus?: boolean;
+}
+
+export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
+   config,
+   bookmarks,
+   historyItems,
+   recentSearches,
+   zh,
+   onConfigPatch,
+   autoFocus = true,
+}) => {
+   const [value, setValue] = useState('');
+   const [focused, setFocused] = useState(false);
+   const [suggestOpen, setSuggestOpen] = useState(false);
+   const [engineOpen, setEngineOpen] = useState(false);
+   const [activeIdx, setActiveIdx] = useState(-1);
+   const [remoteItems, setRemoteItems] = useState<string[]>([]);
+
+   const inputRef = useRef<HTMLInputElement>(null);
+   const wrapRef = useRef<HTMLDivElement>(null);
+   const reqSeqRef = useRef(0);
+   const remoteCacheRef = useRef<Map<string, string[]>>(new Map());
+
+   const engines = useMemo(() => getEngines(config), [config]);
+   const bangs = useMemo(() => getBangs(config), [config]);
+   const activeEngine = useMemo(() => currentEngineObj(config), [config]);
+
+   useEffect(() => {
+      if (config.incognito) remoteCacheRef.current.clear();
+   }, [config.incognito]);
+
+   useEffect(() => {
+      if (autoFocus && window.innerWidth > 768) {
+         requestAnimationFrame(() => inputRef.current?.focus());
+      }
+   }, [autoFocus]);
+
+   useEffect(() => {
+      const onKeyDown = (e: KeyboardEvent) => {
+         const tag = (e.target as HTMLElement | null)?.tagName || '';
+         if (
+            e.key === '/' &&
+            tag !== 'INPUT' &&
+            tag !== 'TEXTAREA' &&
+            !e.ctrlKey &&
+            !e.metaKey &&
+            !e.altKey
+         ) {
+            e.preventDefault();
+            setSuggestOpen(true);
+            inputRef.current?.focus();
+         }
+      };
+      const onDocClick = (e: MouseEvent) => {
+         if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+            setFocused(false);
+            setSuggestOpen(false);
+            setEngineOpen(false);
+         }
+      };
+      window.addEventListener('keydown', onKeyDown);
+      document.addEventListener('mousedown', onDocClick);
+      return () => {
+         window.removeEventListener('keydown', onKeyDown);
+         document.removeEventListener('mousedown', onDocClick);
+      };
+   }, []);
+
+   // Bridge for remote suggestions from Rust / Android
+   useEffect(() => {
+      (window as Record<string, unknown>).__fynexo_on_newtab_suggestions__ =
+         (payload?: { req_id?: number; query?: string; items?: string[] }) => {
+            if (!payload || payload.req_id !== reqSeqRef.current) return;
+            const list = Array.isArray(payload.items)
+               ? payload.items.slice(0, 6)
+               : [];
+            if (payload.query)
+               remoteCacheRef.current.set(
+                  `${activeEngine.id}:${payload.query}`,
+                  list,
+               );
+            setRemoteItems(list);
+         };
+   }, [activeEngine.id]);
+
+   // Debounced remote suggestions fetch
+   useEffect(() => {
+      const raw = value.trim();
+      if (
+         !focused ||
+         !raw ||
+         raw.length < 2 ||
+         config.incognito ||
+         config.search_suggestions_enabled === false ||
+         config.search_suggestions === false ||
+         raw.startsWith('>') ||
+         raw.startsWith('!') ||
+         /^https?:\/\//i.test(raw) ||
+         evalSafeMathExpr(raw)
+      ) {
+         setRemoteItems([]);
+         return;
+      }
+      const cacheKey = `${activeEngine.id}:${raw}`;
+      const cached = remoteCacheRef.current.get(cacheKey);
+      if (cached) {
+         setRemoteItems(cached);
+         return;
+      }
+      const t = window.setTimeout(() => {
+         const reqId = ++reqSeqRef.current;
+         const androidFn = (window as Record<string, unknown>)
+            .__fynexo_try_android_suggest__;
+         if (
+            typeof androidFn === 'function' &&
+            (androidFn as (a: number, b: string, c: string) => boolean)(
+               reqId,
+               activeEngine.id,
+               raw,
+            )
+         ) {
+            return;
+         }
+         sendIpc({
+            type: 'FETCH_SEARCH_SUGGESTIONS',
+            req_id: reqId,
+            engine: activeEngine.id,
+            query: raw,
+            source: 'newtab',
+         });
+      }, 150);
+      return () => window.clearTimeout(t);
+   }, [
+      value,
+      focused,
+      activeEngine.id,
+      config.incognito,
+      config.search_suggestions,
+   ]);
+
+   const navigateWithQuery = (rawText: string) => {
+      const trimmed = rawText.trim();
+      if (!trimmed) return;
+      if (
+         !trimmed.startsWith('fynexo://') &&
+         !/^https?:\/\//i.test(trimmed) &&
+         !trimmed.includes('.')
+      ) {
+         sendIpc({
+            type: 'RECORD_SEARCH',
+            query: trimmed,
+            incognito: !!config.incognito,
+         });
+      }
+      const target = resolveQuery(trimmed, config, activeEngine.id);
+      if (target) sendIpc({ type: 'NAVIGATE', url: target });
+   };
+
+   const suggestions = useMemo<SuggestEntry[]>(() => {
+      if (!focused) return [];
+      const raw = value.trim();
+      const q = raw.toLowerCase();
+      const out: SuggestEntry[] = [];
+
+      if (raw.startsWith('>')) {
+         const cmdQ = raw.slice(1).trim().toLowerCase();
+         const commands = [
+            {
+               id: 'settings',
+               label: zh ? '打开偏好设置' : 'Open Preferences',
+               kw: 'settings preferences 设置 偏好',
+               run: () =>
+                  sendIpc({ type: 'NAVIGATE', url: 'fynexo://settings' }),
+            },
+            {
+               id: 'dark',
+               label: zh ? '切换智能暗黑模式' : 'Toggle Smart Force Dark',
+               kw: 'dark theme 暗黑 夜间',
+               run: () => {
+                  const next = !config.force_dark;
+                  onConfigPatch({ force_dark: next });
+                  sendIpc({ type: 'PATCH_HUD_PREFS', force_dark: next });
+               },
+            },
+            {
+               id: 'adblock',
+               label: zh ? '切换广告拦截护盾' : 'Toggle Adblock Shield',
+               kw: 'adblock shield 广告 拦截',
+               run: () => {
+                  const next = config.adblock === false;
+                  onConfigPatch({ adblock: next });
+                  sendIpc({ type: 'PATCH_HUD_PREFS', adblock: next });
+               },
+            },
+            {
+               id: 'lang',
+               label: zh ? '切换中英文界面' : 'Switch Interface Language',
+               kw: 'language zh en 语言 中文 英文',
+               run: () => {
+                  const next = zh ? 'en' : 'zh';
+                  onConfigPatch({ language: next });
+                  sendIpc({ type: 'PATCH_HUD_PREFS', language: next });
+               },
+            },
+            {
+               id: 'clear-hist',
+               label: zh ? '清空浏览历史' : 'Clear Browsing History',
+               kw: 'clear history 清空 历史',
+               run: () => sendIpc({ type: 'CLEAR_HISTORY' }),
+            },
+         ];
+         for (const c of commands) {
+            if (
+               !cmdQ ||
+               c.label.toLowerCase().includes(cmdQ) ||
+               c.kw.includes(cmdQ)
+            ) {
+               out.push({
+                  kind: 'command',
+                  key: `cmd-${c.id}`,
+                  label: c.label,
+                  sub: 'Command',
+                  run: c.run,
+               });
+            }
+         }
+         return out;
+      }
+
+      const math = evalSafeMathExpr(raw);
+      if (math) {
+         out.push({
+            kind: 'math',
+            key: 'math',
+            label: `= ${math.text}`,
+            sub: zh ? '点击复制计算结果' : 'Click to copy result',
+            run: () => {
+               navigator.clipboard
+                  ?.writeText(String(math.value))
+                  .catch(() => {});
+               setValue(String(math.value));
+            },
+         });
+      }
+
+      if (raw.startsWith('!')) {
+         for (const b of bangs) {
+            const trig = (
+               b.trigger.startsWith('!') ? b.trigger : `!${b.trigger}`
+            ).toLowerCase();
+            if (trig.startsWith(q.split(' ')[0])) {
+               const rest = raw.includes(' ')
+                  ? raw.slice(raw.indexOf(' ') + 1).trim()
+                  : '';
+               out.push({
+                  kind: 'bang',
+                  key: `bang-${trig}`,
+                  label: rest ? `${b.name}: ${rest}` : `${trig}  ${b.name}`,
+                  sub: b.url,
+                  run: () => {
+                     if (!rest) {
+                        setValue(`${trig} `);
+                        inputRef.current?.focus();
+                     } else {
+                        sendIpc({
+                           type: 'NAVIGATE',
+                           url: fillQueryTemplate(
+                              b.url,
+                              encodeURIComponent(rest),
+                           ),
+                        });
+                     }
+                  },
+               });
+            }
+         }
+      }
+
+      if (!raw) {
+         for (const sq of recentSearches.slice(0, 5)) {
+            out.push({
+               kind: 'recent',
+               key: `rec-${sq}`,
+               label: sq,
+               query: sq,
+               sub: zh ? '最近搜索' : 'Recent search',
+               run: () => navigateWithQuery(sq),
+               onRemove: () => sendIpc({ type: 'REMOVE_SEARCH', query: sq }),
+            });
+         }
+         return out;
+      }
+
+      // Matching bookmarks
+      for (const b of bookmarks) {
+         if (out.length >= 8) break;
+         if (
+            String(b.title || '')
+               .toLowerCase()
+               .includes(q) ||
+            String(b.url || '')
+               .toLowerCase()
+               .includes(q)
+         ) {
+            out.push({
+               kind: 'bookmark',
+               key: `bm-${b.url}`,
+               label: b.title || formatHost(b.url),
+               sub: formatHost(b.url),
+               url: b.url,
+               run: () => sendIpc({ type: 'NAVIGATE', url: b.url }),
+            });
+         }
+      }
+
+      // Matching history
+      for (const h of historyItems) {
+         if (out.length >= 8) break;
+         if (out.some((x) => x.url === h.url)) continue;
+         if (
+            String(h.title || '')
+               .toLowerCase()
+               .includes(q) ||
+            String(h.url || '')
+               .toLowerCase()
+               .includes(q)
+         ) {
+            out.push({
+               kind: 'history',
+               key: `hist-${h.url}`,
+               label: h.title || formatHost(h.url),
+               sub: formatHost(h.url),
+               url: h.url,
+               run: () => sendIpc({ type: 'NAVIGATE', url: h.url }),
+               onRemove: () =>
+                  sendIpc({ type: 'DELETE_HISTORY_ITEM', url: h.url }),
+            });
+         }
+      }
+
+      // Remote suggestions
+      for (const s of remoteItems) {
+         if (out.length >= 10) break;
+         if (s.toLowerCase() === q) continue;
+         out.push({
+            kind: 'remote',
+            key: `rem-${s}`,
+            label: s,
+            sub: activeEngine.name,
+            run: () => navigateWithQuery(s),
+         });
+      }
+
+      return out;
+   }, [
+      focused,
+      value,
+      bookmarks,
+      historyItems,
+      recentSearches,
+      remoteItems,
+      bangs,
+      config,
+      activeEngine,
+      zh,
+   ]);
+
+   useEffect(() => {
+      setActiveIdx(-1);
+   }, [value, focused]);
+
+   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (e.key === 'ArrowDown') {
+         if (suggestions.length > 0) {
+            e.preventDefault();
+            setActiveIdx((i) => (i + 1) % suggestions.length);
+         }
+      } else if (e.key === 'ArrowUp') {
+         if (suggestions.length > 0) {
+            e.preventDefault();
+            setActiveIdx((i) => (i <= 0 ? suggestions.length - 1 : i - 1));
+         }
+      } else if (e.key === 'Enter') {
+         e.preventDefault();
+         if (activeIdx >= 0 && suggestions[activeIdx]) {
+            suggestions[activeIdx].run();
+         } else {
+            navigateWithQuery(value);
+         }
+      } else if (e.key === 'Escape') {
+         setFocused(false);
+         setEngineOpen(false);
+         inputRef.current?.blur();
+      }
+   };
+
+   return (
+      <div
+         ref={wrapRef}
+         data-fnx="search-wrap"
+         className="relative z-30 flex w-full flex-col items-center gap-2.5"
+      >
+         <div className="relative w-full">
+            <div
+               data-fnx="search-box"
+               className={`flex min-h-[50px] w-full items-center gap-2 rounded-[var(--r-xl)] border px-2.5 py-1.5 transition-all duration-150 ${
+                  focused
+                     ? 'border-[var(--nt-accent)] bg-[var(--nt-surface)] shadow-[0_0_0_3px_var(--nt-accent-soft)]'
+                     : 'border-[var(--nt-hairline-hover)] bg-[color-mix(in_srgb,var(--nt-surface)_88%,transparent)] hover:border-[var(--fnx-border-hover)]'
+               }`}
+            >
+               {/* Engine picker button */}
+               <button
+                  type="button"
+                  aria-haspopup="listbox"
+                  aria-expanded={engineOpen}
+                  onClick={() => setEngineOpen((o) => !o)}
+                  className="inline-flex h-[var(--ctrl-md)] shrink-0 items-center gap-1.5 rounded-[var(--r-md)] border border-transparent px-2.5 text-[var(--t-xs)] font-medium text-[var(--nt-dim)] hover:bg-[var(--nt-hover)] hover:text-[var(--nt-fg)] cursor-pointer transition-colors"
+               >
+                  <span>{activeEngine.name}</span>
+                  <ChevronDown className="h-3 w-3 opacity-70" />
+               </button>
+
+               <span className="h-4 w-px shrink-0 bg-[var(--nt-hairline)]" />
+
+               <input
+                  ref={inputRef}
+                  type="text"
+                  value={value}
+                  onChange={(e) => {
+                     setValue(e.target.value);
+                     setSuggestOpen(true);
+                  }}
+                  onClick={() => setSuggestOpen(true)}
+                  onFocus={() => {
+                     setFocused(true);
+                     setEngineOpen(false);
+                  }}
+                  onKeyDown={handleKeyDown}
+                  autoComplete="off"
+                  spellCheck={false}
+                  autoCapitalize="off"
+                  enterKeyHint="go"
+                  placeholder={
+                     zh
+                        ? `使用 ${activeEngine.name} 搜索，或输入网址、!bang、>命令...`
+                        : `Search ${activeEngine.name} or enter a web address...`
+                  }
+                  className="h-[var(--ctrl-md)] min-w-0 flex-1 bg-transparent text-[var(--t-md)] text-[var(--nt-fg)] placeholder:text-[var(--nt-faint)] outline-none"
+               />
+
+               {value && (
+                  <button
+                     type="button"
+                     onClick={() => {
+                        setValue('');
+                        inputRef.current?.focus();
+                     }}
+                     aria-label={zh ? '清空' : 'Clear'}
+                     className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--nt-faint)] hover:bg-[var(--nt-hover)] hover:text-[var(--nt-fg)] cursor-pointer"
+                  >
+                     <X className="h-3.5 w-3.5" />
+                  </button>
+               )}
+
+               {!value && !focused && (
+                  <kbd className="hidden sm:inline-flex h-5 min-w-5 items-center justify-center rounded-[var(--r-xs)] border border-[var(--nt-hairline)] px-1.5 font-mono text-[var(--t-2xs)] text-[var(--nt-faint)]">
+                     /
+                  </kbd>
+               )}
+
+               <button
+                  type="button"
+                  onClick={() => navigateWithQuery(value)}
+                  title={zh ? '前往 (Enter)' : 'Go (Enter)'}
+                  className="inline-flex h-[var(--ctrl-md)] w-[var(--ctrl-md)] shrink-0 items-center justify-center rounded-[var(--r-md)] border border-[var(--nt-hairline)] bg-[var(--nt-elevated)] text-[var(--nt-dim)] hover:border-[var(--nt-accent)] hover:bg-[var(--nt-accent)] hover:text-[var(--nt-on-accent)] cursor-pointer transition-colors"
+               >
+                  <CornerDownLeft className="h-3.5 w-3.5" />
+               </button>
+            </div>
+
+            {/* Engine dropdown */}
+            {engineOpen && (
+               <div
+                  role="listbox"
+                  className="absolute left-0 top-[calc(100%+6px)] z-50 min-w-[196px] rounded-(--r-lg) border border-[var(--nt-hairline-hover)] bg-[var(--nt-surface)] p-1.5 shadow-xl"
+               >
+                  {engines.map((eng) => {
+                     const isCur = eng.id === activeEngine.id;
+                     return (
+                        <button
+                           key={eng.id}
+                           type="button"
+                           role="option"
+                           aria-selected={isCur}
+                           onClick={() => {
+                              onConfigPatch({ search_engine: eng.id });
+                              sendIpc({
+                                 type: 'PATCH_HUD_PREFS',
+                                 search_engine: eng.id,
+                              });
+                              setEngineOpen(false);
+                              inputRef.current?.focus();
+                           }}
+                           className={`flex w-full items-center justify-between rounded-[var(--r-md)] px-2.5 py-2 text-left text-[var(--t-sm)] font-medium cursor-pointer transition-colors ${
+                              isCur
+                                 ? 'bg-[var(--nt-accent-soft)] text-[var(--nt-fg)]'
+                                 : 'text-[var(--nt-dim)] hover:bg-[var(--nt-hover)] hover:text-[var(--nt-fg)]'
+                           }`}
+                        >
+                           <span>{eng.name}</span>
+                           {isCur && (
+                              <span className="h-1.5 w-1.5 rounded-full bg-[var(--nt-accent)]" />
+                           )}
+                        </button>
+                     );
+                  })}
+               </div>
+            )}
+
+            {/* Suggestions dropdown */}
+            {focused &&
+               suggestOpen &&
+               suggestions.length > 0 &&
+               !engineOpen && (
+                  <div
+                     data-fnx="search-suggest"
+                     className="absolute left-0 right-0 top-[calc(100%+6px)] z-40 max-h-[340px] overflow-y-auto rounded-(--r-lg) border border-[var(--nt-hairline-hover)] bg-[var(--nt-surface)] p-1.5 text-left shadow-2xl"
+                  >
+                     {suggestions.map((item, i) => (
+                        <div
+                           key={item.key}
+                           onMouseDown={(e) => {
+                              e.preventDefault();
+                              item.run();
+                           }}
+                           onMouseEnter={() => setActiveIdx(i)}
+                           className={`group flex items-center justify-between gap-2.5 rounded-[var(--r-md)] px-2.5 py-2 cursor-pointer transition-colors ${
+                              i === activeIdx
+                                 ? 'bg-[var(--nt-hover)] text-[var(--nt-fg)]'
+                                 : 'text-[var(--nt-dim)] hover:bg-[var(--nt-hover)]'
+                           }`}
+                        >
+                           <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                              {item.url ? (
+                                 <SiteEmblem
+                                    url={item.url}
+                                    title={item.label}
+                                    incognito={!!config.incognito}
+                                    size="sm"
+                                 />
+                              ) : (
+                                 <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--r-sm)] bg-[var(--nt-elevated)] text-[var(--nt-accent)]">
+                                    {item.kind === 'math' ? (
+                                       <Calculator className="h-3.5 w-3.5" />
+                                    ) : item.kind === 'command' ? (
+                                       <Terminal className="h-3.5 w-3.5" />
+                                    ) : item.kind === 'bang' ? (
+                                       <Sparkles className="h-3.5 w-3.5" />
+                                    ) : item.kind === 'recent' ? (
+                                       <Clock className="h-3.5 w-3.5" />
+                                    ) : (
+                                       <Search className="h-3.5 w-3.5" />
+                                    )}
+                                 </span>
+                              )}
+                              <div className="min-w-0 flex-1">
+                                 <div className="truncate text-[var(--t-sm)] font-medium text-[var(--nt-fg)]">
+                                    {item.label}
+                                 </div>
+                                 {item.sub && (
+                                    <div className="truncate text-[var(--t-2xs)] text-[var(--nt-faint)]">
+                                       {item.sub}
+                                    </div>
+                                 )}
+                              </div>
+                           </div>
+                           <div className="flex shrink-0 items-center gap-1">
+                              {item.kind === 'bookmark' && (
+                                 <Star className="h-3 w-3 text-[var(--fnx-warning)]" />
+                              )}
+                              {item.onRemove && (
+                                 <button
+                                    type="button"
+                                    onMouseDown={(e) => {
+                                       e.preventDefault();
+                                       e.stopPropagation();
+                                       item.onRemove?.();
+                                    }}
+                                    className="rounded p-1 text-[var(--nt-faint)] hover:bg-[var(--nt-elevated)] hover:text-[var(--nt-fg)] cursor-pointer"
+                                 >
+                                    <X className="h-3 w-3" />
+                                 </button>
+                              )}
+                           </div>
+                        </div>
+                     ))}
+                  </div>
+               )}
+         </div>
+
+         {/* Quick Bangs Bar */}
+         {bangs.length > 0 && (
+            <div className="flex max-w-full flex-wrap items-center justify-center gap-1.5">
+               {bangs.slice(0, 6).map((b) => {
+                  const trig = b.trigger.startsWith('!')
+                     ? b.trigger
+                     : `!${b.trigger}`;
+                  return (
+                     <button
+                        key={trig}
+                        type="button"
+                        onClick={() => {
+                           setValue(`${trig} `);
+                           setFocused(true);
+                           setSuggestOpen(true);
+                           inputRef.current?.focus();
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full border border-transparent px-2.5 py-0.5 text-[var(--t-xs)] text-[var(--nt-faint)] hover:border-[var(--nt-hairline)] hover:bg-[var(--nt-surface)] hover:text-[var(--nt-fg)] cursor-pointer transition-colors"
+                     >
+                        <span className="font-mono text-[var(--t-2xs)] text-[var(--nt-accent)]">
+                           {trig}
+                        </span>
+                        <span>{b.name}</span>
+                     </button>
+                  );
+               })}
+            </div>
+         )}
+      </div>
+   );
+};
