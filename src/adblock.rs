@@ -346,7 +346,7 @@ pub fn default_adblock_subscriptions() -> Vec<AdblockSubscription> {
         },
         AdblockSubscription {
             id: "easylist_china".to_string(),
-            name: "EasyList China (中文广告规则)".to_string(),
+            name: "EasyList China".to_string(),
             url: "https://easylist-downloads.adblockplus.org/easylistchina.txt".to_string(),
             enabled: false,
             rule_count: 0,
@@ -358,8 +358,8 @@ pub fn default_adblock_subscriptions() -> Vec<AdblockSubscription> {
         },
         AdblockSubscription {
             id: "hagezi_gambling".to_string(),
-            name: "HaGeZi Gambling Blocklist (社区赌博网站拦截库)".to_string(),
-            url: "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/domains/gambling.mini.txt".to_string(),
+            name: "HaGeZi Gambling Blocklist".to_string(),
+            url: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/gambling.mini.txt".to_string(),
             enabled: true,
             rule_count: 0,
             cosmetic_count: 0,
@@ -370,8 +370,8 @@ pub fn default_adblock_subscriptions() -> Vec<AdblockSubscription> {
         },
         AdblockSubscription {
             id: "hagezi_nsfw".to_string(),
-            name: "HaGeZi NSFW / 18+ Blocklist (社区未验证 18+ 拦截库)".to_string(),
-            url: "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/domains/nsfw.txt".to_string(),
+            name: "HaGeZi NSFW / 18+ Blocklist".to_string(),
+            url: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/nsfw.txt".to_string(),
             enabled: true,
             rule_count: 0,
             cosmetic_count: 0,
@@ -594,6 +594,28 @@ impl AdblockConfig {
                 .retain(|s| !s.id.trim().is_empty() && s.url.trim().starts_with("https://"));
             for s in &mut self.subscriptions {
                 s.kind = normalize_subscription_kind(&s.kind).to_string();
+                if s.builtin {
+                    match s.id.as_str() {
+                        "easylist_china" => {
+                            s.name = "EasyList China".to_string();
+                        }
+                        "hagezi_gambling" => {
+                            s.name = "HaGeZi Gambling Blocklist".to_string();
+                            if s.url.contains("cdn.jsdelivr.net/gh/hagezi/") {
+                                s.url = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/gambling.mini.txt".to_string();
+                                s.last_error.clear();
+                            }
+                        }
+                        "hagezi_nsfw" => {
+                            s.name = "HaGeZi NSFW / 18+ Blocklist".to_string();
+                            if s.url.contains("cdn.jsdelivr.net/gh/hagezi/") {
+                                s.url = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/nsfw.txt".to_string();
+                                s.last_error.clear();
+                            }
+                        }
+                        _ => {}
+                    }
+                }
             }
         }
     }

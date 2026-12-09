@@ -8,17 +8,70 @@ function isPageAlreadyDark(forceRefresh) {
    try {
       const curHref = String((window.location && window.location.href) || '');
       const now = Date.now();
-      if (!forceRefresh && curHref === _fnxDarkCacheHref && now - _fnxDarkCacheTs < 4000) {
+      const readyState = String((document && document.readyState) || '');
+      const isComplete = readyState === 'complete';
+
+      // Never prematurely classify an unloaded document_start page as "light" —
+      // wait until <body> exists so native-dark sites (YouTube, GitHub, Discord, etc.)
+      // are never inverted into white on initial paint.
+      if (!document.body) {
+         return true;
+      }
+
+      if (!forceRefresh && isComplete && curHref === _fnxDarkCacheHref && now - _fnxDarkCacheTs < 4000) {
          return _fnxDarkCacheVal;
+      }
+
+      const envPrefersDark = (() => {
+         try {
+            return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+         } catch (_) {
+            return false;
+         }
+      })();
+
+      const docEl = document.documentElement;
+      const hasDarkHintAttr = (el) => {
+         if (!el || !el.getAttribute) return false;
+         if (el.hasAttribute && el.hasAttribute('dark')) return true;
+         const attrs = ['data-theme', 'data-color-mode', 'data-bs-theme', 'data-color-scheme', 'theme'];
+         for (let i = 0; i < attrs.length; i++) {
+            const val = String(el.getAttribute(attrs[i]) || '').trim().toLowerCase();
+            if (!val) continue;
+            if (val.includes('dark') || val.includes('night') || val === 'dim' || val === 'black') {
+               return true;
+            }
+            if (val === 'auto' && attrs[i] === 'data-color-mode' && envPrefersDark) {
+               return true;
+            }
+         }
+         if (el.classList) {
+            const darkClasses = ['dark', 'theme-dark', 'dark-mode', 'dark-theme', 'night-mode', 'is-dark'];
+            for (let i = 0; i < darkClasses.length; i++) {
+               if (el.classList.contains(darkClasses[i])) return true;
+            }
+         }
+         return false;
+      };
+
+      if (hasDarkHintAttr(docEl) || hasDarkHintAttr(document.body)) {
+         if (isComplete) {
+            _fnxDarkCacheHref = curHref;
+            _fnxDarkCacheVal = true;
+            _fnxDarkCacheTs = now;
+         }
+         return true;
       }
 
       const meta = document.querySelector('meta[name="color-scheme"]');
       if (meta) {
          const c = (meta.getAttribute('content') || '').toLowerCase();
-         if (c.includes('dark') && !c.includes('light')) {
-            _fnxDarkCacheHref = curHref;
-            _fnxDarkCacheVal = true;
-            _fnxDarkCacheTs = now;
+         if ((c.includes('dark') && !c.includes('light')) || (c.includes('dark') && envPrefersDark)) {
+            if (isComplete) {
+               _fnxDarkCacheHref = curHref;
+               _fnxDarkCacheVal = true;
+               _fnxDarkCacheTs = now;
+            }
             return true;
          }
       }
@@ -43,37 +96,50 @@ function isPageAlreadyDark(forceRefresh) {
       };
 
       let dark = false;
-      if (window.getComputedStyle && document.documentElement) {
-         const csRoot = String(window.getComputedStyle(document.documentElement).colorScheme || '').toLowerCase();
-         if (csRoot === 'dark' || (csRoot.includes('dark') && !csRoot.includes('light'))) {
+      let sawOpaqueBg = false;
+      if (window.getComputedStyle && docEl) {
+         const csRoot = String(window.getComputedStyle(docEl).colorScheme || '').toLowerCase();
+         if (
+            csRoot === 'dark' ||
+            (csRoot.includes('dark') && !csRoot.includes('light')) ||
+            (csRoot.includes('dark') && envPrefersDark)
+         ) {
             dark = true;
          }
       }
       if (!dark) {
-         const lumBody = checkElBg(document.body);
-         if (lumBody !== null) {
-            dark = lumBody < 112;
-         } else {
-            const lumHtml = checkElBg(document.documentElement);
-            if (lumHtml !== null) {
-               dark = lumHtml < 112;
-            } else {
-               const mainEl = document.querySelector('#app, #root, #__next, ytd-app, main, [role="main"]');
-               const lumMain = checkElBg(mainEl);
-               if (lumMain !== null) {
-                  dark = lumMain < 112;
-               } else if (document.body && window.getComputedStyle) {
-                  const fgLum = parseLum(window.getComputedStyle(document.body).color, false);
-                  if (fgLum !== null && fgLum > 195) dark = true;
+         const candidates = [
+            document.body,
+            docEl,
+            document.querySelector('ytd-app, #app, #root, #__next, main, [role="main"]'),
+         ];
+         for (let i = 0; i < candidates.length; i++) {
+            const lum = checkElBg(candidates[i]);
+            if (lum !== null) {
+               sawOpaqueBg = true;
+               if (lum < 112) {
+                  dark = true;
                }
+               break;
             }
+         }
+         if (!dark && !sawOpaqueBg && document.body && window.getComputedStyle) {
+            const fgLum = parseLum(window.getComputedStyle(document.body).color, false);
+            if (fgLum !== null && fgLum > 195) dark = true;
          }
       }
 
       if (needsDisable) pr.disabled = false;
-      _fnxDarkCacheHref = curHref;
-      _fnxDarkCacheVal = dark;
-      _fnxDarkCacheTs = now;
+      // While the page is still loading and has not painted an opaque background yet,
+      // avoid applying an invert filter prematurely (re-evaluated on DOMContentLoaded / load).
+      if (!dark && !sawOpaqueBg && !isComplete) {
+         return true;
+      }
+      if (isComplete || dark) {
+         _fnxDarkCacheHref = curHref;
+         _fnxDarkCacheVal = dark;
+         _fnxDarkCacheTs = now;
+      }
       return dark;
    } catch (_) {
       return false;
@@ -303,9 +369,32 @@ function syncForceDarkMediaObserver(active) {
    }
 }
 if (!(typeof IS_HUD_SHELL !== 'undefined' && IS_HUD_SHELL) && !isInternalAny()) {
-   window.addEventListener('load', () => {
+   const recheckForceDark = () => {
+      if (typeof applyPageRules === 'function') {
+         applyPageRules(true);
+      }
       if (!forceDarkActive || !document.body) return;
       if (typeof WeakSet === 'function') forceDarkChecked = new WeakSet();
       scanForceDarkMediaNodes([document.body]);
+   };
+   window.addEventListener('load', () => {
+      recheckForceDark();
+      setTimeout(recheckForceDark, 450);
    });
+   if (typeof MutationObserver === 'function' && document.documentElement) {
+      let _fnxThemeAttrTimer = null;
+      try {
+         new MutationObserver(() => {
+            if (!config || !config.force_dark) return;
+            if (_fnxThemeAttrTimer) return;
+            _fnxThemeAttrTimer = setTimeout(() => {
+               _fnxThemeAttrTimer = null;
+               if (typeof applyPageRules === 'function') applyPageRules(true);
+            }, 80);
+         }).observe(document.documentElement, {
+            attributes: true,
+            attributeFilter: ['dark', 'class', 'data-theme', 'data-color-mode', 'data-bs-theme', 'data-color-scheme'],
+         });
+      } catch (_) {}
+   }
 }

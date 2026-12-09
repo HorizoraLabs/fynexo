@@ -2100,7 +2100,7 @@
       }
    }
 
-   function applyPageRules() {
+   function applyPageRules(forceDarkRefresh) {
       if (!pageRulesEl || !pageRulesEl.isConnected) {
          pageRulesEl = document.getElementById('__fynexo_page_rules__');
          if (!pageRulesEl) {
@@ -2211,7 +2211,7 @@
          wantForceDark &&
          !isInt &&
          !isAuthSensitiveHost &&
-         (siteDm === 'on' || !isPageAlreadyDark());
+         (siteDm === 'on' || !isPageAlreadyDark(!!forceDarkRefresh));
       const forceDarkCss = applyDarkFilter
          ? `
             html:not([data-fynexo-internal]) {

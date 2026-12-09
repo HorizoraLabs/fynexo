@@ -935,7 +935,7 @@
       }
    }
 
-   function applyPageRules() {
+   function applyPageRules(forceDarkRefresh) {
       const parent = document.head || document.documentElement || document.body;
       if (!parent) return;
       if (!pageRulesEl || !pageRulesEl.isConnected) {
@@ -978,7 +978,7 @@
             'html,body,*{scrollbar-width:thin!important;}*::-webkit-scrollbar{width:7px!important;height:7px!important;}*::-webkit-scrollbar-thumb{background:rgba(130,140,165,0.45);border-radius:999px;}',
          );
       }
-      const applyDarkFilter = wantForceDark && (siteDm === 'on' || !isPageAlreadyDark());
+      const applyDarkFilter = wantForceDark && (siteDm === 'on' || !isPageAlreadyDark(!!forceDarkRefresh));
       if (applyDarkFilter) {
          chunks.push(
             'html:not([data-fynexo-internal]){filter:invert(0.92) hue-rotate(180deg)!important;background-color:#ffffff!important;min-height:100dvh!important;}' +
@@ -4421,14 +4421,17 @@
 
    function onDomReady() {
       domReadyForPaint = true;
-      applyPageRules();
+      applyPageRules(true);
       applySiteRules();
       syncSiteMediaRate();
       syncExtensions();
       cachedReaderable = detectReaderable();
       reportTitleAndUrl(true);
       maybeSchedulePaintReady(false);
-      setTimeout(() => maybeSchedulePaintReady(true), 250);
+      setTimeout(() => {
+         applyPageRules(true);
+         maybeSchedulePaintReady(true);
+      }, 280);
 
       try {
          const titleEl = document.querySelector('title');
@@ -4451,7 +4454,7 @@
       'load',
       () => {
          cachedReaderable = detectReaderable();
-         applyPageRules();
+         applyPageRules(true);
          reportTitleAndUrl(false);
          reportContentPageMetaRef(true);
       },
