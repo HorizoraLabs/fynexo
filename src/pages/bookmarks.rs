@@ -1,22 +1,14 @@
 use std::sync::OnceLock;
 
-const PAGE_TEMPLATE: &str = include_str!("bookmarks.html");
-const FONTS_CSS: &str = include_str!("../hud/fonts.css");
-const TOKENS_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/hud_tokens.min.css"));
-const PAGE_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/page_bookmarks.min.css"));
-const PAGE_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/page_bookmarks.min.js"));
+const PAGE_BUNDLE: &str = include_str!("../../ui/dist/bookmarks.html");
 
 fn assemble_template() -> String {
-    let shared_prelude = format!(
-        "{}\n{}",
-        crate::hud::defaults::internal_pages_tokens_script(),
-        include_str!(concat!(env!("OUT_DIR"), "/hud_i18n.min.js")),
-    );
-    let combined_css = format!("{}\n{}\n{}", FONTS_CSS, TOKENS_CSS, PAGE_CSS);
-    PAGE_TEMPLATE
-        .replacen("__FNX_BOOKMARKS_CSS__", &combined_css, 1)
-        .replacen("__FNX_BOOKMARKS_JS__", PAGE_JS, 1)
-        .replacen("__FNX_DEFAULTS__;", &shared_prelude, 1)
+    let platform = if cfg!(any(target_os = "android", target_os = "ios")) {
+        "mobile"
+    } else {
+        "desktop"
+    };
+    PAGE_BUNDLE.replace("__FNX_PLATFORM__", platform)
 }
 
 fn baked_parts() -> &'static (String, String) {
@@ -41,11 +33,9 @@ mod tests {
 
     #[test]
     fn bookmarks_template_replaces_placeholder_cleanly() {
-        let html = assemble_template().replacen("__FNX_BOOT_JSON__", "{}", 1);
-        assert!(!html.contains("__FNX_BOOKMARKS_CSS__"));
-        assert!(!html.contains("__FNX_BOOKMARKS_JS__"));
-        assert!(!html.contains("__FNX_DEFAULTS__"));
+        let html = bookmarks_html_from_json("{}");
+        assert!(!html.contains("__FNX_PLATFORM__"));
         assert!(!html.contains("__FNX_BOOT_JSON__"));
-        assert!(html.contains("const boot = {} || {};"));
+        assert!(html.contains("window.__FNX_BOOT__ = {}"));
     }
 }

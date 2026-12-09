@@ -363,21 +363,19 @@ fn generate_minified_hud_assets() {
         return;
     };
     let out_path = Path::new(&out_dir);
+    let is_windows = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows");
 
-    let js_files = [
-        ("src/hud/runtime.js", "hud_runtime.min.js"),
+    let mut js_files: Vec<(&str, &str)> = vec![
         ("src/hud/content_agent.js", "hud_content_agent.min.js"),
-        ("src/hud/icons.js", "hud_icons.min.js"),
         ("src/hud/i18n.js", "hud_i18n.min.js"),
         ("src/hud/scriptforge.js", "hud_scriptforge.min.js"),
         ("src/hud/extensions.js", "hud_extensions.min.js"),
         ("src/hud/force_dark.js", "hud_force_dark.min.js"),
-        ("src/pages/newtab.js", "page_newtab.min.js"),
-        ("src/pages/settings.js", "page_settings.min.js"),
-        ("src/pages/bookmarks.js", "page_bookmarks.min.js"),
-        ("src/pages/history.js", "page_history.min.js"),
-        ("src/pages/downloads.js", "page_downloads.min.js"),
     ];
+    if !is_windows {
+        js_files.push(("src/hud/runtime.js", "hud_runtime.min.js"));
+        js_files.push(("src/hud/icons.js", "hud_icons.min.js"));
+    }
     for (src_rel, out_name) in js_files {
         println!("cargo:rerun-if-changed={}", src_rel);
         let raw = fs::read_to_string(src_rel)
@@ -387,16 +385,13 @@ fn generate_minified_hud_assets() {
             .unwrap_or_else(|e| panic!("failed writing {}: {}", out_name, e));
     }
 
-    let css_files = [
-        ("src/hud/tokens.css", "hud_tokens.min.css"),
-        ("src/hud/styles.css", "hud_styles.min.css"),
+    let mut css_files: Vec<(&str, &str)> = vec![
         ("src/hud/content_styles.css", "hud_content_styles.min.css"),
-        ("src/pages/newtab.css", "page_newtab.min.css"),
-        ("src/pages/settings.css", "page_settings.min.css"),
-        ("src/pages/bookmarks.css", "page_bookmarks.min.css"),
-        ("src/pages/history.css", "page_history.min.css"),
-        ("src/pages/downloads.css", "page_downloads.min.css"),
     ];
+    if !is_windows {
+        css_files.push(("src/hud/tokens.css", "hud_tokens.min.css"));
+        css_files.push(("src/hud/styles.css", "hud_styles.min.css"));
+    }
     for (src_rel, out_name) in css_files {
         println!("cargo:rerun-if-changed={}", src_rel);
         let raw = fs::read_to_string(src_rel)
@@ -404,6 +399,17 @@ fn generate_minified_hud_assets() {
         let minified = minify_css(&raw);
         fs::write(out_path.join(out_name), minified)
             .unwrap_or_else(|e| panic!("failed writing {}: {}", out_name, e));
+    }
+
+    for page in ["downloads", "bookmarks", "history", "newtab", "settings", "blocked", "hud"] {
+        let rel = format!("ui/dist/{}.html", page);
+        println!("cargo:rerun-if-changed={}", rel);
+        if !Path::new(&rel).is_file() {
+            panic!(
+                "Missing React UI bundle '{}'. Run `pnpm --dir ui build` before building Rust.",
+                rel
+            );
+        }
     }
 }
 

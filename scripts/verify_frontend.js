@@ -4,10 +4,12 @@ const vm = require('vm');
 const { execFileSync } = require('child_process');
 
 function walkFiles(dir, exts) {
+  if (!fs.existsSync(dir)) return [];
   const out = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const fp = path.join(dir, entry.name);
     if (entry.isDirectory()) {
+      if (entry.name === 'node_modules' || entry.name === 'dist') continue;
       out.push(...walkFiles(fp, exts));
     } else if (exts.test(entry.name)) {
       out.push(fp);
@@ -25,7 +27,11 @@ for (const jsFile of jsTargets) {
   execFileSync(process.execPath, ['--check', jsFile], { stdio: 'inherit' });
 }
 
-const allSrcFiles = walkFiles('src', /\.(js|html|css|rs)$/i);
+const allSrcFiles = [
+  ...walkFiles('src', /\.(js|html|css|rs)$/i),
+  ...walkFiles(path.join('ui', 'src'), /\.(ts|tsx|css)$/i),
+  ...walkFiles(path.join('ui', 'entries'), /\.html$/i),
+];
 const emojiRegex = /[\u{1F000}-\u{1FAFF}\u2600-\u27BF\u231A-\u23FF\u2B50\uFE0F\u20E3]/gu;
 
 const emojiHits = [];
@@ -44,8 +50,11 @@ for (const file of allSrcFiles) {
       emojiHits.push(`${norm}:${idx + 1} -> ${JSON.stringify(emojiMatches)}`);
     }
 
-    if (norm.endsWith('.js') && (norm.startsWith('src/hud/') || norm.startsWith('src/pages/'))) {
-      if (/\.innerHTML\b/.test(line)) {
+    if (
+      (norm.endsWith('.js') && (norm.startsWith('src/hud/') || norm.startsWith('src/pages/'))) ||
+      ((norm.endsWith('.ts') || norm.endsWith('.tsx')) && norm.startsWith('ui/src/'))
+    ) {
+      if (/\.innerHTML\b|dangerouslySetInnerHTML\b/.test(line)) {
         innerHtmlHits.push(`${norm}:${idx + 1} -> ${line.trim()}`);
       }
 
@@ -71,19 +80,6 @@ for (const file of allSrcFiles) {
       }
     }
   });
-
-  if (norm === 'src/pages/settings.html' || norm === 'src/pages/newtab.html' || norm === 'src/pages/history.html' || norm === 'src/pages/bookmarks.html' || norm === 'src/pages/downloads.html') {
-    const seen = new Map();
-    for (const m of txt.matchAll(/\bid\s*=\s*"([^"]+)"/g)) {
-      const id = m[1];
-      seen.set(id, (seen.get(id) || 0) + 1);
-    }
-    for (const [id, count] of seen.entries()) {
-      if (count > 1) {
-        dupIdHits.push(`${norm}: id="${id}" appears ${count} times`);
-      }
-    }
-  }
 }
 
 const requiredTokensFile = path.join('src', 'hud', 'tokens.css');
@@ -91,7 +87,11 @@ if (!fs.existsSync(requiredTokensFile)) {
   console.error('MISSING_TOKENS_CSS:', requiredTokensFile);
   process.exit(1);
 }
-const allowedScalePx = new Set(['0', '0px', '2px', '3px', '4px', '5px', '6px', '7px', '8px', '9px', '10px', '10.5px', '11px', '11.5px', '12px', '12.5px', '13px', '13.5px', '14px', '14.5px', '15px', '16px', '18px', '20px', '42px', '44px', '50%', '999px']);
+const allowedScalePx = new Set([
+  '0', '0px', '2px', '3px', '4px', '5px', '6px', '7px', '8px', '9px',
+  '10px', '10.5px', '11px', '11.5px', '12px', '12.5px', '13px', '13.5px',
+  '14px', '14.5px', '15px', '16px', '18px', '20px', '42px', '44px', '50%', '999px',
+]);
 const cssTokenViolations = [];
 for (const cssFile of [path.join('src', 'hud', 'tokens.css')]) {
   const txt = fs.readFileSync(cssFile, 'utf8');
@@ -105,12 +105,9 @@ for (const cssFile of [path.join('src', 'hud', 'tokens.css')]) {
 
 const themeDriftViolations = [];
 const leakedDefaultHexRegex = /#(?:0c0e13|0d0f14|1c212d|151923)\b/i;
-for (const jsFile of jsTargets) {
+for (const jsFile of [...jsTargets, ...walkFiles(path.join('ui', 'src'), /\.(ts|tsx)$/i)]) {
   const norm = jsFile.replace(/\\/g, '/');
   const txt = fs.readFileSync(jsFile, 'utf8');
-  if ((norm === 'src/pages/settings.js' || norm === 'src/pages/newtab.js') && /\bisDefaultDark\b/.test(txt)) {
-    themeDriftViolations.push(`${norm}: forbidden isDefaultDark hardcoded branch`);
-  }
   const lines = txt.split(/\r?\n/);
   lines.forEach((line, idx) => {
     if (leakedDefaultHexRegex.test(line)) {
@@ -119,8 +116,64 @@ for (const jsFile of jsTargets) {
   });
 }
 
+// React UI bundle verification (ui/dist/*.html)
+const reactBundleErrors = [];
+const reactPages = ['downloads', 'bookmarks', 'history', 'newtab', 'settings', 'blocked', 'hud'];
+for (const page of reactPages) {
+  const distPath = path.join('ui', 'dist', `${page}.html`);
+  if (!fs.existsSync(distPath)) {
+    reactBundleErrors.push(`Missing React bundle: ${distPath} (run 'pnpm --dir ui build')`);
+    continue;
+  }
+  const html = fs.readFileSync(distPath, 'utf8');
+  if (page !== 'hud' && !html.includes('__FNX_PLATFORM__')) {
+    reactBundleErrors.push(`${distPath}: missing __FNX_PLATFORM__ placeholder`);
+  }
+  if (!html.includes('__FNX_BOOT_JSON__')) {
+    reactBundleErrors.push(`${distPath}: missing __FNX_BOOT_JSON__ placeholder`);
+  }
+  if (page === 'settings' && !html.includes('__FNX_SUPABASE_JSON__')) {
+    reactBundleErrors.push(`${distPath}: missing __FNX_SUPABASE_JSON__ placeholder`);
+  }
+  if (page === 'hud' && (!html.includes('__FNX_IPC_TOKEN_JSON__') || !html.includes('__FNX_BRIDGE_TOKEN_JSON__'))) {
+    reactBundleErrors.push(`${distPath}: missing __FNX_IPC_TOKEN_JSON__ / __FNX_BRIDGE_TOKEN_JSON__ placeholders`);
+  }
+  if (!html.includes('/user-fonts.css')) {
+    reactBundleErrors.push(`${distPath}: missing runtime /user-fonts.css import`);
+  }
+  if (!html.includes('<div id="root"></div>')) {
+    reactBundleErrors.push(`${distPath}: missing React #root mount node`);
+  }
+}
+
+// Guard against strict-mode TypeError: ui/src/*.ts(x) must never assign to read-only window properties
+// defined via exposeReadOnly/exposeBridge in content_agent.js or runtime.js.
+const readOnlyGlobals = new Set();
+for (const hudFile of [path.join('src', 'hud', 'content_agent.js'), path.join('src', 'hud', 'runtime.js')]) {
+  const txt = fs.readFileSync(hudFile, 'utf8');
+  for (const m of txt.matchAll(/expose(?:ReadOnly|Bridge)\(\s*['"]([a-zA-Z0-9_]+)['"]/g)) {
+    readOnlyGlobals.add(m[1]);
+  }
+}
+const readOnlyAssignHits = [];
+for (const uiFile of walkFiles(path.join('ui', 'src'), /\.(ts|tsx)$/i)) {
+  const norm = uiFile.replace(/\\/g, '/');
+  const lines = fs.readFileSync(uiFile, 'utf8').split(/\r?\n/);
+  lines.forEach((line, idx) => {
+    for (const m of line.matchAll(/\bwindow\.([a-zA-Z0-9_]+)\s*=(?!=)/g)) {
+      if (readOnlyGlobals.has(m[1])) {
+        readOnlyAssignHits.push(`${norm}:${idx + 1} assigns to read-only bridge window.${m[1]}`);
+      }
+    }
+  });
+}
+
 console.log('SYNTAX_CHECKED_JS=' + jsTargets.length);
 console.log('SCANNED_FILES=' + allSrcFiles.length);
+console.log('REACT_BUNDLES_VERIFIED=' + (reactPages.length - reactBundleErrors.length) + '/' + reactPages.length);
+reactBundleErrors.forEach((e) => console.error('REACT_BUNDLE_ERROR:', e));
+console.log('READONLY_BRIDGE_CONFLICTS=' + readOnlyAssignHits.length);
+readOnlyAssignHits.forEach((e) => console.error('READONLY_BRIDGE_CONFLICT:', e));
 console.log('EMOJI_COUNT=' + emojiHits.length);
 emojiHits.forEach((h) => console.error('EMOJI:', h));
 console.log('INNERHTML_COUNT=' + innerHtmlHits.length);
@@ -134,7 +187,7 @@ cssTokenViolations.forEach((v) => console.error('TOKEN_VIOLATION:', v));
 console.log('THEME_DRIFT_VIOLATIONS=' + themeDriftViolations.length);
 themeDriftViolations.forEach((v) => console.error('THEME_DRIFT:', v));
 
-// Runtime VM Boot Smoke Tests (catches ReferenceErrors / broken init paths in CI)
+// Runtime VM Boot Smoke Tests for HUD & Content Agent (catches ReferenceErrors in CI)
 const vmSmokeErrors = [];
 function runVmSmokeTests() {
   const i18nJs = fs.readFileSync(path.join('src', 'hud', 'i18n.js'), 'utf8');
@@ -234,94 +287,7 @@ function runVmSmokeTests() {
     return el;
   }
 
-  // 1. Settings page boot test
-  try {
-    const html = fs.readFileSync(path.join('src', 'pages', 'settings.html'), 'utf8');
-    const js = fs.readFileSync(path.join('src', 'pages', 'settings.js'), 'utf8');
-    const byId = new Map();
-    for (const m of html.matchAll(/\bid="([^"]+)"/g)) byId.set(m[1], makeEl('DIV', m[1]));
-    const uaBtns = ['default', 'desktop', 'mobile', 'custom'].map((ua) => { const b = makeEl('BUTTON', ''); b.setAttribute('data-ua', ua); return b; });
-    const wmBtns = ['multi', 'single'].map((wm) => { const b = makeEl('BUTTON', ''); b.setAttribute('data-wm', wm); return b; });
-    const doc = {
-      readyState: 'complete',
-      documentElement: makeEl('HTML', ''),
-      body: makeEl('BODY', ''),
-      title: '',
-      activeElement: null,
-      getElementById: (id) => byId.get(id) || null,
-      createElement: (t) => makeEl(t, ''),
-      createElementNS: (_ns, t) => makeEl(t, ''),
-      createTextNode: (t) => ({ nodeType: 3, textContent: String(t) }),
-      createDocumentFragment: () => makeEl('FRAGMENT', ''),
-      querySelector: (s) => (s.startsWith('#') ? byId.get(s.slice(1).split(/[\s.:[]/)[0]) || null : null),
-      querySelectorAll: (s) => (s === '#uaModeGroup .seg-btn' ? uaBtns : s === '#windowModeGroup .seg-btn' ? wmBtns : []),
-      addEventListener() {},
-    };
-    const boot = JSON.stringify({
-      config: { theme: 'dark', language: 'en', user_agent_mode: 'default', window_mode: 'multi', homepage: 'fynexo://newtab', default_zoom: 1.0 },
-      styles: { colors: { use_custom_colors: false }, topbar: {}, tabs: {}, address_bar: {}, newtab: {}, settings_page: {} },
-      active_theme: { bg: '#0b0d12', panel: '#1d222e', surface: '#141822', elevated: '#272d3d', fg: '#f3f5f9', secondary: '#b2bacd', muted: '#838ca3', accent: '#818cf8' },
-      themes: [{ id: 'dark', name: 'Obsidian', builtin: true, colors: { bg: '#0b0d12', panel: '#1d222e', surface: '#141822', elevated: '#272d3d', fg: '#f3f5f9', secondary: '#b2bacd', muted: '#838ca3', accent: '#818cf8' } }],
-      bookmarks: [], site_rules: [], adblock: { custom_blocked_domains: [], whitelisted_domains: [] }, keybinds: {},
-    });
-    const code = js.replace('__FNX_DEFAULTS__;', sharedDefaults + '\n' + i18nJs + '\n' + iconsJs).replace('__FNX_SUPABASE_JSON__', '{}').replace('__FNX_BOOT_JSON__', boot);
-    const sb = { window: null, document: doc, location: { hash: '', href: 'http://fynexo.localhost/settings' }, history: { replaceState() {} }, navigator: { userAgent: 'Chrome/134' }, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, console, setTimeout, clearTimeout, URL, encodeURIComponent, decodeURIComponent, requestAnimationFrame: (fn) => fn() };
-    sb.window = sb; sb.window.addEventListener = () => {}; sb.window.scrollTo = () => {}; sb.window.ipc = { postMessage() {} };
-    vm.runInNewContext(code, sb);
-    const activeUa = uaBtns.filter((b) => b.classList.contains('active')).map((b) => b.dataset.ua);
-    if (activeUa.length !== 1 || activeUa[0] !== 'default') throw new Error('Expected activeUa=["default"], got ' + JSON.stringify(activeUa));
-    if (byId.get('selInterfaceLang').value !== 'en') throw new Error('Expected selInterfaceLang="en", got ' + byId.get('selInterfaceLang').value);
-    if (byId.get('inputHomepage').value !== 'fynexo://newtab') throw new Error('Expected inputHomepage="fynexo://newtab"');
-  } catch (e) {
-    vmSmokeErrors.push('settings.js boot: ' + (e && e.stack ? e.stack.split('\n')[0] : String(e)));
-  }
-
-  // 2. NewTab page boot test
-  try {
-    const html = fs.readFileSync(path.join('src', 'pages', 'newtab.html'), 'utf8');
-    const js = fs.readFileSync(path.join('src', 'pages', 'newtab.js'), 'utf8');
-    const byId = new Map();
-    for (const m of html.matchAll(/\bid="([^"]+)"/g)) byId.set(m[1], makeEl('DIV', m[1]));
-    const docEl = makeEl('HTML', '');
-    const doc = {
-      readyState: 'complete',
-      documentElement: docEl,
-      body: makeEl('BODY', ''),
-      title: '',
-      activeElement: null,
-      getElementById: (id) => byId.get(id) || null,
-      createElement: (t) => makeEl(t, ''),
-      createElementNS: (_ns, t) => makeEl(t, ''),
-      createTextNode: (t) => ({ nodeType: 3, textContent: String(t) }),
-      createDocumentFragment: () => makeEl('FRAGMENT', ''),
-      querySelector: (s) => (s.startsWith('#') ? byId.get(s.slice(1).split(/[\s.:[]/)[0]) || null : null),
-      querySelectorAll: (s) => {
-        const attrMatch = typeof s === 'string' && s.match(/^\[([a-z0-9-]+)\]$/i);
-        if (attrMatch && docEl.getAttribute(attrMatch[1]) !== null) return [docEl];
-        return [];
-      },
-      addEventListener() {},
-    };
-    const boot = JSON.stringify({
-      config: { theme: 'dark', language: 'en', search_engine: 'google' },
-      styles: { colors: { use_custom_colors: false }, newtab: { show_clock: true, show_shortcuts: true, show_history: true } },
-      active_theme: { bg: '#0b0d12', panel: '#1d222e', surface: '#141822', elevated: '#272d3d', fg: '#f3f5f9', secondary: '#b2bacd', muted: '#838ca3', accent: '#818cf8' },
-      bookmarks: [{ title: 'GitHub', url: 'https://github.com' }],
-      history: [{ title: 'GitHub', url: 'https://github.com', visited_at: 1700000000 }],
-    });
-    const code = js.replace('__FNX_DEFAULTS__;', sharedDefaults + '\n' + i18nJs + '\n' + iconsJs).replace('__FNX_BOOT_JSON__', boot);
-    const sb = { window: null, document: doc, location: { hash: '', href: 'http://fynexo.localhost/newtab' }, navigator: { userAgent: 'Chrome/134' }, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, console, setTimeout, clearTimeout, setInterval: () => 1, clearInterval() {}, URL, encodeURIComponent, decodeURIComponent, requestAnimationFrame: (fn) => fn() };
-    sb.window = sb; sb.window.addEventListener = () => {}; sb.window.ipc = { postMessage() {} };
-    vm.runInNewContext(code, sb);
-    if (docEl.textContent) throw new Error('documentElement.textContent was clobbered during newtab boot: ' + JSON.stringify(docEl.textContent));
-    if (docEl.style._props['--nt-surface'] !== '#1d222e') throw new Error('Expected --nt-surface mapped to panel #1d222e, got ' + docEl.style._props['--nt-surface']);
-    if (docEl.style._props['--nt-on-accent'] !== '#0b0e17') throw new Error('Expected --nt-on-accent=#0b0e17, got ' + docEl.style._props['--nt-on-accent']);
-  } catch (e) {
-    vmSmokeErrors.push('newtab.js boot: ' + (e && e.stack ? e.stack.split('\n')[0] : String(e)));
-  }
-
-  // 3. Assembled ContentTab agent (with REAL scriptforge.js + extensions.js + force_dark.js)
-  //    Catches cross-module ReferenceErrors (missing vars/helpers) and verifies keybinds & gestures.
+  // 1. Assembled ContentTab agent (with REAL scriptforge.js + extensions.js + force_dark.js)
   try {
     const js = fs.readFileSync(path.join('src', 'hud', 'content_agent.js'), 'utf8');
     const sfJs = fs.readFileSync(path.join('src', 'hud', 'scriptforge.js'), 'utf8');
@@ -393,7 +359,6 @@ function runVmSmokeTests() {
     fireKd({ key: 'W', ctrlKey: true, shiftKey: true });
     fireKd({ key: 'O', ctrlKey: true, shiftKey: true });
     fireKd({ key: 'F6' });
-    // Trigger Mouse Gesture right-click mousedown (catches missing isEventInsideHud / triggerProgress)
     (docListeners.mousedown || []).concat(winListeners.mousedown || []).forEach((fn) =>
       fn({ button: 2, buttons: 2, clientX: 200, clientY: 200, shiftKey: false, target: bodyEl, composedPath: () => [bodyEl], preventDefault() {}, stopPropagation() {} }),
     );
@@ -413,7 +378,7 @@ function runVmSmokeTests() {
     vmSmokeErrors.push('content_agent.js assembled boot: ' + (e && e.stack ? e.stack.split('\n')[0] : String(e)));
   }
 
-  // 4. Assembled runtime.js full syntax, placeholder & HudShell boot smoke check
+  // 2. Assembled runtime.js full syntax, placeholder & HudShell boot smoke check
   try {
     const rtJs = fs.readFileSync(path.join('src', 'hud', 'runtime.js'), 'utf8');
     const sfJs = fs.readFileSync(path.join('src', 'hud', 'scriptforge.js'), 'utf8');
@@ -512,72 +477,21 @@ function runVmSmokeTests() {
   } catch (e) {
     vmSmokeErrors.push('runtime.js assembled boot: ' + (e && e.stack ? e.stack.split('\n')[0] : String(e)));
   }
-  // 5. Internal management pages (bookmarks, history, downloads) VM boot smoke checks
-  ['bookmarks', 'history', 'downloads'].forEach((pageName) => {
-    try {
-      const html = fs.readFileSync(path.join('src', 'pages', pageName + '.html'), 'utf8');
-      const pageJs = fs.readFileSync(path.join('src', 'pages', pageName + '.js'), 'utf8');
-      const byId = new Map();
-      for (const m of html.matchAll(/\bid="([^"]+)"/g)) {
-        const el = makeEl('DIV', m[1]);
-        el.options = [{ textContent: '' }, { textContent: '' }, { textContent: '' }];
-        byId.set(m[1], el);
-      }
-      const doc = {
-        readyState: 'complete',
-        documentElement: makeEl('HTML', ''),
-        body: makeEl('BODY', ''),
-        title: '',
-        activeElement: null,
-        getElementById: (id) => byId.get(id) || null,
-        createElement: (t) => makeEl(t, ''),
-        createElementNS: (_ns, t) => makeEl(t, ''),
-        createTextNode: (t) => ({ nodeType: 3, textContent: String(t) }),
-        createDocumentFragment: () => makeEl('FRAGMENT', ''),
-        querySelector: (s) => (s.startsWith('#') ? byId.get(s.slice(1).split(/[\s.:[]/)[0]) || null : null),
-        querySelectorAll: () => [],
-        addEventListener() {},
-      };
-      const bootJson = JSON.stringify({
-        config: { language: 'zh', search_engine: 'google' },
-        styles: { colors: {}, tokens: {} },
-        active_theme: { bg: '#0c0e13', fg: '#eceff6', accent: '#818cf8' },
-        bookmarks: [],
-        history: [],
-        recent_searches: [],
-        downloads: [],
-      });
-      const code = pageJs
-        .replace('__FNX_DEFAULTS__;', sharedDefaults + '\n' + i18nJs)
-        .replace('__FNX_BOOT_JSON__', bootJson);
-      const sb = {
-        window: null,
-        document: doc,
-        location: { hash: '', href: 'http://fynexo.localhost/' + pageName },
-        history: { replaceState() {} },
-        navigator: { userAgent: 'Chrome/134' },
-        localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
-        console,
-        setTimeout,
-        clearTimeout,
-        URL,
-        encodeURIComponent,
-        decodeURIComponent,
-        requestAnimationFrame: (fn) => fn(),
-      };
-      sb.window = sb;
-      sb.window.addEventListener = () => {};
-      sb.window.ipc = { postMessage() {} };
-      vm.runInNewContext(code, sb, { filename: pageName + '.js' });
-    } catch (e) {
-      vmSmokeErrors.push(pageName + '.js boot: ' + (e && e.stack ? e.stack.split('\n')[0] : String(e)));
-    }
-  });
 }
 runVmSmokeTests();
 console.log('VM_SMOKE_ERRORS=' + vmSmokeErrors.length);
 vmSmokeErrors.forEach((v) => console.error('VM_SMOKE_ERROR:', v));
 
-if (emojiHits.length || innerHtmlHits.length || dupIdHits.length || dynamicEvalHits.length || cssTokenViolations.length || themeDriftViolations.length || vmSmokeErrors.length) {
+if (
+  emojiHits.length ||
+  innerHtmlHits.length ||
+  dupIdHits.length ||
+  dynamicEvalHits.length ||
+  cssTokenViolations.length ||
+  themeDriftViolations.length ||
+  reactBundleErrors.length ||
+  readOnlyAssignHits.length ||
+  vmSmokeErrors.length
+) {
   process.exit(1);
 }

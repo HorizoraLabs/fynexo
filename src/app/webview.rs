@@ -566,6 +566,7 @@ pub fn build_tab_webview(
         resolved_ua,
         default_zoom,
         allow_devtools,
+        prefer_dark,
     ) = {
         let mut st = app_state.lock_safe();
         let _ = st.reload_if_changed();
@@ -573,6 +574,7 @@ pub fn build_tab_webview(
         let script = hud::generate_hud_script_for_role(&st, Some(&initial_tabs), role);
         let zoom = effective_zoom_for_url(&st, target_url);
         let incog = st.config.incognito || tm_incog || tab_is_private;
+        let dark = st.prefers_dark_color_scheme();
         (
             script,
             st.boot_hw_accel,
@@ -587,6 +589,7 @@ pub fn build_tab_webview(
             st.config.resolved_user_agent(),
             zoom,
             cfg!(debug_assertions) || st.config.allow_page_eval,
+            dark,
         )
     };
     #[cfg(not(target_os = "windows"))]
@@ -604,8 +607,13 @@ pub fn build_tab_webview(
         )
     };
 
+    #[cfg(target_os = "windows")]
+    let bg_rgba = if prefer_dark { (17, 19, 24, 255) } else { (247, 248, 251, 255) };
+    #[cfg(not(target_os = "windows"))]
+    let bg_rgba = (17, 19, 24, 255);
+
     let mut builder = WebViewBuilder::new_with_web_context(web_context)
-        .with_background_color((12, 14, 19, 255))
+        .with_background_color(bg_rgba)
         .with_visible(launch.visible)
         .with_incognito(incognito)
         .with_back_forward_navigation_gestures(true);
@@ -619,7 +627,8 @@ pub fn build_tab_webview(
         let args = windows_browser_args(boot_hw_accel, &boot_proxy_mode, &boot_proxy_server, boot_parallel_downloads);
         builder = builder
             .with_additional_browser_args(&args)
-            .with_browser_extensions_enabled(boot_chrome_ext);
+            .with_browser_extensions_enabled(boot_chrome_ext)
+            .with_theme(if prefer_dark { wry::Theme::Dark } else { wry::Theme::Light });
     }
 
     // Intercept New Window Requests (target="_blank", window.open):
@@ -1035,11 +1044,13 @@ pub fn build_tab_webview(
                 &tabs_for_ipc,
                 &proxy_for_ipc,
             );
-        })
-        .with_url(&initial_url);
+        });
 
     #[cfg(target_os = "windows")]
     let webview = {
+        // Defer initial navigation on Windows until color scheme, adblock, UA, and
+        // downloads/permissions handlers are attached so the very first HTTP request
+        // inherits the active dark/light preference and adblock rules with zero flash.
         let wv = builder
             .with_bounds(physical_bounds_rect(launch.init_bounds))
             .build_as_child(window)?;
@@ -1051,7 +1062,7 @@ pub fn build_tab_webview(
     #[cfg(not(target_os = "windows"))]
     let webview = {
         let _ = launch.init_bounds;
-        builder.build(window)?
+        builder.with_url(&initial_url).build(window)?
     };
 
     let tab_id_for_win = Arc::clone(&bound_tab_id);
@@ -1062,6 +1073,7 @@ pub fn build_tab_webview(
 
     #[cfg(target_os = "windows")]
     {
+        adblock::apply_windows_color_scheme(&webview, prefer_dark);
         adblock::attach_windows_adblock(&webview, &adblock_cfg, Arc::clone(&page_host));
         if resolved_ua.is_some() {
             adblock::apply_windows_user_agent(&webview, resolved_ua.as_deref());
@@ -1077,8 +1089,6 @@ pub fn build_tab_webview(
         super::downloads::attach_windows_downloads(&webview, Arc::clone(app_state), proxy_for_win.clone());
         super::downloads::attach_windows_permissions(&webview, Arc::clone(app_state));
         super::downloads::attach_windows_fullscreen(&webview, win_id, proxy_for_win);
-        let prefer_dark = app_state.lock_safe().prefers_dark_color_scheme();
-        adblock::apply_windows_color_scheme(&webview, prefer_dark);
         adblock::attach_windows_accelerators(
             &webview,
             win_id,
@@ -1086,8 +1096,13 @@ pub fn build_tab_webview(
             Arc::clone(tab_manager),
             event_proxy.clone(),
         );
+        if (default_zoom - 1.0).abs() > 0.01 {
+            let _ = webview.zoom(default_zoom);
+        }
+        let _ = webview.load_url(&initial_url);
     }
 
+    #[cfg(not(target_os = "windows"))]
     if (default_zoom - 1.0).abs() > 0.01 {
         let _ = webview.zoom(default_zoom);
     }
@@ -1212,11 +1227,9 @@ pub fn build_hud_webview(
     tab_manager: &Arc<Mutex<TabManager>>,
     event_proxy: &EventLoopProxy<UserEvent>,
 ) -> Result<(wry::WebView, Vec<HudRegionRectLogical>), Box<dyn Error>> {
-    let initial_tabs = tab_manager.lock_safe().get_state();
-    let (incognito, boot_hw_accel, boot_chrome_ext, boot_proxy_mode, boot_proxy_server, boot_parallel_downloads, allow_devtools, hud_script) = {
+    let (incognito, boot_hw_accel, boot_chrome_ext, boot_proxy_mode, boot_proxy_server, boot_parallel_downloads, allow_devtools, hud_prefer_dark) = {
         let mut st = app_state.lock_safe();
         let _ = st.reload_if_changed();
-        let script = hud::generate_hud_script_for_role(&st, Some(&initial_tabs), hud::HudRole::HudShell);
         (
             st.config.incognito || incognito_window,
             st.boot_hw_accel,
@@ -1225,7 +1238,7 @@ pub fn build_hud_webview(
             st.boot_proxy_server.clone(),
             st.boot_parallel_downloads,
             cfg!(debug_assertions) || st.config.allow_page_eval,
-            script,
+            st.prefers_dark_color_scheme(),
         )
     };
 
@@ -1233,7 +1246,8 @@ pub fn build_hud_webview(
         .with_transparent(true)
         .with_background_color((0, 0, 0, 0))
         .with_visible(true)
-        .with_incognito(incognito);
+        .with_incognito(incognito)
+        .with_theme(if hud_prefer_dark { wry::Theme::Dark } else { wry::Theme::Light });
 
     let args = windows_browser_args(boot_hw_accel, &boot_proxy_mode, &boot_proxy_server, boot_parallel_downloads);
     builder = builder
@@ -1252,6 +1266,8 @@ pub fn build_hud_webview(
 
     builder = builder.with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny);
 
+    let state_for_hud_proto = Arc::clone(app_state);
+    let tabs_for_hud_proto = Arc::clone(tab_manager);
     builder = builder.with_custom_protocol("fynexo".to_string(), move |_id, req| {
         let host = req.uri().host().unwrap_or("");
         let path = req.uri().path();
@@ -1260,12 +1276,18 @@ pub fn build_hud_webview(
         }
         let route = super::security::resolve_internal_route(host, path);
         if route == Some("hud") {
+            let cur_tabs = tabs_for_hud_proto.lock_safe().get_state();
+            let html = {
+                let mut st = state_for_hud_proto.lock_safe();
+                let _ = st.reload_if_changed();
+                hud::hud_react_html(&st, Some(&cur_tabs))
+            };
             wry::http::Response::builder()
                 .header("Content-Type", "text/html; charset=utf-8")
                 .header("X-Content-Type-Options", "nosniff")
                 .header("Content-Security-Policy", CSP_HUD)
                 .header("Cache-Control", "no-store")
-                .body(std::borrow::Cow::Borrowed(hud::hud_shell_html().as_bytes()))
+                .body(std::borrow::Cow::Owned(html.into_bytes()))
                 .unwrap_or_else(|_| wry::http::Response::new(std::borrow::Cow::Borrowed(&b""[..])))
         } else {
             wry::http::Response::builder()
@@ -1282,7 +1304,6 @@ pub fn build_hud_webview(
 
     let builder = builder
         .with_devtools(allow_devtools)
-        .with_initialization_script_for_main_only(&hud_script, true)
         .with_ipc_handler(move |req| {
             let origin = req.uri().to_string();
             handle_ipc_message(
@@ -1302,6 +1323,8 @@ pub fn build_hud_webview(
     let wv = builder
         .with_bounds(physical_bounds(win_size.width, win_size.height))
         .build_as_child(window)?;
+    let hud_prefer_dark = app_state.lock_safe().prefers_dark_color_scheme();
+    adblock::apply_windows_color_scheme(&wv, hud_prefer_dark);
     adblock::capture_default_windows_ua(&wv);
     adblock::attach_windows_accelerators(
         &wv,
