@@ -172,19 +172,19 @@ export const DownloadsApp: React.FC = () => {
          {/* Header */}
          <header className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-               <div className="flex h-9 w-9 items-center justify-center rounded-[var(--r-md)] border border-[var(--fnx-hairline)] bg-[var(--fnx-surface)] text-(--fnx-accent)">
+               <div className="flex h-9 w-9 items-center justify-center rounded-[var(--r-md)] border border-[var(--fnx-hairline)] bg-(--fnx-surface) text-(--fnx-accent)">
                   <Download className="h-[18px] w-[18px]" />
                </div>
                <div>
                   <div className="flex items-center gap-2">
-                     <h1 className="text-[var(--t-xl)] font-semibold tracking-tight text-[var(--fnx-fg)]">
+                     <h1 className="text-[var(--t-xl)] font-semibold tracking-tight text-(--fnx-fg)">
                         {zh ? '下载管理' : 'Downloads'}
                      </h1>
-                     <span className="rounded-full border border-[var(--fnx-hairline)] bg-[var(--fnx-surface)] px-2 py-0.5 font-mono text-[var(--t-2xs)] text-[var(--fnx-muted)]">
+                     <span className="rounded-full border border-[var(--fnx-hairline)] bg-(--fnx-surface) px-2 py-0.5 font-mono text-[var(--t-2xs)] text-(--fnx-muted)">
                         {downloads.length}
                      </span>
                   </div>
-                  <p className="text-[var(--t-xs)] text-[var(--fnx-muted)]">
+                  <p className="text-[var(--t-xs)] text-(--fnx-muted)">
                      {zh
                         ? '管理进行中的分片加速任务与历史下载记录'
                         : 'Manage active downloads, pause or resume, and locate saved files'}
@@ -233,7 +233,7 @@ export const DownloadsApp: React.FC = () => {
          <form
             onSubmit={handleTurboSubmit}
             data-fnx="downloads-turbo-bar"
-            className="flex flex-col gap-2 rounded-(--r-lg) border border-[var(--fnx-hairline)] bg-[var(--fnx-panel)] p-3 sm:flex-row sm:items-center"
+            className="flex flex-col gap-2 rounded-(--r-lg) border border-[var(--fnx-hairline)] bg-(--fnx-panel) p-3 sm:flex-row sm:items-center"
          >
             <div className="relative flex-1">
                <Zap className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-(--fnx-accent)" />
@@ -285,7 +285,7 @@ export const DownloadsApp: React.FC = () => {
                ))}
             </div>
             <div className="relative w-full sm:w-64">
-               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--fnx-muted)]" />
+               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-(--fnx-muted)" />
                <Input
                   ref={searchRef}
                   value={query}
@@ -300,7 +300,7 @@ export const DownloadsApp: React.FC = () => {
                      type="button"
                      onClick={() => setQuery('')}
                      aria-label={zh ? '清除搜索' : 'Clear search'}
-                     className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-[var(--fnx-muted)] hover:text-[var(--fnx-fg)] cursor-pointer"
+                     className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-(--fnx-muted) hover:text-(--fnx-fg) cursor-pointer"
                   >
                      <X className="h-3.5 w-3.5" />
                   </button>
@@ -311,9 +311,9 @@ export const DownloadsApp: React.FC = () => {
          {/* Downloads List */}
          <div data-fnx="downloads-list" className="flex flex-col gap-2.5">
             {filtered.length === 0 ? (
-               <div className="flex flex-col items-center justify-center rounded-(--r-lg) border border-dashed border-[var(--fnx-hairline)] bg-[var(--fnx-surface)]/50 px-6 py-14 text-center">
-                  <Download className="mb-3 h-7 w-7 text-[var(--fnx-muted)] opacity-60" />
-                  <div className="text-[var(--t-md)] font-medium text-[var(--fnx-fg)]">
+               <div className="flex flex-col items-center justify-center rounded-(--r-lg) border border-dashed border-[var(--fnx-hairline)] bg-(--fnx-surface)/50 px-6 py-14 text-center">
+                  <Download className="mb-3 h-7 w-7 text-(--fnx-muted) opacity-60" />
+                  <div className="text-[var(--t-md)] font-medium text-(--fnx-fg)">
                      {query
                         ? zh
                            ? '没有找到匹配的下载记录'
@@ -322,7 +322,7 @@ export const DownloadsApp: React.FC = () => {
                           ? '暂无下载记录'
                           : 'No downloads yet'}
                   </div>
-                  <p className="mt-1 text-[var(--t-xs)] text-[var(--fnx-muted)]">
+                  <p className="mt-1 text-[var(--t-xs)] text-(--fnx-muted)">
                      {zh
                         ? '在网页下载文件或上方粘贴直链后，任务会实时出现在这里。'
                         : 'Files you download from the web or queue above appear here.'}
@@ -373,24 +373,24 @@ export const DownloadsApp: React.FC = () => {
                   return (
                      <div
                         key={`${dl.id ?? 0}-${dl.name}-${dl.updated_at ?? idx}`}
-                        className="flex flex-col gap-2.5 rounded-(--r-lg) border border-[var(--fnx-hairline)] bg-[var(--fnx-panel)] p-3.5 transition-colors hover:border-[var(--fnx-hairline-hover)]"
+                        className="flex flex-col gap-2.5 rounded-(--r-lg) border border-[var(--fnx-hairline)] bg-(--fnx-panel) p-3.5 transition-colors hover:border-[var(--fnx-hairline-hover)]"
                      >
                         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                            <div className="flex min-w-0 items-start gap-3">
-                              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--r-md)] border border-[var(--fnx-hairline)] bg-[var(--fnx-surface)] text-[var(--fnx-secondary)]">
+                              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--r-md)] border border-[var(--fnx-hairline)] bg-(--fnx-surface) text-(--fnx-secondary)">
                                  <Download className="h-4 w-4" />
                               </div>
                               <div className="min-w-0 flex-1">
                                  <div className="flex flex-wrap items-center gap-2">
                                     <span
-                                       className="truncate text-[var(--t-sm)] font-medium text-[var(--fnx-fg)]"
+                                       className="truncate text-[var(--t-sm)] font-medium text-(--fnx-fg)"
                                        title={dl.name}
                                     >
                                        {dl.name}
                                     </span>
                                     {statusBadge}
                                  </div>
-                                 <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[var(--t-xs)] text-[var(--fnx-muted)]">
+                                 <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[var(--t-xs)] text-(--fnx-muted)">
                                     {isDownloading || isPaused ? (
                                        <span className="font-mono">
                                           {total > 0
@@ -573,7 +573,7 @@ export const DownloadsApp: React.FC = () => {
                         </div>
 
                         {(isDownloading || isPaused) && (
-                           <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--fnx-surface)]">
+                           <div className="h-1.5 w-full overflow-hidden rounded-full bg-(--fnx-surface)">
                               <div
                                  className={`h-full rounded-full transition-all duration-200 ${
                                     isPaused

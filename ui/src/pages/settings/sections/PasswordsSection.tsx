@@ -217,7 +217,7 @@ export const PasswordsSection: React.FC = () => {
 
          {/* Password Generator Drawer */}
          {showGenBox && (
-            <div className="mb-4 flex flex-wrap items-center gap-2 rounded-(--r-lg) border border-(--fnx-accent)/40 bg-[var(--fnx-panel)] p-3.5">
+            <div className="mb-4 flex flex-wrap items-center gap-2 rounded-(--r-lg) border border-(--fnx-accent)/40 bg-(--fnx-panel) p-3.5">
                <Input
                   readOnly
                   value={generatedPassword}
@@ -267,8 +267,8 @@ export const PasswordsSection: React.FC = () => {
 
          {/* Add / Edit Login Form */}
          {editing && (
-            <div className="mb-4 space-y-3 rounded-(--r-lg) border border-[var(--fnx-border-hover)] bg-[var(--fnx-panel)] p-4">
-               <div className="text-[13.5px] font-medium text-[var(--fnx-fg)]">
+            <div className="mb-4 space-y-3 rounded-(--r-lg) border border-[var(--fnx-border-hover)] bg-(--fnx-panel) p-4">
+               <div className="text-[13.5px] font-medium text-(--fnx-fg)">
                   {editId
                      ? zh
                         ? '编辑账号凭据'
@@ -369,7 +369,7 @@ export const PasswordsSection: React.FC = () => {
 
          {/* Search & List */}
          <div className="mb-3 relative">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--fnx-muted)]" />
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-(--fnx-muted)" />
             <Input
                value={query}
                onChange={(e) => setQuery(e.target.value)}
@@ -378,13 +378,13 @@ export const PasswordsSection: React.FC = () => {
             />
          </div>
 
-         <div className="space-y-2 rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3">
+         <div className="space-y-2 rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3">
             {!vaultLoaded ? (
-               <div className="py-6 text-center text-[12.5px] text-[var(--fnx-muted)]">
+               <div className="py-6 text-center text-[12.5px] text-(--fnx-muted)">
                   {zh ? '正在加载密码保险库…' : 'Loading saved logins...'}
                </div>
             ) : filtered.length === 0 ? (
-               <div className="py-8 text-center text-[13px] text-[var(--fnx-muted)]">
+               <div className="py-8 text-center text-[13px] text-(--fnx-muted)">
                   {zh ? '暂无已保存的登录账号。' : 'No saved logins found.'}
                </div>
             ) : (
@@ -393,20 +393,20 @@ export const PasswordsSection: React.FC = () => {
                   return (
                      <div
                         key={entry.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] px-3 py-2.5"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) px-3 py-2.5"
                      >
                         <div className="min-w-0 flex-1">
                            <div className="flex items-center gap-2">
-                              <span className="truncate text-[13px] font-medium text-[var(--fnx-fg)]">
+                              <span className="truncate text-[13px] font-medium text-(--fnx-fg)">
                                  {entry.title || entry.origin}
                               </span>
-                              <span className="truncate font-mono text-[11px] text-[var(--fnx-muted)]">
+                              <span className="truncate font-mono text-[11px] text-(--fnx-muted)">
                                  {entry.origin}
                               </span>
                            </div>
-                           <div className="mt-0.5 flex flex-wrap items-center gap-3 text-[12px] text-[var(--fnx-secondary)]">
+                           <div className="mt-0.5 flex flex-wrap items-center gap-3 text-[12px] text-(--fnx-secondary)">
                               <span>{entry.username || '—'}</span>
-                              <span className="font-mono text-[11.5px] text-[var(--fnx-muted)]">
+                              <span className="font-mono text-[11.5px] text-(--fnx-muted)">
                                  {revealed
                                     ? entry.password || ''
                                     : '••••••••••••'}
@@ -509,11 +509,11 @@ export const PasswordsSection: React.FC = () => {
                      ? '永不保存密码的站点'
                      : 'Never save passwords for these sites'}
                </GroupLabel>
-               <div className="flex flex-wrap gap-1.5 rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
+               <div className="flex flex-wrap gap-1.5 rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
                   {vaultNeverHosts.map((host) => (
                      <span
                         key={host}
-                        className="inline-flex items-center gap-1.5 rounded-[var(--r-sm)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] px-2 py-0.5 font-mono text-[11.5px] text-[var(--fnx-fg)]"
+                        className="inline-flex items-center gap-1.5 rounded-[var(--r-sm)] border border-(--fnx-border) bg-(--fnx-surface) px-2 py-0.5 font-mono text-[11.5px] text-(--fnx-fg)"
                      >
                         <span>{host}</span>
                         <button
@@ -521,7 +521,7 @@ export const PasswordsSection: React.FC = () => {
                            onClick={() =>
                               sendIpc({ type: 'VAULT_REMOVE_NEVER_HOST', host })
                            }
-                           className="cursor-pointer text-[var(--fnx-muted)] hover:text-[#f87171]"
+                           className="cursor-pointer text-(--fnx-muted) hover:text-[#f87171]"
                         >
                            ×
                         </button>

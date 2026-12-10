@@ -216,9 +216,9 @@ export const KeybindsSection: React.FC = () => {
                return (
                   <div
                      key={item.key}
-                     className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-panel)] px-3 py-2.5"
+                     className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-panel) px-3 py-2.5"
                   >
-                     <span className="truncate text-[13px] text-[var(--fnx-fg)]">
+                     <span className="truncate text-[13px] text-(--fnx-fg)">
                         {zh ? item.zh : item.en}
                      </span>
                      <div className="flex shrink-0 items-center gap-1.5">
@@ -230,7 +230,7 @@ export const KeybindsSection: React.FC = () => {
                            className={`inline-flex h-7 min-w-[84px] cursor-pointer items-center justify-center rounded-[var(--r-sm)] border px-2 font-mono text-[11.5px] transition-colors ${
                               isRec
                                  ? 'border-(--fnx-accent) bg-[var(--fnx-accent-bg)] text-(--fnx-accent)'
-                                 : 'border-[var(--fnx-border)] bg-[var(--fnx-surface)] text-[var(--fnx-fg)] hover:border-[var(--fnx-border-hover)]'
+                                 : 'border-(--fnx-border) bg-(--fnx-surface) text-(--fnx-fg) hover:border-[var(--fnx-border-hover)]'
                            }`}
                         >
                            {isRec
@@ -255,7 +255,7 @@ export const KeybindsSection: React.FC = () => {
                                        : `Reset to default: ${defVal}`,
                                  );
                               }}
-                              className="cursor-pointer rounded p-1 text-[var(--fnx-muted)] hover:bg-[var(--fnx-hover)] hover:text-[var(--fnx-fg)]"
+                              className="cursor-pointer rounded p-1 text-(--fnx-muted) hover:bg-[var(--fnx-hover)] hover:text-(--fnx-fg)"
                               title={
                                  zh
                                     ? `恢复默认：${defVal}`
@@ -276,17 +276,17 @@ export const KeybindsSection: React.FC = () => {
                ? '内置浏览器标准快捷键'
                : 'Built-in Standard Browser Shortcuts'}
          </GroupLabel>
-         <div className="grid grid-cols-1 gap-2 rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5 sm:grid-cols-2">
+         <div className="grid grid-cols-1 gap-2 rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5 sm:grid-cols-2">
             {BUILTIN_SHORTCUTS.map((s) => (
                <div
                   key={s.keys}
                   className="flex items-center justify-between gap-2 text-[12.5px]"
                >
-                  <span className="inline-flex items-center gap-1.5 text-[var(--fnx-secondary)]">
-                     <Keyboard className="h-3.5 w-3.5 text-[var(--fnx-muted)]" />
+                  <span className="inline-flex items-center gap-1.5 text-(--fnx-secondary)">
+                     <Keyboard className="h-3.5 w-3.5 text-(--fnx-muted)" />
                      {zh ? s.zh : s.en}
                   </span>
-                  <kbd className="rounded border border-[var(--fnx-border)] bg-[var(--fnx-surface)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--fnx-fg)]">
+                  <kbd className="rounded border border-(--fnx-border) bg-(--fnx-surface) px-1.5 py-0.5 font-mono text-[11px] text-(--fnx-fg)">
                      {s.keys}
                   </kbd>
                </div>

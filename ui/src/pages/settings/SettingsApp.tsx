@@ -227,7 +227,9 @@ export const SettingsApp: React.FC = () => {
 
    // Apply theme & tokens live
    useEffect(() => {
-      const schedMode = String(config.theme_schedule_mode || 'system').toLowerCase();
+      const schedMode = String(
+         config.theme_schedule_mode || 'system',
+      ).toLowerCase();
       const activeTheme =
          schedMode === 'manual'
             ? (payload.themes?.find((t) => t.id === config.theme)?.colors ??
@@ -534,9 +536,9 @@ export const SettingsApp: React.FC = () => {
       );
       if (items.length === 0) return null;
       return (
-         <div className="mb-3">
+         <div className="mb-4">
             {group !== 'bottom' && (
-               <div className="mb-1 px-2.5 text-[10.5px] font-semibold tracking-wider text-[var(--fnx-muted)] uppercase">
+               <div className="mb-1.5 px-2.5 text-[11.5px] font-medium text-(--fnx-faint)">
                   {zh ? titleZh : titleEn}
                </div>
             )}
@@ -558,18 +560,22 @@ export const SettingsApp: React.FC = () => {
                            setActiveSection(item.id);
                            if (searchQuery) setSearchQuery('');
                         }}
-                        className={`flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--r-md)] px-2.5 py-2 text-left text-[13px] font-medium transition-colors ${
+                        className={`flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--r-md)] px-2.5 py-1.5 text-left text-[13px] transition-colors ${
                            active
-                              ? 'bg-[var(--fnx-accent-bg)] text-(--fnx-accent)'
-                              : 'text-[var(--fnx-secondary)] hover:bg-[var(--fnx-hover)] hover:text-[var(--fnx-fg)]'
+                              ? 'bg-[var(--fnx-hover)] font-medium text-(--fnx-fg)'
+                              : 'font-normal text-(--fnx-secondary) hover:bg-[var(--fnx-hover)]/65 hover:text-(--fnx-fg)'
                         }`}
                      >
-                        <Icon className="h-4 w-4 shrink-0" />
+                        <Icon
+                           className={`h-4 w-4 shrink-0 ${
+                              active ? 'text-(--fnx-accent)' : 'opacity-75'
+                           }`}
+                        />
                         <span className="flex-1 truncate">
                            {zh ? item.labelZh : item.labelEn}
                         </span>
                         {badge !== null && badge > 0 && (
-                           <span className="rounded-full bg-[var(--fnx-surface)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--fnx-muted)]">
+                           <span className="rounded-full bg-(--fnx-surface) px-1.5 py-0.5 font-mono text-[10.5px] text-(--fnx-muted)">
                               {badge}
                            </span>
                         )}
@@ -588,14 +594,14 @@ export const SettingsApp: React.FC = () => {
          <div
             id="__fynexo_settings_app__"
             data-fnx="settings-shell"
-            className="flex min-h-screen bg-[var(--fnx-bg)] text-[var(--fnx-fg)]"
+            className="flex min-h-screen bg-(--fnx-bg) text-(--fnx-fg)"
          >
             {/* Mobile header bar */}
-            <div className="fixed inset-x-0 top-0 z-30 flex h-12 items-center justify-between border-b border-[var(--fnx-border)] bg-[var(--fnx-panel)] px-3 md:hidden">
+            <div className="fixed inset-x-0 top-0 z-30 flex h-12 items-center justify-between border-b border-(--fnx-border) bg-(--fnx-panel) px-3 md:hidden">
                <button
                   type="button"
                   onClick={() => setMobileMenuOpen((v) => !v)}
-                  className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[var(--r-md)] text-[var(--fnx-fg)] hover:bg-[var(--fnx-hover)]"
+                  className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[var(--r-md)] text-(--fnx-fg) hover:bg-[var(--fnx-hover)]"
                   aria-label="Toggle navigation"
                >
                   {mobileMenuOpen ? (
@@ -613,7 +619,7 @@ export const SettingsApp: React.FC = () => {
             {/* Sidebar */}
             <aside
                data-fnx="settings-sidebar"
-               className={`fixed inset-y-0 left-0 z-40 flex w-[238px] shrink-0 flex-col border-r border-[var(--fnx-border)] bg-[var(--fnx-panel)] transition-transform md:sticky md:top-0 md:h-screen md:translate-x-0 ${
+               className={`fixed inset-y-0 left-0 z-40 flex w-[236px] shrink-0 flex-col border-r border-[var(--fnx-hairline)] bg-(--fnx-bg) transition-transform md:sticky md:top-0 md:h-screen md:translate-x-0 ${
                   mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
                }`}
             >
@@ -637,32 +643,32 @@ export const SettingsApp: React.FC = () => {
                            opacity="0.78"
                         />
                      </svg>
-                     <span className="text-[14px] font-semibold tracking-tight text-[var(--fnx-fg)]">
+                     <span className="text-[14px] font-semibold tracking-tight text-(--fnx-fg)">
                         {zh ? '偏好设置' : 'Preferences'}
                      </span>
                   </div>
 
                   {/* Search */}
                   <div className="relative mb-4">
-                     <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--fnx-muted)]" />
+                     <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-(--fnx-muted)" />
                      <input
                         ref={searchInputRef}
                         type="text"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
                         placeholder={zh ? '搜索设置…' : 'Search settings...'}
-                        className="h-8 w-full rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] pr-7 pl-8 text-[12.5px] text-[var(--fnx-fg)] placeholder:text-[var(--fnx-muted)] outline-none focus:border-(--fnx-accent)"
+                        className="h-8 w-full rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) pr-7 pl-8 text-[12.5px] text-(--fnx-fg) placeholder:text-(--fnx-muted) outline-none focus:border-(--fnx-accent)"
                      />
                      {searchQuery ? (
                         <button
                            type="button"
                            onClick={() => setSearchQuery('')}
-                           className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer text-[var(--fnx-muted)] hover:text-[var(--fnx-fg)]"
+                           className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer text-(--fnx-muted) hover:text-(--fnx-fg)"
                         >
                            ×
                         </button>
                      ) : (
-                        <kbd className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded border border-[var(--fnx-border)] bg-[var(--fnx-panel)] px-1 font-mono text-[10px] text-[var(--fnx-muted)]">
+                        <kbd className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded border border-(--fnx-border) bg-(--fnx-panel) px-1 font-mono text-[10px] text-(--fnx-muted)">
                            /
                         </kbd>
                      )}
@@ -670,7 +676,7 @@ export const SettingsApp: React.FC = () => {
 
                   <nav className="flex-1" aria-label="Settings sections">
                      {searchMatches && searchMatches.length === 0 ? (
-                        <div className="px-2 py-6 text-center text-[12px] text-[var(--fnx-muted)]">
+                        <div className="px-2 py-6 text-center text-[12px] text-(--fnx-muted)">
                            {zh ? '未找到匹配的设置项' : 'No matching sections'}
                         </div>
                      ) : (
@@ -686,7 +692,7 @@ export const SettingsApp: React.FC = () => {
                               '隐私与安全',
                               'Privacy & Shield',
                            )}
-                           <div className="mt-2 border-t border-[var(--fnx-border)] pt-2.5">
+                           <div className="mt-2 border-t border-(--fnx-border) pt-2.5">
                               {renderNavGroup('bottom', '扩展', 'Extensions')}
                            </div>
                         </>
@@ -694,7 +700,7 @@ export const SettingsApp: React.FC = () => {
                   </nav>
                </div>
 
-               <div className="border-t border-[var(--fnx-border)] px-4 py-2.5 font-mono text-[11px] text-[var(--fnx-muted)]">
+               <div className="border-t border-(--fnx-border) px-4 py-2.5 font-mono text-[11px] text-(--fnx-muted)">
                   {styles.tokens?.brand_name || 'Fynexo'} · v
                   {payload.app_version || '0.1.0'}
                </div>

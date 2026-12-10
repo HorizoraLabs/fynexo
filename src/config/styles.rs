@@ -55,11 +55,11 @@ fn default_topbar_layout() -> String {
 }
 
 fn default_bookmarks_bar() -> String {
-    "always".to_string()
+    "newtab".to_string()
 }
 
 fn default_titlebar_height() -> String {
-    "42px".to_string()
+    "38px".to_string()
 }
 
 fn default_true() -> bool {
@@ -361,9 +361,9 @@ impl Default for TopbarStyles {
             visible_on_desktop: true,
             visible_on_mobile: false,
             layout: "deck".to_string(),
-            bookmarks_bar: "always".to_string(),
-            height: "42px".to_string(),
-            titlebar_height: "44px".to_string(),
+            bookmarks_bar: "newtab".to_string(),
+            height: "38px".to_string(),
+            titlebar_height: "38px".to_string(),
             vertical_width: "216px".to_string(),
             vertical_side: default_vertical_side(),
             vertical_auto_expand: false,

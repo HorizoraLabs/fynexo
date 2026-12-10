@@ -262,7 +262,7 @@ export const ModesSection: React.FC = () => {
                      className={`cursor-pointer rounded-[var(--r-md)] border px-3 py-1.5 text-[12.5px] font-medium transition-colors ${
                         isSel
                            ? 'border-(--fnx-accent) bg-[var(--fnx-accent-bg)] text-(--fnx-accent)'
-                           : 'border-[var(--fnx-border)] bg-[var(--fnx-panel)] text-[var(--fnx-secondary)] hover:text-[var(--fnx-fg)]'
+                           : 'border-(--fnx-border) bg-(--fnx-panel) text-(--fnx-secondary) hover:text-(--fnx-fg)'
                      }`}
                   >
                      {zh
@@ -274,8 +274,8 @@ export const ModesSection: React.FC = () => {
          </div>
 
          {activeProfile && (
-            <div className="space-y-4 rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-4">
-               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--fnx-border)] pb-3">
+            <div className="space-y-4 rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-4">
+               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-(--fnx-border) pb-3">
                   <div className="grid flex-1 grid-cols-1 gap-2 sm:grid-cols-2">
                      <Input
                         value={activeProfile.name_zh || ''}
@@ -312,7 +312,7 @@ export const ModesSection: React.FC = () => {
 
                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                     <label className="mb-1 block text-[12px] font-medium text-[var(--fnx-secondary)]">
+                     <label className="mb-1 block text-[12px] font-medium text-(--fnx-secondary)">
                         {zh ? '绑定主题（可选）' : 'Override Theme (optional)'}
                      </label>
                      <Select
@@ -335,7 +335,7 @@ export const ModesSection: React.FC = () => {
                      </Select>
                   </div>
                   <div>
-                     <label className="mb-1 block text-[12px] font-medium text-[var(--fnx-secondary)]">
+                     <label className="mb-1 block text-[12px] font-medium text-(--fnx-secondary)">
                         {zh
                            ? '绑定顶栏布局（可选）'
                            : 'Override Layout (optional)'}
@@ -366,7 +366,7 @@ export const ModesSection: React.FC = () => {
                </div>
 
                <div>
-                  <label className="mb-1 block text-[12px] font-medium text-[var(--fnx-secondary)]">
+                  <label className="mb-1 block text-[12px] font-medium text-(--fnx-secondary)">
                      {zh
                         ? '自动触发域名（每行或逗号分隔，支持 *.example.com）'
                         : 'Auto-trigger domains (comma or newline separated, supports *.example.com)'}
@@ -374,7 +374,9 @@ export const ModesSection: React.FC = () => {
                   <textarea
                      key={`domains_${activeProfile.id}`}
                      rows={2}
-                     defaultValue={(activeProfile.auto_domains ?? []).join(', ')}
+                     defaultValue={(activeProfile.auto_domains ?? []).join(
+                        ', ',
+                     )}
                      onBlur={(e) => {
                         const list = e.target.value
                            .split(/[\n,]+/)
@@ -382,7 +384,7 @@ export const ModesSection: React.FC = () => {
                            .filter(Boolean);
                         updateProfile(activeProfile.id, { auto_domains: list });
                      }}
-                     className="w-full rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] p-2.5 font-mono text-[12px] text-[var(--fnx-fg)] outline-none focus:border-(--fnx-accent)"
+                     className="w-full rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) p-2.5 font-mono text-[12px] text-(--fnx-fg) outline-none focus:border-(--fnx-accent)"
                   />
                </div>
 
@@ -390,9 +392,9 @@ export const ModesSection: React.FC = () => {
                   {toggleFlags.map((flag) => (
                      <div
                         key={flag.key}
-                        className="flex items-center justify-between rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] px-3 py-2"
+                        className="flex items-center justify-between rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) px-3 py-2"
                      >
-                        <span className="text-[12.5px] text-[var(--fnx-fg)]">
+                        <span className="text-[12.5px] text-(--fnx-fg)">
                            {zh ? flag.zh : flag.en}
                         </span>
                         <Switch

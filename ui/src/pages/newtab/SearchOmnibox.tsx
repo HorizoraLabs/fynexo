@@ -502,8 +502,8 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
                   enterKeyHint="go"
                   placeholder={
                      zh
-                        ? `使用 ${activeEngine.name} 搜索，或输入网址、!bang、>命令...`
-                        : `Search ${activeEngine.name} or enter a web address...`
+                        ? `用 ${activeEngine.name} 搜索或输入网址`
+                        : `Search ${activeEngine.name} or enter address`
                   }
                   className="h-[var(--ctrl-md)] min-w-0 flex-1 bg-transparent text-[var(--t-md)] text-[var(--nt-fg)] placeholder:text-[var(--nt-faint)] outline-none"
                />
@@ -532,7 +532,7 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
                   type="button"
                   onClick={() => navigateWithQuery(value)}
                   title={zh ? '前往 (Enter)' : 'Go (Enter)'}
-                  className="inline-flex h-[var(--ctrl-md)] w-[var(--ctrl-md)] shrink-0 items-center justify-center rounded-[var(--r-md)] border border-[var(--nt-hairline)] bg-[var(--nt-elevated)] text-[var(--nt-dim)] hover:border-[var(--nt-accent)] hover:bg-[var(--nt-accent)] hover:text-[var(--nt-on-accent)] cursor-pointer transition-colors"
+                  className="inline-flex h-[var(--ctrl-md)] w-[var(--ctrl-md)] shrink-0 items-center justify-center rounded-[var(--r-md)] border border-transparent bg-transparent text-[var(--nt-faint)] hover:bg-[var(--nt-accent)] hover:text-[var(--nt-on-accent)] cursor-pointer transition-colors"
                >
                   <CornerDownLeft className="h-3.5 w-3.5" />
                </button>

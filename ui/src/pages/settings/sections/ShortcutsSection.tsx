@@ -96,7 +96,7 @@ export const ShortcutsSection: React.FC = () => {
          />
 
          {/* Add form */}
-         <div className="mb-4 grid grid-cols-1 gap-2 rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5 sm:grid-cols-[150px_1fr_120px_auto]">
+         <div className="mb-4 grid grid-cols-1 gap-2 rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5 sm:grid-cols-[150px_1fr_120px_auto]">
             <Input
                value={title}
                onChange={(e) => setTitle(e.target.value)}
@@ -133,9 +133,9 @@ export const ShortcutsSection: React.FC = () => {
          </div>
 
          {/* Bookmarks list */}
-         <div className="space-y-1.5 rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3">
+         <div className="space-y-1.5 rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3">
             {bookmarks.length === 0 ? (
-               <div className="py-8 text-center text-[13px] text-[var(--fnx-muted)]">
+               <div className="py-8 text-center text-[13px] text-(--fnx-muted)">
                   {zh
                      ? '暂无快捷方式，可在上方添加。'
                      : 'No shortcuts yet — add one above.'}
@@ -144,22 +144,22 @@ export const ShortcutsSection: React.FC = () => {
                bookmarks.map((bm) => (
                   <div
                      key={`${bm.url}_${bm.title}`}
-                     className="flex items-center justify-between gap-3 rounded-[var(--r-md)] border border-transparent px-2.5 py-2 transition-colors hover:border-[var(--fnx-border)] hover:bg-[var(--fnx-surface)]"
+                     className="flex items-center justify-between gap-3 rounded-[var(--r-md)] border border-transparent px-2.5 py-2 transition-colors hover:border-(--fnx-border) hover:bg-(--fnx-surface)"
                   >
                      <div className="flex min-w-0 flex-1 items-center gap-2.5">
                         <SiteEmblem url={bm.url} title={bm.title} size="sm" />
                         <div className="min-w-0 flex-1">
                            <div className="flex items-center gap-2">
-                              <span className="truncate text-[13px] font-medium text-[var(--fnx-fg)]">
+                              <span className="truncate text-[13px] font-medium text-(--fnx-fg)">
                                  {bm.title || bm.url}
                               </span>
                               {bm.folder && (
-                                 <span className="rounded bg-[var(--fnx-elevated)] px-1.5 py-0.5 text-[10.5px] text-[var(--fnx-secondary)]">
+                                 <span className="rounded bg-[var(--fnx-elevated)] px-1.5 py-0.5 text-[10.5px] text-(--fnx-secondary)">
                                     {bm.folder}
                                  </span>
                               )}
                            </div>
-                           <div className="truncate font-mono text-[11.5px] text-[var(--fnx-muted)]">
+                           <div className="truncate font-mono text-[11.5px] text-(--fnx-muted)">
                               {bm.url}
                            </div>
                         </div>
@@ -184,7 +184,7 @@ export const ShortcutsSection: React.FC = () => {
                               );
                            }}
                         >
-                           <Trash2 className="h-3.5 w-3.5 text-[var(--fnx-muted)] hover:text-[#f87171]" />
+                           <Trash2 className="h-3.5 w-3.5 text-(--fnx-muted) hover:text-[#f87171]" />
                         </Button>
                      </div>
                   </div>

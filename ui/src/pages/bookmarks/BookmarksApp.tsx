@@ -260,7 +260,7 @@ export const BookmarksApp: React.FC = () => {
          {/* Header */}
          <header className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-               <div className="flex h-9 w-9 items-center justify-center rounded-[var(--r-md)] border border-[var(--fnx-hairline)] bg-[var(--fnx-surface)] text-(--fnx-accent)">
+               <div className="flex h-9 w-9 items-center justify-center rounded-[var(--r-md)] border border-[var(--fnx-hairline)] bg-(--fnx-surface) text-(--fnx-accent)">
                   {section === 'bookmarks' ? (
                      <Bookmark className="h-[18px] w-[18px]" />
                   ) : (
@@ -268,7 +268,7 @@ export const BookmarksApp: React.FC = () => {
                   )}
                </div>
                <div>
-                  <h1 className="text-[var(--t-xl)] font-semibold tracking-tight text-[var(--fnx-fg)]">
+                  <h1 className="text-[var(--t-xl)] font-semibold tracking-tight text-(--fnx-fg)">
                      {section === 'bookmarks'
                         ? zh
                            ? '书签管理'
@@ -277,7 +277,7 @@ export const BookmarksApp: React.FC = () => {
                           ? '稍后阅读'
                           : 'Reading List'}
                   </h1>
-                  <p className="text-[var(--t-xs)] text-[var(--fnx-muted)]">
+                  <p className="text-[var(--t-xs)] text-(--fnx-muted)">
                      {section === 'bookmarks'
                         ? zh
                            ? '整理文件夹、拖拽排序，并与顶栏书签栏实时同步'
@@ -384,7 +384,7 @@ export const BookmarksApp: React.FC = () => {
             </div>
 
             <div className="relative w-full sm:w-72">
-               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--fnx-muted)]" />
+               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-(--fnx-muted)" />
                <Input
                   ref={searchRef}
                   value={query}
@@ -401,7 +401,7 @@ export const BookmarksApp: React.FC = () => {
                      type="button"
                      onClick={() => setQuery('')}
                      aria-label={zh ? '清除搜索' : 'Clear search'}
-                     className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-[var(--fnx-muted)] hover:text-[var(--fnx-fg)] cursor-pointer"
+                     className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-(--fnx-muted) hover:text-(--fnx-fg) cursor-pointer"
                   >
                      <X className="h-3.5 w-3.5" />
                   </button>
@@ -413,7 +413,7 @@ export const BookmarksApp: React.FC = () => {
          {formOpen && (
             <form
                onSubmit={handleSaveForm}
-               className="grid grid-cols-1 gap-2.5 rounded-(--r-lg) border border-(--fnx-accent)/45 bg-[var(--fnx-panel)] p-3.5 sm:grid-cols-12"
+               className="grid grid-cols-1 gap-2.5 rounded-(--r-lg) border border-(--fnx-accent)/45 bg-(--fnx-panel) p-3.5 sm:grid-cols-12"
             >
                <div className="sm:col-span-4">
                   <Input
@@ -479,8 +479,8 @@ export const BookmarksApp: React.FC = () => {
                      onClick={() => setActiveFolder('__all__')}
                      className={`flex items-center justify-between gap-2 rounded-[var(--r-md)] px-3 py-2 text-[var(--t-xs)] font-medium transition-colors cursor-pointer shrink-0 ${
                         activeFolder === '__all__'
-                           ? 'bg-[var(--fnx-accent-soft)] text-[var(--fnx-fg)] border border-(--fnx-accent)/40'
-                           : 'text-[var(--fnx-secondary)] hover:bg-[var(--fnx-hover)] border border-transparent'
+                           ? 'bg-[var(--fnx-accent-soft)] text-(--fnx-fg) border border-(--fnx-accent)/40'
+                           : 'text-(--fnx-secondary) hover:bg-[var(--fnx-hover)] border border-transparent'
                      }`}
                   >
                      <span className="flex items-center gap-2">
@@ -496,8 +496,8 @@ export const BookmarksApp: React.FC = () => {
                      onClick={() => setActiveFolder('__unsorted__')}
                      className={`flex items-center justify-between gap-2 rounded-[var(--r-md)] px-3 py-2 text-[var(--t-xs)] font-medium transition-colors cursor-pointer shrink-0 ${
                         activeFolder === '__unsorted__'
-                           ? 'bg-[var(--fnx-accent-soft)] text-[var(--fnx-fg)] border border-(--fnx-accent)/40'
-                           : 'text-[var(--fnx-secondary)] hover:bg-[var(--fnx-hover)] border border-transparent'
+                           ? 'bg-[var(--fnx-accent-soft)] text-(--fnx-fg) border border-(--fnx-accent)/40'
+                           : 'text-(--fnx-secondary) hover:bg-[var(--fnx-hover)] border border-transparent'
                      }`}
                   >
                      <span className="flex items-center gap-2">
@@ -515,8 +515,8 @@ export const BookmarksApp: React.FC = () => {
                         onClick={() => setActiveFolder(fname)}
                         className={`flex items-center justify-between gap-2 rounded-[var(--r-md)] px-3 py-2 text-[var(--t-xs)] font-medium transition-colors cursor-pointer shrink-0 ${
                            activeFolder === fname
-                              ? 'bg-[var(--fnx-accent-soft)] text-[var(--fnx-fg)] border border-(--fnx-accent)/40'
-                              : 'text-[var(--fnx-secondary)] hover:bg-[var(--fnx-hover)] border border-transparent'
+                              ? 'bg-[var(--fnx-accent-soft)] text-(--fnx-fg) border border-(--fnx-accent)/40'
+                              : 'text-(--fnx-secondary) hover:bg-[var(--fnx-hover)] border border-transparent'
                         }`}
                      >
                         <span className="flex items-center gap-2 truncate">
@@ -533,9 +533,9 @@ export const BookmarksApp: React.FC = () => {
                {/* Bookmarks List */}
                <div data-fnx="bookmarks-list" className="flex flex-col gap-1.5">
                   {filteredBookmarks.length === 0 ? (
-                     <div className="flex flex-col items-center justify-center rounded-(--r-lg) border border-dashed border-[var(--fnx-hairline)] bg-[var(--fnx-surface)]/50 px-6 py-14 text-center">
-                        <Bookmark className="mb-3 h-7 w-7 text-[var(--fnx-muted)] opacity-60" />
-                        <div className="text-[var(--t-md)] font-medium text-[var(--fnx-fg)]">
+                     <div className="flex flex-col items-center justify-center rounded-(--r-lg) border border-dashed border-[var(--fnx-hairline)] bg-(--fnx-surface)/50 px-6 py-14 text-center">
+                        <Bookmark className="mb-3 h-7 w-7 text-(--fnx-muted) opacity-60" />
+                        <div className="text-[var(--t-md)] font-medium text-(--fnx-fg)">
                            {query
                               ? zh
                                  ? '未找到匹配书签'
@@ -581,7 +581,7 @@ export const BookmarksApp: React.FC = () => {
                            onClick={() =>
                               sendIpc({ type: 'NAVIGATE', url: b.url })
                            }
-                           className={`group flex items-center justify-between gap-3 rounded-[var(--r-md)] border border-[var(--fnx-hairline)] bg-[var(--fnx-panel)] px-3 py-2.5 transition-colors hover:border-[var(--fnx-hairline-hover)] hover:bg-[var(--fnx-hover)] cursor-pointer ${
+                           className={`group flex items-center justify-between gap-3 rounded-[var(--r-md)] border border-[var(--fnx-hairline)] bg-(--fnx-panel) px-3 py-2.5 transition-colors hover:border-[var(--fnx-hairline-hover)] hover:bg-[var(--fnx-hover)] cursor-pointer ${
                               dragUrl === b.url ? 'opacity-45' : ''
                            }`}
                         >
@@ -594,16 +594,16 @@ export const BookmarksApp: React.FC = () => {
                               />
                               <div className="min-w-0 flex-1">
                                  <div className="flex items-center gap-2">
-                                    <span className="truncate text-[var(--t-sm)] font-medium text-[var(--fnx-fg)]">
+                                    <span className="truncate text-[var(--t-sm)] font-medium text-(--fnx-fg)">
                                        {b.title || formatHost(b.url)}
                                     </span>
                                     {b.folder && (
-                                       <span className="shrink-0 rounded-[var(--r-xs)] border border-[var(--fnx-hairline)] bg-[var(--fnx-surface)] px-1.5 py-0.5 text-[var(--t-2xs)] text-[var(--fnx-muted)]">
+                                       <span className="shrink-0 rounded-[var(--r-xs)] border border-[var(--fnx-hairline)] bg-(--fnx-surface) px-1.5 py-0.5 text-[var(--t-2xs)] text-(--fnx-muted)">
                                           {b.folder}
                                        </span>
                                     )}
                                  </div>
-                                 <div className="truncate text-[var(--t-xs)] text-[var(--fnx-muted)]">
+                                 <div className="truncate text-[var(--t-xs)] text-(--fnx-muted)">
                                     {b.url}
                                  </div>
                               </div>
@@ -697,9 +697,9 @@ export const BookmarksApp: React.FC = () => {
                   ))}
                </div>
                {filteredReading.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center rounded-(--r-lg) border border-dashed border-[var(--fnx-hairline)] bg-[var(--fnx-surface)]/50 px-6 py-14 text-center">
-                     <BookOpen className="mb-3 h-7 w-7 text-[var(--fnx-muted)] opacity-60" />
-                     <div className="text-[var(--t-md)] font-medium text-[var(--fnx-fg)]">
+                  <div className="flex flex-col items-center justify-center rounded-(--r-lg) border border-dashed border-[var(--fnx-hairline)] bg-(--fnx-surface)/50 px-6 py-14 text-center">
+                     <BookOpen className="mb-3 h-7 w-7 text-(--fnx-muted) opacity-60" />
+                     <div className="text-[var(--t-md)] font-medium text-(--fnx-fg)">
                         {zh ? '稍后阅读列表为空' : 'Reading List is empty'}
                      </div>
                   </div>
@@ -718,7 +718,7 @@ export const BookmarksApp: React.FC = () => {
                                  });
                               sendIpc({ type: 'NAVIGATE', url: item.url });
                            }}
-                           className="group flex items-center justify-between gap-3 rounded-[var(--r-md)] border border-[var(--fnx-hairline)] bg-[var(--fnx-panel)] px-3 py-2.5 transition-colors hover:border-[var(--fnx-hairline-hover)] hover:bg-[var(--fnx-hover)] cursor-pointer"
+                           className="group flex items-center justify-between gap-3 rounded-[var(--r-md)] border border-[var(--fnx-hairline)] bg-(--fnx-panel) px-3 py-2.5 transition-colors hover:border-[var(--fnx-hairline-hover)] hover:bg-[var(--fnx-hover)] cursor-pointer"
                         >
                            <div className="flex min-w-0 flex-1 items-center gap-3">
                               <SiteEmblem
@@ -729,11 +729,11 @@ export const BookmarksApp: React.FC = () => {
                               />
                               <div className="min-w-0 flex-1">
                                  <div
-                                    className={`truncate text-[var(--t-sm)] font-medium ${item.read ? 'text-[var(--fnx-muted)] line-through' : 'text-[var(--fnx-fg)]'}`}
+                                    className={`truncate text-[var(--t-sm)] font-medium ${item.read ? 'text-(--fnx-muted) line-through' : 'text-(--fnx-fg)'}`}
                                  >
                                     {item.title || formatHost(item.url)}
                                  </div>
-                                 <div className="flex items-center gap-2 text-[var(--t-xs)] text-[var(--fnx-muted)]">
+                                 <div className="flex items-center gap-2 text-[var(--t-xs)] text-(--fnx-muted)">
                                     <span className="truncate">
                                        {formatHost(item.url)}
                                     </span>

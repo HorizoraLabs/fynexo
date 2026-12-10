@@ -116,13 +116,14 @@ export const StudioSection: React.FC = () => {
                topbar: {
                   ...(p.topbar ?? {}),
                   layout: 'deck',
-                  bookmarks_bar: 'always',
-                  height: '42px',
-                  titlebar_height: '44px',
+                  bookmarks_bar: 'newtab',
+                  auto_hide: false,
+                  height: '38px',
+                  titlebar_height: '38px',
                },
                tokens: { ...(p.tokens ?? {}), radius_scale: 1.0 },
             }),
-            zh ? '已应用经典双层顶栏布局' : 'Applied Classic Deck layout',
+            zh ? '已应用极简顶部双层布局' : 'Applied Minimal Top Deck layout',
          );
       } else if (preset === 'compact') {
          updateStyles(
@@ -132,11 +133,12 @@ export const StudioSection: React.FC = () => {
                   ...(p.topbar ?? {}),
                   layout: 'compact',
                   bookmarks_bar: 'newtab',
+                  auto_hide: false,
                   height: '38px',
                },
-               tokens: { ...(p.tokens ?? {}), radius_scale: 0.9 },
+               tokens: { ...(p.tokens ?? {}), radius_scale: 0.95 },
             }),
-            zh ? '已应用单行极简布局' : 'Applied Single-Row Compact layout',
+            zh ? '已应用单行紧凑布局' : 'Applied Single-Row Compact layout',
          );
       } else if (preset === 'arc') {
          updateStyles(
@@ -145,12 +147,16 @@ export const StudioSection: React.FC = () => {
                topbar: {
                   ...(p.topbar ?? {}),
                   layout: 'vertical',
-                  vertical_width: '216px',
+                  bookmarks_bar: 'newtab',
+                  auto_hide: false,
+                  vertical_auto_expand: false,
+                  vertical_width: '220px',
                   vertical_side: 'left',
+                  height: '38px',
                },
-               tokens: { ...(p.tokens ?? {}), radius_scale: 1.15 },
+               tokens: { ...(p.tokens ?? {}), radius_scale: 1.05 },
             }),
-            zh ? '已应用侧边垂直标签布局' : 'Applied Vertical Sidebar layout',
+            zh ? '已应用极简侧边栏布局' : 'Applied Minimal Sidebar layout',
          );
       } else {
          updateStyles(
@@ -191,7 +197,7 @@ export const StudioSection: React.FC = () => {
 
    const hasCustomCss = Boolean(
       (styles.tokens?.chrome_css || '').trim() ||
-         (styles.tokens?.pages_css || '').trim(),
+      (styles.tokens?.pages_css || '').trim(),
    );
 
    const applyRawJson = () => {
@@ -262,7 +268,7 @@ export const StudioSection: React.FC = () => {
                   key={p.id}
                   type="button"
                   onClick={() => applyLayoutPreset(p.id)}
-                  className="cursor-pointer rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] px-3 py-2.5 text-center text-[12.5px] font-medium text-[var(--fnx-fg)] transition-colors hover:border-(--fnx-accent) hover:bg-[var(--fnx-elevated)]"
+                  className="cursor-pointer rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) px-3 py-2.5 text-center text-[12.5px] font-medium text-(--fnx-fg) transition-colors hover:border-(--fnx-accent) hover:bg-[var(--fnx-elevated)]"
                >
                   {zh ? p.zh : p.en}
                </button>
@@ -349,12 +355,32 @@ export const StudioSection: React.FC = () => {
                }
                alignTop
             >
-               <div className="flex max-w-[380px] flex-wrap justify-end gap-3 text-[12px] text-[var(--fnx-secondary)]">
+               <div className="flex max-w-[380px] flex-wrap justify-end gap-3 text-[12px] text-(--fnx-secondary)">
                   {[
-                     { key: 'show_star_btn', zh: '收藏星标', en: 'Star', defaultOn: true },
-                     { key: 'show_copy_btn', zh: '复制链接', en: 'Copy URL', defaultOn: false },
-                     { key: 'show_shield_btn', zh: '护盾', en: 'Shield', defaultOn: true },
-                     { key: 'show_downloads_btn', zh: '下载', en: 'Downloads', defaultOn: true },
+                     {
+                        key: 'show_star_btn',
+                        zh: '收藏星标',
+                        en: 'Star',
+                        defaultOn: true,
+                     },
+                     {
+                        key: 'show_copy_btn',
+                        zh: '复制链接',
+                        en: 'Copy URL',
+                        defaultOn: false,
+                     },
+                     {
+                        key: 'show_shield_btn',
+                        zh: '护盾',
+                        en: 'Shield',
+                        defaultOn: true,
+                     },
+                     {
+                        key: 'show_downloads_btn',
+                        zh: '下载',
+                        en: 'Downloads',
+                        defaultOn: true,
+                     },
                   ].map((b) => (
                      <label
                         key={b.key}
@@ -437,7 +463,7 @@ export const StudioSection: React.FC = () => {
                      : 'Toggle clock, 24h format, shortcuts, and recent history.'
                }
             >
-               <div className="flex flex-wrap justify-end gap-3 text-[12px] text-[var(--fnx-secondary)]">
+               <div className="flex flex-wrap justify-end gap-3 text-[12px] text-(--fnx-secondary)">
                   <label className="inline-flex items-center gap-1.5">
                      <span>{zh ? '时钟' : 'Clock'}</span>
                      <Switch
@@ -678,9 +704,7 @@ export const StudioSection: React.FC = () => {
                         className="w-28"
                      >
                         <option value="inline">{zh ? '内联' : 'Inline'}</option>
-                        <option value="pill">
-                           {zh ? '居中胶囊' : 'Pill'}
-                        </option>
+                        <option value="pill">{zh ? '居中胶囊' : 'Pill'}</option>
                      </Select>
                      <Select
                         value={String(addr.position || 'center')}
@@ -702,7 +726,9 @@ export const StudioSection: React.FC = () => {
 
                <SettingRow
                   label={
-                     zh ? '自定义右侧工具栏排序' : 'Reorder desktop toolbar items'
+                     zh
+                        ? '自定义右侧工具栏排序'
+                        : 'Reorder desktop toolbar items'
                   }
                   hint={
                      zh
@@ -715,9 +741,9 @@ export const StudioSection: React.FC = () => {
                      {toolbarItems.map((item, idx) => (
                         <div
                            key={item}
-                           className="flex items-center justify-between rounded-[var(--r-sm)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] px-2.5 py-1 text-[12px]"
+                           className="flex items-center justify-between rounded-[var(--r-sm)] border border-(--fnx-border) bg-(--fnx-surface) px-2.5 py-1 text-[12px]"
                         >
-                           <span className="text-[var(--fnx-fg)]">
+                           <span className="text-(--fnx-fg)">
                               {TOOLBAR_LABELS[item]
                                  ? zh
                                     ? TOOLBAR_LABELS[item].zh
@@ -729,7 +755,7 @@ export const StudioSection: React.FC = () => {
                                  type="button"
                                  disabled={idx === 0}
                                  onClick={() => moveToolbarItem(idx, -1)}
-                                 className="cursor-pointer rounded p-0.5 text-[var(--fnx-muted)] hover:text-[var(--fnx-fg)] disabled:opacity-30"
+                                 className="cursor-pointer rounded p-0.5 text-(--fnx-muted) hover:text-(--fnx-fg) disabled:opacity-30"
                               >
                                  <ArrowUp className="h-3.5 w-3.5" />
                               </button>
@@ -737,7 +763,7 @@ export const StudioSection: React.FC = () => {
                                  type="button"
                                  disabled={idx === toolbarItems.length - 1}
                                  onClick={() => moveToolbarItem(idx, 1)}
-                                 className="cursor-pointer rounded p-0.5 text-[var(--fnx-muted)] hover:text-[var(--fnx-fg)] disabled:opacity-30"
+                                 className="cursor-pointer rounded p-0.5 text-(--fnx-muted) hover:text-(--fnx-fg) disabled:opacity-30"
                               >
                                  <ArrowDown className="h-3.5 w-3.5" />
                               </button>
@@ -811,7 +837,7 @@ export const StudioSection: React.FC = () => {
                         : 'Toggle tab dot badge and full-width settings workspace.'
                   }
                >
-                  <div className="flex items-center gap-4 text-[12px] text-[var(--fnx-secondary)]">
+                  <div className="flex items-center gap-4 text-[12px] text-(--fnx-secondary)">
                      <label className="inline-flex items-center gap-1.5">
                         <span>{zh ? '标签徽标' : 'Tab dot'}</span>
                         <Switch
@@ -966,7 +992,9 @@ export const StudioSection: React.FC = () => {
                         }
                         className="w-24"
                      >
-                        <option value="default">{zh ? '默认' : 'Default'}</option>
+                        <option value="default">
+                           {zh ? '默认' : 'Default'}
+                        </option>
                         <option value="thin">{zh ? '细滚动条' : 'Thin'}</option>
                         <option value="hidden">{zh ? '隐藏' : 'Hidden'}</option>
                      </Select>
@@ -1000,9 +1028,7 @@ export const StudioSection: React.FC = () => {
                         <option value="sepia">
                            {zh ? '护眼羊皮' : 'Sepia'}
                         </option>
-                        <option value="dark">
-                           {zh ? '深色夜读' : 'Dark'}
-                        </option>
+                        <option value="dark">{zh ? '深色夜读' : 'Dark'}</option>
                      </Select>
                      <Select
                         value={String(reader.font_family || 'sans')}
@@ -1032,17 +1058,19 @@ export const StudioSection: React.FC = () => {
                   ? '无限制覆写浏览器外壳与内置页面样式，或直接编辑原始 styles.json。'
                   : 'Write unrestricted custom CSS for browser chrome & internal pages, or edit raw styles.json.'
             }
-            badge={hasCustomCss ? (zh ? '已启用 CSS' : 'CSS Active') : undefined}
+            badge={
+               hasCustomCss ? (zh ? '已启用 CSS' : 'CSS Active') : undefined
+            }
          >
-            <div className="space-y-3 rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-4">
-               <p className="text-[12px] text-[var(--fnx-muted)]">
+            <div className="space-y-3 rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-4">
+               <p className="text-[12px] text-(--fnx-muted)">
                   {zh
                      ? '此处 CSS 注入在无层级样式表末尾，天然覆盖 Tailwind 样式，无需滥用 !important；可针对 [data-fnx="..."] 语义区域精确调整。'
                      : 'Injected as unlayered CSS so your rules cleanly override Tailwind utilities without !important. Target stable [data-fnx="..."] hooks.'}
                </p>
                <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
                   <div>
-                     <label className="mb-1 block text-[12px] font-medium text-[var(--fnx-secondary)]">
+                     <label className="mb-1 block text-[12px] font-medium text-(--fnx-secondary)">
                         {zh
                            ? '浏览器外壳 CSS (tokens.chrome_css)'
                            : 'Browser Chrome CSS (tokens.chrome_css)'}
@@ -1052,11 +1080,11 @@ export const StudioSection: React.FC = () => {
                         value={chromeCss}
                         onChange={(e) => setChromeCss(e.target.value)}
                         placeholder="/* userChrome.css — e.g. #__fynexo_topbar__ { ... } */"
-                        className="w-full rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] p-2.5 font-mono text-[12px] text-[var(--fnx-fg)] outline-none focus:border-(--fnx-accent)"
+                        className="w-full rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) p-2.5 font-mono text-[12px] text-(--fnx-fg) outline-none focus:border-(--fnx-accent)"
                      />
                   </div>
                   <div>
-                     <label className="mb-1 block text-[12px] font-medium text-[var(--fnx-secondary)]">
+                     <label className="mb-1 block text-[12px] font-medium text-(--fnx-secondary)">
                         {zh
                            ? '所有内置页面 CSS (tokens.pages_css)'
                            : 'Internal Pages CSS (tokens.pages_css)'}
@@ -1066,7 +1094,7 @@ export const StudioSection: React.FC = () => {
                         value={pagesCss}
                         onChange={(e) => setPagesCss(e.target.value)}
                         placeholder="/* Applied to NewTab, Settings, Bookmarks, History, Downloads */"
-                        className="w-full rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] p-2.5 font-mono text-[12px] text-[var(--fnx-fg)] outline-none focus:border-(--fnx-accent)"
+                        className="w-full rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) p-2.5 font-mono text-[12px] text-(--fnx-fg) outline-none focus:border-(--fnx-accent)"
                      />
                   </div>
                </div>
@@ -1102,8 +1130,8 @@ export const StudioSection: React.FC = () => {
                </div>
             </div>
 
-            <div className="space-y-2.5 rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-4">
-               <div className="text-[12.5px] font-medium text-[var(--fnx-secondary)]">
+            <div className="space-y-2.5 rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-4">
+               <div className="text-[12.5px] font-medium text-(--fnx-secondary)">
                   {zh ? '原始 styles.json 编辑器' : 'Raw styles.json Editor'}
                </div>
                <textarea
@@ -1111,7 +1139,7 @@ export const StudioSection: React.FC = () => {
                   value={rawJson}
                   onChange={(e) => setRawJson(e.target.value)}
                   spellCheck={false}
-                  className="w-full rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] p-2.5 font-mono text-[11.5px] leading-relaxed text-[var(--fnx-fg)] outline-none focus:border-(--fnx-accent)"
+                  className="w-full rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) p-2.5 font-mono text-[11.5px] leading-relaxed text-(--fnx-fg) outline-none focus:border-(--fnx-accent)"
                />
                {jsonError && (
                   <div className="text-[12px] text-[#f87171]">{jsonError}</div>

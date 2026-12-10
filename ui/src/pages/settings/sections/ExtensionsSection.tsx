@@ -213,7 +213,7 @@ export const ExtensionsSection: React.FC = () => {
          />
 
          {/* Sub-tabs */}
-         <div className="mb-4 flex flex-wrap gap-1.5 border-b border-[var(--fnx-border)] pb-3">
+         <div className="mb-4 flex flex-wrap gap-1.5 border-b border-(--fnx-border) pb-3">
             {!isMobile && (
                <button
                   type="button"
@@ -221,7 +221,7 @@ export const ExtensionsSection: React.FC = () => {
                   className={`cursor-pointer rounded-[var(--r-md)] border px-3 py-1.5 text-[12.5px] font-medium transition-colors ${
                      tab === 'chrome'
                         ? 'border-(--fnx-accent) bg-[var(--fnx-accent-bg)] text-(--fnx-accent)'
-                        : 'border-[var(--fnx-border)] bg-[var(--fnx-panel)] text-[var(--fnx-secondary)] hover:text-[var(--fnx-fg)]'
+                        : 'border-(--fnx-border) bg-(--fnx-panel) text-(--fnx-secondary) hover:text-(--fnx-fg)'
                   }`}
                >
                   {zh
@@ -235,7 +235,7 @@ export const ExtensionsSection: React.FC = () => {
                className={`cursor-pointer rounded-[var(--r-md)] border px-3 py-1.5 text-[12.5px] font-medium transition-colors ${
                   tab === 'builtin'
                      ? 'border-(--fnx-accent) bg-[var(--fnx-accent-bg)] text-(--fnx-accent)'
-                     : 'border-[var(--fnx-border)] bg-[var(--fnx-panel)] text-[var(--fnx-secondary)] hover:text-[var(--fnx-fg)]'
+                     : 'border-(--fnx-border) bg-(--fnx-panel) text-(--fnx-secondary) hover:text-(--fnx-fg)'
                }`}
             >
                {zh ? '内置轻量模块' : 'Built-in Modules'}
@@ -246,7 +246,7 @@ export const ExtensionsSection: React.FC = () => {
                className={`cursor-pointer rounded-[var(--r-md)] border px-3 py-1.5 text-[12.5px] font-medium transition-colors ${
                   tab === 'scripts'
                      ? 'border-(--fnx-accent) bg-[var(--fnx-accent-bg)] text-(--fnx-accent)'
-                     : 'border-[var(--fnx-border)] bg-[var(--fnx-panel)] text-[var(--fnx-secondary)] hover:text-[var(--fnx-fg)]'
+                     : 'border-(--fnx-border) bg-(--fnx-panel) text-(--fnx-secondary) hover:text-(--fnx-fg)'
                }`}
             >
                {zh
@@ -258,15 +258,15 @@ export const ExtensionsSection: React.FC = () => {
          {/* Tab 1: Chrome Native Extensions */}
          {tab === 'chrome' && !isMobile && (
             <div className="space-y-4">
-               <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-4 space-y-3">
+               <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                      <div>
-                        <div className="text-[13px] font-medium text-[var(--fnx-fg)]">
+                        <div className="text-[13px] font-medium text-(--fnx-fg)">
                            {zh
                               ? '从 Chrome / Edge 商店安装'
                               : 'Install from Chrome / Edge Web Store'}
                         </div>
-                        <div className="text-[11.5px] text-[var(--fnx-muted)]">
+                        <div className="text-[11.5px] text-(--fnx-muted)">
                            {zh
                               ? '粘贴商店链接或 32 位扩展 ID 一键下载安装。'
                               : 'Paste a Web Store URL or 32-char extension ID.'}
@@ -313,9 +313,9 @@ export const ExtensionsSection: React.FC = () => {
                      </Button>
                   </div>
 
-                  <div className="border-t border-[var(--fnx-border)] pt-3">
+                  <div className="border-t border-(--fnx-border) pt-3">
                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[12.5px] font-medium text-[var(--fnx-fg)]">
+                        <span className="text-[12.5px] font-medium text-(--fnx-fg)">
                            {zh
                               ? '导入本地 .crx / .zip 或解压目录'
                               : 'Import local .crx / .zip or unpacked folder'}
@@ -366,7 +366,7 @@ export const ExtensionsSection: React.FC = () => {
 
                <div className="space-y-2">
                   {chromeExts.length === 0 ? (
-                     <div className="rounded-(--r-lg) border border-dashed border-[var(--fnx-border)] py-10 text-center text-[13px] text-[var(--fnx-muted)]">
+                     <div className="rounded-(--r-lg) border border-dashed border-(--fnx-border) py-10 text-center text-[13px] text-(--fnx-muted)">
                         {zh
                            ? '暂未安装任何 Chrome 扩展。'
                            : 'No Chrome extensions installed yet.'}
@@ -375,7 +375,7 @@ export const ExtensionsSection: React.FC = () => {
                      chromeExts.map((ext) => (
                         <div
                            key={ext.id}
-                           className="flex flex-wrap items-center justify-between gap-3 rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5"
+                           className="flex flex-wrap items-center justify-between gap-3 rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5"
                         >
                            <div className="flex min-w-0 flex-1 items-center gap-3">
                               {ext.icon_data_url ? (
@@ -385,23 +385,23 @@ export const ExtensionsSection: React.FC = () => {
                                     className="h-8 w-8 rounded-[var(--r-sm)]"
                                  />
                               ) : (
-                                 <div className="flex h-8 w-8 items-center justify-center rounded-[var(--r-sm)] bg-[var(--fnx-surface)] text-(--fnx-accent)">
+                                 <div className="flex h-8 w-8 items-center justify-center rounded-[var(--r-sm)] bg-(--fnx-surface) text-(--fnx-accent)">
                                     <Puzzle className="h-4 w-4" />
                                  </div>
                               )}
                               <div className="min-w-0 flex-1">
                                  <div className="flex items-center gap-2">
-                                    <span className="truncate text-[13.5px] font-medium text-[var(--fnx-fg)]">
+                                    <span className="truncate text-[13.5px] font-medium text-(--fnx-fg)">
                                        {ext.name}
                                     </span>
                                     {ext.version && (
-                                       <span className="font-mono text-[11px] text-[var(--fnx-muted)]">
+                                       <span className="font-mono text-[11px] text-(--fnx-muted)">
                                           v{ext.version}
                                        </span>
                                     )}
                                  </div>
                                  {ext.description && (
-                                    <div className="truncate text-[12px] text-[var(--fnx-muted)]">
+                                    <div className="truncate text-[12px] text-(--fnx-muted)">
                                        {ext.description}
                                     </div>
                                  )}
@@ -483,13 +483,13 @@ export const ExtensionsSection: React.FC = () => {
                {BUILTIN_MODULES.map((m) => (
                   <div
                      key={m.key}
-                     className="flex items-start justify-between gap-3 rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5"
+                     className="flex items-start justify-between gap-3 rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5"
                   >
                      <div className="min-w-0">
-                        <div className="text-[13.5px] font-medium text-[var(--fnx-fg)]">
+                        <div className="text-[13.5px] font-medium text-(--fnx-fg)">
                            {zh ? m.nameZh : m.nameEn}
                         </div>
-                        <div className="mt-0.5 text-[12px] leading-relaxed text-[var(--fnx-muted)]">
+                        <div className="mt-0.5 text-[12px] leading-relaxed text-(--fnx-muted)">
                            {zh ? m.descZh : m.descEn}
                         </div>
                      </div>
@@ -564,7 +564,7 @@ export const ExtensionsSection: React.FC = () => {
                </div>
 
                {editingRule && (
-                  <div className="space-y-3 rounded-(--r-lg) border border-(--fnx-accent)/50 bg-[var(--fnx-panel)] p-4">
+                  <div className="space-y-3 rounded-(--r-lg) border border-(--fnx-accent)/50 bg-(--fnx-panel) p-4">
                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                         <Input
                            value={editingRule.name}
@@ -607,7 +607,7 @@ export const ExtensionsSection: React.FC = () => {
                      </div>
 
                      <div>
-                        <div className="mb-1 flex items-center justify-between text-[11.5px] text-[var(--fnx-secondary)]">
+                        <div className="mb-1 flex items-center justify-between text-[11.5px] text-(--fnx-secondary)">
                            <span>{zh ? '注入 CSS' : 'Injected CSS'}</span>
                         </div>
                         <textarea
@@ -620,12 +620,12 @@ export const ExtensionsSection: React.FC = () => {
                               })
                            }
                            placeholder="body { ... }"
-                           className="w-full rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] p-2 font-mono text-[12px] text-[var(--fnx-fg)] outline-none focus:border-(--fnx-accent)"
+                           className="w-full rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) p-2 font-mono text-[12px] text-(--fnx-fg) outline-none focus:border-(--fnx-accent)"
                         />
                      </div>
 
                      <div>
-                        <div className="mb-1 flex items-center justify-between text-[11.5px] text-[var(--fnx-secondary)]">
+                        <div className="mb-1 flex items-center justify-between text-[11.5px] text-(--fnx-secondary)">
                            <span>
                               {zh ? '注入 JavaScript' : 'Injected JavaScript'}
                            </span>
@@ -652,7 +652,7 @@ export const ExtensionsSection: React.FC = () => {
                               })
                            }
                            placeholder="// JS code..."
-                           className="w-full rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] p-2 font-mono text-[12px] text-[var(--fnx-fg)] outline-none focus:border-(--fnx-accent)"
+                           className="w-full rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) p-2 font-mono text-[12px] text-(--fnx-fg) outline-none focus:border-(--fnx-accent)"
                         />
                      </div>
 
@@ -677,7 +677,7 @@ export const ExtensionsSection: React.FC = () => {
 
                <div className="space-y-2">
                   {siteRules.length === 0 ? (
-                     <div className="rounded-(--r-lg) border border-dashed border-[var(--fnx-border)] py-8 text-center text-[13px] text-[var(--fnx-muted)]">
+                     <div className="rounded-(--r-lg) border border-dashed border-(--fnx-border) py-8 text-center text-[13px] text-(--fnx-muted)">
                         {zh
                            ? '暂无用户脚本或自定义站点样式规则。'
                            : 'No custom userscripts or site rules yet.'}
@@ -686,14 +686,14 @@ export const ExtensionsSection: React.FC = () => {
                      siteRules.map((rule) => (
                         <div
                            key={rule.id}
-                           className="flex flex-wrap items-center justify-between gap-2 rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] px-3.5 py-2.5"
+                           className="flex flex-wrap items-center justify-between gap-2 rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) px-3.5 py-2.5"
                         >
                            <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-2">
-                                 <span className="truncate text-[13px] font-medium text-[var(--fnx-fg)]">
+                                 <span className="truncate text-[13px] font-medium text-(--fnx-fg)">
                                     {rule.name || rule.id}
                                  </span>
-                                 <span className="rounded bg-[var(--fnx-surface)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--fnx-muted)]">
+                                 <span className="rounded bg-(--fnx-surface) px-1.5 py-0.5 font-mono text-[11px] text-(--fnx-muted)">
                                     {rule.domain}
                                  </span>
                               </div>
@@ -729,7 +729,7 @@ export const ExtensionsSection: React.FC = () => {
                                     );
                                  }}
                               >
-                                 <Trash2 className="h-3.5 w-3.5 text-[var(--fnx-muted)] hover:text-[#f87171]" />
+                                 <Trash2 className="h-3.5 w-3.5 text-(--fnx-muted) hover:text-[#f87171]" />
                               </Button>
                            </div>
                         </div>

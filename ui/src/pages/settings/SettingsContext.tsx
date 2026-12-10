@@ -88,13 +88,13 @@ export const SectionHeader: React.FC<{
    desc?: React.ReactNode;
    actions?: React.ReactNode;
 }> = ({ title, desc, actions }) => (
-   <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-[var(--fnx-border)] pb-4">
+   <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-(--fnx-border) pb-4">
       <div className="min-w-0 flex-1">
-         <h2 className="text-[19px] font-semibold tracking-tight text-[var(--fnx-fg)]">
+         <h2 className="text-[19px] font-semibold tracking-tight text-(--fnx-fg)">
             {title}
          </h2>
          {desc && (
-            <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--fnx-secondary)]">
+            <p className="mt-1 text-[12.5px] leading-relaxed text-(--fnx-secondary)">
                {desc}
             </p>
          )}
@@ -108,9 +108,8 @@ export const SectionHeader: React.FC<{
 export const GroupLabel: React.FC<{ children: React.ReactNode }> = ({
    children,
 }) => (
-   <div className="mt-6 mb-2 flex items-center gap-2 text-[11px] font-semibold tracking-wider text-[var(--fnx-muted)] uppercase first:mt-0">
-      <span>{children}</span>
-      <span className="h-px flex-1 bg-[var(--fnx-border)]/70" />
+   <div className="mt-7 mb-2 px-0.5 text-[12px] font-medium text-(--fnx-muted) first:mt-0">
+      {children}
    </div>
 );
 
@@ -119,7 +118,7 @@ export const SettingCard: React.FC<{
    className?: string;
 }> = ({ children, className = '' }) => (
    <div
-      className={`rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] px-4 py-1 ${className}`}
+      className={`rounded-(--r-lg) border border-[var(--fnx-hairline)] bg-(--fnx-panel)/75 px-4 py-1 ${className}`}
    >
       {children}
    </div>
@@ -172,7 +171,7 @@ export function SegmentedControl<T extends string>({
    onChange: (val: T) => void;
 }) {
    return (
-      <div className="inline-flex rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] p-0.5">
+      <div className="inline-flex rounded-[var(--r-md)] border border-[var(--fnx-hairline)] bg-(--fnx-surface) p-0.5">
          {options.map((opt) => {
             const active = opt.value === value;
             return (
@@ -182,8 +181,8 @@ export function SegmentedControl<T extends string>({
                   onClick={() => onChange(opt.value)}
                   className={`cursor-pointer rounded-[calc(var(--r-md)-2px)] px-2.5 py-1 text-[12px] font-medium transition-colors ${
                      active
-                        ? 'bg-[var(--fnx-elevated)] text-[var(--fnx-fg)] shadow-xs'
-                        : 'text-[var(--fnx-secondary)] hover:text-[var(--fnx-fg)]'
+                        ? 'bg-[var(--fnx-elevated)] text-(--fnx-fg) shadow-xs'
+                        : 'text-(--fnx-secondary) hover:text-(--fnx-fg)'
                   }`}
                >
                   {opt.label}
@@ -247,15 +246,13 @@ export const DomainTagEditor: React.FC<{
             </Button>
          </div>
          {items.length === 0 ? (
-            <div className="text-[12px] text-[var(--fnx-muted)]">
-               {emptyText}
-            </div>
+            <div className="text-[12px] text-(--fnx-muted)">{emptyText}</div>
          ) : (
             <div className="flex flex-wrap gap-1.5">
                {items.map((dom) => (
                   <span
                      key={dom}
-                     className="inline-flex items-center gap-1.5 rounded-[var(--r-sm)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] px-2 py-0.5 font-mono text-[11.5px] text-[var(--fnx-fg)]"
+                     className="inline-flex items-center gap-1.5 rounded-[var(--r-sm)] border border-(--fnx-border) bg-(--fnx-surface) px-2 py-0.5 font-mono text-[11.5px] text-(--fnx-fg)"
                   >
                      <span>{dom}</span>
                      {!disabled && (
@@ -263,7 +260,7 @@ export const DomainTagEditor: React.FC<{
                            type="button"
                            onClick={() => onRemove(dom)}
                            aria-label={`Remove ${dom}`}
-                           className="cursor-pointer text-[var(--fnx-muted)] hover:text-[#f87171]"
+                           className="cursor-pointer text-(--fnx-muted) hover:text-[#f87171]"
                         >
                            ×
                         </button>
@@ -283,11 +280,18 @@ export const DisclosureSection: React.FC<{
    defaultOpen?: boolean;
    children: React.ReactNode;
    className?: string;
-}> = ({ title, desc, badge, defaultOpen = false, children, className = '' }) => {
+}> = ({
+   title,
+   desc,
+   badge,
+   defaultOpen = false,
+   children,
+   className = '',
+}) => {
    const [open, setOpen] = useState(defaultOpen);
    return (
       <div
-         className={`mt-5 overflow-hidden rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] ${className}`}
+         className={`mt-5 overflow-hidden rounded-(--r-lg) border border-[var(--fnx-hairline)] bg-(--fnx-panel)/75 ${className}`}
       >
          <button
             type="button"
@@ -297,29 +301,29 @@ export const DisclosureSection: React.FC<{
          >
             <div className="min-w-0 flex-1">
                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[13.5px] font-medium text-[var(--fnx-fg)]">
+                  <span className="text-[13.5px] font-medium text-(--fnx-fg)">
                      {title}
                   </span>
                   {badge && (
-                     <span className="rounded-full border border-[var(--fnx-border)] bg-[var(--fnx-surface)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--fnx-secondary)]">
+                     <span className="rounded-full border border-(--fnx-border) bg-(--fnx-surface) px-2 py-0.5 font-mono text-[10.5px] text-(--fnx-secondary)">
                         {badge}
                      </span>
                   )}
                </div>
                {desc && (
-                  <div className="mt-0.5 text-[12px] text-[var(--fnx-muted)]">
+                  <div className="mt-0.5 text-[12px] text-(--fnx-muted)">
                      {desc}
                   </div>
                )}
             </div>
             <ChevronDown
-               className={`h-4 w-4 shrink-0 text-[var(--fnx-muted)] transition-transform duration-150 ${
+               className={`h-4 w-4 shrink-0 text-(--fnx-muted) transition-transform duration-150 ${
                   open ? 'rotate-180' : ''
                }`}
             />
          </button>
          {open && (
-            <div className="border-t border-[var(--fnx-border)] bg-[var(--fnx-bg)]/35 p-4 space-y-4">
+            <div className="border-t border-(--fnx-border) bg-(--fnx-bg)/35 p-4 space-y-4">
                {children}
             </div>
          )}

@@ -30,12 +30,27 @@ import {
 } from '../SettingsContext';
 
 const BUILTIN_SUB_LABELS: Record<string, { zh: string; en: string }> = {
-   peter_lowe: { zh: 'Peter Lowe 广告与追踪规则库', en: "Peter Lowe's Ad & Tracking List" },
+   peter_lowe: {
+      zh: 'Peter Lowe 广告与追踪规则库',
+      en: "Peter Lowe's Ad & Tracking List",
+   },
    easylist: { zh: 'EasyList（通用广告规则）', en: 'EasyList (General Ads)' },
-   easyprivacy: { zh: 'EasyPrivacy（追踪器防护）', en: 'EasyPrivacy (Trackers)' },
-   easylist_china: { zh: 'EasyList China（中文广告规则）', en: 'EasyList China (Chinese Ads)' },
-   hagezi_gambling: { zh: 'HaGeZi 赌博网站拦截库', en: 'HaGeZi Gambling Blocklist' },
-   hagezi_nsfw: { zh: 'HaGeZi NSFW / 18+ 拦截库', en: 'HaGeZi NSFW / 18+ Blocklist' },
+   easyprivacy: {
+      zh: 'EasyPrivacy（追踪器防护）',
+      en: 'EasyPrivacy (Trackers)',
+   },
+   easylist_china: {
+      zh: 'EasyList China（中文广告规则）',
+      en: 'EasyList China (Chinese Ads)',
+   },
+   hagezi_gambling: {
+      zh: 'HaGeZi 赌博网站拦截库',
+      en: 'HaGeZi Gambling Blocklist',
+   },
+   hagezi_nsfw: {
+      zh: 'HaGeZi NSFW / 18+ 拦截库',
+      en: 'HaGeZi NSFW / 18+ Blocklist',
+   },
 };
 
 export const ShieldSection: React.FC = () => {
@@ -319,7 +334,7 @@ export const ShieldSection: React.FC = () => {
          </SettingCard>
 
          {pinMode !== 'none' && (
-            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-(--r-lg) border border-(--fnx-accent)/50 bg-[var(--fnx-panel)] p-3.5">
+            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-(--r-lg) border border-(--fnx-accent)/50 bg-(--fnx-panel) p-3.5">
                <ShieldAlert className="h-4 w-4 text-(--fnx-accent)" />
                <Input
                   type="password"
@@ -366,9 +381,9 @@ export const ShieldSection: React.FC = () => {
          <GroupLabel>
             {zh ? '过滤规则订阅源' : 'Filter List Subscriptions'}
          </GroupLabel>
-         <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
+         <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-               <span className="inline-flex items-center gap-1.5 text-[12.5px] text-[var(--fnx-secondary)]">
+               <span className="inline-flex items-center gap-1.5 text-[12.5px] text-(--fnx-secondary)">
                   <Shield className="h-3.5 w-3.5 text-(--fnx-accent)" />
                   {zh
                      ? `共 ${subscriptions.length} 个订阅源`
@@ -394,11 +409,11 @@ export const ShieldSection: React.FC = () => {
                {subscriptions.map((sub) => (
                   <div
                      key={sub.id}
-                     className="flex items-center justify-between gap-3 rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] px-3 py-2"
+                     className="flex items-center justify-between gap-3 rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) px-3 py-2"
                   >
                      <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
-                           <span className="truncate text-[13px] font-medium text-[var(--fnx-fg)]">
+                           <span className="truncate text-[13px] font-medium text-(--fnx-fg)">
                               {BUILTIN_SUB_LABELS[sub.id]
                                  ? zh
                                     ? BUILTIN_SUB_LABELS[sub.id].zh
@@ -406,18 +421,18 @@ export const ShieldSection: React.FC = () => {
                                  : sub.name}
                            </span>
                            {sub.rule_count != null && (
-                              <span className="font-mono text-[11px] text-[var(--fnx-muted)]">
+                              <span className="font-mono text-[11px] text-(--fnx-muted)">
                                  {sub.rule_count.toLocaleString()}{' '}
                                  {zh ? '条' : 'rules'}
                               </span>
                            )}
                            {sub.last_updated ? (
-                              <span className="text-[11px] text-[var(--fnx-muted)]">
+                              <span className="text-[11px] text-(--fnx-muted)">
                                  · {formatTimeAgo(sub.last_updated, zh)}
                               </span>
                            ) : null}
                         </div>
-                        <div className="truncate font-mono text-[11px] text-[var(--fnx-muted)]">
+                        <div className="truncate font-mono text-[11px] text-(--fnx-muted)">
                            {sub.url}
                         </div>
                         {sub.last_error && (
@@ -448,7 +463,7 @@ export const ShieldSection: React.FC = () => {
                                  })
                               }
                            >
-                              <Trash2 className="h-3.5 w-3.5 text-[var(--fnx-muted)] hover:text-[#f87171]" />
+                              <Trash2 className="h-3.5 w-3.5 text-(--fnx-muted) hover:text-[#f87171]" />
                            </Button>
                         )}
                      </div>
@@ -456,7 +471,7 @@ export const ShieldSection: React.FC = () => {
                ))}
             </div>
 
-            <div className="mt-3 grid grid-cols-1 gap-2 border-t border-[var(--fnx-border)] pt-3 sm:grid-cols-[140px_1fr_110px_auto]">
+            <div className="mt-3 grid grid-cols-1 gap-2 border-t border-(--fnx-border) pt-3 sm:grid-cols-[140px_1fr_110px_auto]">
                <Input
                   value={subName}
                   onChange={(e) => setSubName(e.target.value)}
@@ -537,8 +552,8 @@ export const ShieldSection: React.FC = () => {
             }
          >
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-               <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
-                  <div className="mb-2 text-[13px] font-medium text-[var(--fnx-fg)]">
+               <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
+                  <div className="mb-2 text-[13px] font-medium text-(--fnx-fg)">
                      {zh ? '广告拦截白名单' : 'Adblock Whitelist'}
                   </div>
                   <DomainTagEditor
@@ -553,8 +568,8 @@ export const ShieldSection: React.FC = () => {
                   />
                </div>
 
-               <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
-                  <div className="mb-2 text-[13px] font-medium text-[var(--fnx-fg)]">
+               <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
+                  <div className="mb-2 text-[13px] font-medium text-(--fnx-fg)">
                      {zh ? '自定义拦截域名' : 'Custom Blocked Domains'}
                   </div>
                   <DomainTagEditor
@@ -571,8 +586,8 @@ export const ShieldSection: React.FC = () => {
                   />
                </div>
 
-               <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
-                  <div className="mb-2 text-[13px] font-medium text-[var(--fnx-fg)]">
+               <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
+                  <div className="mb-2 text-[13px] font-medium text-(--fnx-fg)">
                      {zh ? '整站访问黑名单' : 'Site Blacklist'}
                   </div>
                   <DomainTagEditor
@@ -586,8 +601,8 @@ export const ShieldSection: React.FC = () => {
                   />
                </div>
 
-               <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
-                  <div className="mb-2 text-[13px] font-medium text-[var(--fnx-fg)]">
+               <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
+                  <div className="mb-2 text-[13px] font-medium text-(--fnx-fg)">
                      {zh
                         ? '内容过滤放行 & 弹窗信任域名'
                         : 'Content Filter & Popup Allowlist'}
@@ -614,7 +629,7 @@ export const ShieldSection: React.FC = () => {
                            removeDomainList('content_filter_allowlist', d)
                         }
                      />
-                     <div className="border-t border-[var(--fnx-border)] pt-2.5">
+                     <div className="border-t border-(--fnx-border) pt-2.5">
                         <DomainTagEditor
                            items={popupAllow}
                            placeholder={
@@ -636,8 +651,8 @@ export const ShieldSection: React.FC = () => {
                </div>
             </div>
 
-            <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
-               <div className="mb-2.5 text-[13px] font-medium text-[var(--fnx-fg)]">
+            <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
+               <div className="mb-2.5 text-[13px] font-medium text-(--fnx-fg)">
                   {zh ? '已隐藏的页面元素' : 'Hidden Page Elements'}
                </div>
                <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-[180px_1fr_auto]">
@@ -673,7 +688,7 @@ export const ShieldSection: React.FC = () => {
                </div>
 
                {cosmeticRules.length === 0 ? (
-                  <div className="text-[12px] text-[var(--fnx-muted)]">
+                  <div className="text-[12px] text-(--fnx-muted)">
                      {zh
                         ? '暂无自定义元素屏蔽规则，可在网页中右键使用“拦截此元素”快速添加。'
                         : 'No hidden-element rules yet. Right-click any ad element on a page to hide it.'}
@@ -683,9 +698,9 @@ export const ShieldSection: React.FC = () => {
                      {cosmeticRules.map((rule) => (
                         <div
                            key={rule}
-                           className="flex items-center justify-between gap-2 rounded-[var(--r-sm)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] px-2.5 py-1.5 font-mono text-[11.5px]"
+                           className="flex items-center justify-between gap-2 rounded-[var(--r-sm)] border border-(--fnx-border) bg-(--fnx-surface) px-2.5 py-1.5 font-mono text-[11.5px]"
                         >
-                           <span className="truncate text-[var(--fnx-fg)]">
+                           <span className="truncate text-(--fnx-fg)">
                               {rule}
                            </span>
                            <button
@@ -701,7 +716,7 @@ export const ShieldSection: React.FC = () => {
                                        : 'Removed element-blocking rule',
                                  );
                               }}
-                              className="cursor-pointer text-[var(--fnx-muted)] hover:text-[#f87171]"
+                              className="cursor-pointer text-(--fnx-muted) hover:text-[#f87171]"
                            >
                               ×
                            </button>

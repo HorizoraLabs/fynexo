@@ -162,8 +162,8 @@ export const PerformanceSection: React.FC = () => {
 
          {/* Telemetry Banner */}
          <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-4">
-               <div className="flex items-center justify-between text-[11.5px] font-medium text-[var(--fnx-muted)]">
+            <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-4">
+               <div className="flex items-center justify-between text-[11.5px] font-medium text-(--fnx-muted)">
                   <span className="inline-flex items-center gap-1.5">
                      <Cpu className="h-3.5 w-3.5 text-(--fnx-accent)" />
                      {zh ? '预计基础内存' : 'Estimated Footprint'}
@@ -172,10 +172,10 @@ export const PerformanceSection: React.FC = () => {
                      {preset}
                   </span>
                </div>
-               <div className="mt-2 font-mono text-[22px] font-semibold tracking-tight text-[var(--fnx-fg)]">
+               <div className="mt-2 font-mono text-[22px] font-semibold tracking-tight text-(--fnx-fg)">
                   {estLo}–{estHi} MB
                </div>
-               <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--fnx-surface)]">
+               <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-(--fnx-surface)">
                   <div
                      className="h-full rounded-full bg-(--fnx-accent) transition-all"
                      style={{
@@ -183,39 +183,41 @@ export const PerformanceSection: React.FC = () => {
                      }}
                   />
                </div>
-               <p className="mt-2 text-[11.5px] text-[var(--fnx-muted)]">
+               <p className="mt-2 text-[11.5px] text-(--fnx-muted)">
                   {zh
                      ? '根据当前缓存、休眠与扩展配置估算。'
                      : 'Estimated from cache limit, sleeping tabs, and active modules.'}
                </p>
             </div>
 
-            <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-4">
-               <div className="flex items-center justify-between text-[11.5px] font-medium text-[var(--fnx-muted)]">
+            <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-4">
+               <div className="flex items-center justify-between text-[11.5px] font-medium text-(--fnx-muted)">
                   <span className="inline-flex items-center gap-1.5">
                      <Activity className="h-3.5 w-3.5 text-[#34d399]" />
                      {zh ? '实时进程监控' : 'Live Telemetry'}
                   </span>
                   {perfTelemetry?.process_count != null && (
-                     <span className="font-mono text-[11px] text-[var(--fnx-secondary)]">
+                     <span className="font-mono text-[11px] text-(--fnx-secondary)">
                         {perfTelemetry.process_count} {zh ? '进程' : 'procs'}
                      </span>
                   )}
                </div>
                {perfTelemetry ? (
                   <>
-                     <div className="mt-2 font-mono text-[22px] font-semibold tracking-tight text-[var(--fnx-fg)]">
+                     <div className="mt-2 font-mono text-[22px] font-semibold tracking-tight text-(--fnx-fg)">
                         {Math.round(
                            perfTelemetry.total_mb ??
                               perfTelemetry.total_ram_mb ??
-                              (perfTelemetry.host_mb ?? perfTelemetry.host_ram_mb ?? 0) +
+                              (perfTelemetry.host_mb ??
+                                 perfTelemetry.host_ram_mb ??
+                                 0) +
                                  (perfTelemetry.webview_mb ??
                                     perfTelemetry.webview_ram_mb ??
                                     0),
                         )}{' '}
                         MB
                      </div>
-                     <div className="mt-2 flex flex-wrap gap-3 font-mono text-[11.5px] text-[var(--fnx-secondary)]">
+                     <div className="mt-2 flex flex-wrap gap-3 font-mono text-[11.5px] text-(--fnx-secondary)">
                         <span>
                            Host:{' '}
                            {Math.round(
@@ -245,7 +247,7 @@ export const PerformanceSection: React.FC = () => {
                      </div>
                   </>
                ) : (
-                  <div className="mt-3 text-[12.5px] text-[var(--fnx-muted)]">
+                  <div className="mt-3 text-[12.5px] text-(--fnx-muted)">
                      {zh
                         ? '点击右上角“刷新内存”读取当前主进程与 WebView2 实时内存。'
                         : 'Click "Refresh RAM" to sample live host & WebView2 memory usage.'}
@@ -291,22 +293,22 @@ export const PerformanceSection: React.FC = () => {
                      className={`cursor-pointer rounded-(--r-lg) border p-3.5 text-left transition-colors ${
                         active
                            ? 'border-(--fnx-accent) bg-[var(--fnx-elevated)]'
-                           : 'border-[var(--fnx-border)] bg-[var(--fnx-panel)] hover:border-[var(--fnx-border-hover)]'
+                           : 'border-(--fnx-border) bg-(--fnx-panel) hover:border-[var(--fnx-border-hover)]'
                      }`}
                   >
                      <div className="flex items-center justify-between">
-                        <span className="text-[13.5px] font-medium text-[var(--fnx-fg)]">
+                        <span className="text-[13.5px] font-medium text-(--fnx-fg)">
                            {zh ? p.titleZh : p.titleEn}
                         </span>
                         <Zap
                            className={`h-3.5 w-3.5 ${
                               active
                                  ? 'text-(--fnx-accent)'
-                                 : 'text-[var(--fnx-muted)]'
+                                 : 'text-(--fnx-muted)'
                            }`}
                         />
                      </div>
-                     <p className="mt-1 text-[12px] text-[var(--fnx-muted)]">
+                     <p className="mt-1 text-[12px] text-(--fnx-muted)">
                         {zh ? p.descZh : p.descEn}
                      </p>
                   </button>

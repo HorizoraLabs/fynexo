@@ -91,7 +91,7 @@ function BrandSvg({
             height={size}
             viewBox="0 0 16 16"
             fill="currentColor"
-            className="text-[var(--fnx-fg)]"
+            className="text-(--fnx-fg)"
             aria-hidden="true"
          >
             <path d="M8 1.6a6.4 6.4 0 0 0-2.02 12.47c.32.06.44-.14.44-.31v-1.1c-1.78.39-2.16-.86-2.16-.86-.29-.74-.71-.94-.71-.94-.58-.4.04-.39.04-.39.64.05.98.66.98.66.57.98 1.5.7 1.87.53.06-.41.22-.7.4-.86-1.42-.16-2.92-.71-2.92-3.16 0-.7.25-1.27.66-1.72-.07-.16-.29-.81.06-1.69 0 0 .54-.17 1.76.66a6.1 6.1 0 0 1 3.2 0c1.22-.83 1.76-.66 1.76-.66.35.88.13 1.53.06 1.69.41.45.66 1.02.66 1.72 0 2.46-1.5 3-2.93 3.15.23.2.43.59.43 1.19v1.77c0 .17.11.37.44.31A6.4 6.4 0 0 0 8 1.6Z" />
@@ -105,7 +105,7 @@ function BrandSvg({
             height={size}
             viewBox="0 0 16 16"
             fill="currentColor"
-            className="text-[var(--fnx-fg)]"
+            className="text-(--fnx-fg)"
             aria-hidden="true"
          >
             <path d="M9.5 6.9 14 1.8h-1.1L9 6.2 5.9 1.8H2.2l4.7 6.8L2.2 14h1.1l4.1-4.7 3.3 4.7h3.7L9.5 6.9Zm-1.5 1.7-.5-.7L3.7 2.6h1.6l3.1 4.4.5.7 4 5.6h-1.6L8 8.6Z" />
@@ -277,7 +277,7 @@ export const SiteEmblem: React.FC<SiteEmblemProps> = ({
    const surfaceCls =
       iconStyle === 'minimal'
          ? 'bg-transparent border border-[var(--fnx-hairline-hover)]'
-         : 'bg-[var(--fnx-surface)] border border-[var(--fnx-hairline)]';
+         : 'bg-(--fnx-surface) border border-[var(--fnx-hairline)]';
 
    return (
       <span

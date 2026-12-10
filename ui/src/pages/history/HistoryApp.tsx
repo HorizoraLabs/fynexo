@@ -212,19 +212,19 @@ export const HistoryApp: React.FC = () => {
          {/* Header */}
          <header className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-               <div className="flex h-9 w-9 items-center justify-center rounded-[var(--r-md)] border border-[var(--fnx-hairline)] bg-[var(--fnx-surface)] text-(--fnx-accent)">
+               <div className="flex h-9 w-9 items-center justify-center rounded-[var(--r-md)] border border-[var(--fnx-hairline)] bg-(--fnx-surface) text-(--fnx-accent)">
                   <Clock className="h-[18px] w-[18px]" />
                </div>
                <div>
                   <div className="flex items-center gap-2">
-                     <h1 className="text-[var(--t-xl)] font-semibold tracking-tight text-[var(--fnx-fg)]">
+                     <h1 className="text-[var(--t-xl)] font-semibold tracking-tight text-(--fnx-fg)">
                         {zh ? '浏览历史' : 'History'}
                      </h1>
-                     <span className="rounded-full border border-[var(--fnx-hairline)] bg-[var(--fnx-surface)] px-2 py-0.5 font-mono text-[var(--t-2xs)] text-[var(--fnx-muted)]">
+                     <span className="rounded-full border border-[var(--fnx-hairline)] bg-(--fnx-surface) px-2 py-0.5 font-mono text-[var(--t-2xs)] text-(--fnx-muted)">
                         {historyItems.length}
                      </span>
                   </div>
-                  <p className="text-[var(--t-xs)] text-[var(--fnx-muted)]">
+                  <p className="text-[var(--t-xs)] text-(--fnx-muted)">
                      {zh
                         ? '按时间检索访问记录、搜索历史，或恢复刚关闭的标签页'
                         : 'Search visited pages by date, re-run searches, or reopen closed tabs'}
@@ -302,7 +302,7 @@ export const HistoryApp: React.FC = () => {
                ))}
             </div>
             <div className="relative w-full sm:w-72">
-               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--fnx-muted)]" />
+               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-(--fnx-muted)" />
                <Input
                   ref={searchRef}
                   value={query}
@@ -315,7 +315,7 @@ export const HistoryApp: React.FC = () => {
                      type="button"
                      onClick={() => setQuery('')}
                      aria-label={zh ? '清除搜索' : 'Clear search'}
-                     className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-[var(--fnx-muted)] hover:text-[var(--fnx-fg)] cursor-pointer"
+                     className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-(--fnx-muted) hover:text-(--fnx-fg) cursor-pointer"
                   >
                      <X className="h-3.5 w-3.5" />
                   </button>
@@ -326,7 +326,7 @@ export const HistoryApp: React.FC = () => {
          {/* Batch Action Bar */}
          {selectMode && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-md)] border border-(--fnx-accent)/40 bg-[var(--fnx-accent-soft)] px-3.5 py-2">
-               <span className="text-[var(--t-xs)] font-medium text-[var(--fnx-fg)]">
+               <span className="text-[var(--t-xs)] font-medium text-(--fnx-fg)">
                   {zh
                      ? `已选择 ${selected.size} 项`
                      : `${selected.size} selected`}
@@ -366,10 +366,10 @@ export const HistoryApp: React.FC = () => {
          {recentSearches.length > 0 && !query && (
             <section
                data-fnx="history-searches"
-               className="rounded-(--r-lg) border border-[var(--fnx-hairline)] bg-[var(--fnx-panel)] p-3.5"
+               className="rounded-(--r-lg) border border-[var(--fnx-hairline)] bg-(--fnx-panel) p-3.5"
             >
                <div className="mb-2 flex items-center justify-between">
-                  <span className="text-[var(--t-xs)] font-semibold text-[var(--fnx-secondary)]">
+                  <span className="text-[var(--t-xs)] font-semibold text-(--fnx-secondary)">
                      {zh ? '最近搜索' : 'Recent searches'}
                   </span>
                   <Button
@@ -384,12 +384,12 @@ export const HistoryApp: React.FC = () => {
                   {recentSearches.map((sq) => (
                      <div
                         key={sq}
-                        className="inline-flex items-center gap-1 rounded-full border border-[var(--fnx-hairline)] bg-[var(--fnx-surface)] pl-2.5 pr-1 py-1 text-[var(--t-xs)] text-[var(--fnx-secondary)] hover:border-[var(--fnx-hairline-hover)]"
+                        className="inline-flex items-center gap-1 rounded-full border border-[var(--fnx-hairline)] bg-(--fnx-surface) pl-2.5 pr-1 py-1 text-[var(--t-xs)] text-(--fnx-secondary) hover:border-[var(--fnx-hairline-hover)]"
                      >
                         <button
                            type="button"
                            onClick={() => runSearch(sq)}
-                           className="hover:text-[var(--fnx-fg)] cursor-pointer"
+                           className="hover:text-(--fnx-fg) cursor-pointer"
                         >
                            {sq}
                         </button>
@@ -399,7 +399,7 @@ export const HistoryApp: React.FC = () => {
                            onClick={() =>
                               sendIpc({ type: 'REMOVE_SEARCH', query: sq })
                            }
-                           className="rounded-full p-0.5 text-[var(--fnx-muted)] hover:bg-[var(--fnx-hover)] hover:text-[var(--fnx-fg)] cursor-pointer"
+                           className="rounded-full p-0.5 text-(--fnx-muted) hover:bg-[var(--fnx-hover)] hover:text-(--fnx-fg) cursor-pointer"
                         >
                            <X className="h-3 w-3" />
                         </button>
@@ -412,9 +412,9 @@ export const HistoryApp: React.FC = () => {
          {/* Date-grouped History List */}
          <div data-fnx="history-list" className="flex flex-col gap-5">
             {grouped.length === 0 ? (
-               <div className="flex flex-col items-center justify-center rounded-(--r-lg) border border-dashed border-[var(--fnx-hairline)] bg-[var(--fnx-surface)]/50 px-6 py-14 text-center">
-                  <Clock className="mb-3 h-7 w-7 text-[var(--fnx-muted)] opacity-60" />
-                  <div className="text-[var(--t-md)] font-medium text-[var(--fnx-fg)]">
+               <div className="flex flex-col items-center justify-center rounded-(--r-lg) border border-dashed border-[var(--fnx-hairline)] bg-(--fnx-surface)/50 px-6 py-14 text-center">
+                  <Clock className="mb-3 h-7 w-7 text-(--fnx-muted) opacity-60" />
+                  <div className="text-[var(--t-md)] font-medium text-(--fnx-fg)">
                      {query
                         ? zh
                            ? '没有找到匹配的历史记录'
@@ -428,9 +428,9 @@ export const HistoryApp: React.FC = () => {
                grouped.map(([dayLabel, items]) => (
                   <section key={dayLabel} className="flex flex-col gap-1.5">
                      <div className="flex items-center justify-between px-1">
-                        <h2 className="text-[var(--t-xs)] font-semibold text-[var(--fnx-secondary)]">
+                        <h2 className="text-[var(--t-xs)] font-semibold text-(--fnx-secondary)">
                            {dayLabel}
-                           <span className="ml-2 font-mono font-normal text-[var(--fnx-muted)]">
+                           <span className="ml-2 font-mono font-normal text-(--fnx-muted)">
                               {items.length}
                            </span>
                         </h2>
@@ -454,7 +454,7 @@ export const HistoryApp: React.FC = () => {
                         </Button>
                      </div>
 
-                     <div className="overflow-hidden rounded-(--r-lg) border border-[var(--fnx-hairline)] bg-[var(--fnx-panel)] divide-y divide-[var(--fnx-divider)]">
+                     <div className="overflow-hidden rounded-(--r-lg) border border-[var(--fnx-hairline)] bg-(--fnx-panel) divide-y divide-[var(--fnx-divider)]">
                         {items.map((h, idx) => {
                            const isSel = selected.has(h.url);
                            const isBm = bookmarkedUrls.has(h.url);
@@ -479,11 +479,11 @@ export const HistoryApp: React.FC = () => {
                                           {isSel ? (
                                              <CheckSquare className="h-4 w-4" />
                                           ) : (
-                                             <Square className="h-4 w-4 text-[var(--fnx-muted)]" />
+                                             <Square className="h-4 w-4 text-(--fnx-muted)" />
                                           )}
                                        </span>
                                     )}
-                                    <span className="w-11 shrink-0 font-mono text-[var(--t-2xs)] text-[var(--fnx-muted)]">
+                                    <span className="w-11 shrink-0 font-mono text-[var(--t-2xs)] text-(--fnx-muted)">
                                        {formatClock(Number(h.visited_at) || 0)}
                                     </span>
                                     <SiteEmblem
@@ -493,10 +493,10 @@ export const HistoryApp: React.FC = () => {
                                        size="sm"
                                     />
                                     <div className="min-w-0 flex-1">
-                                       <div className="truncate text-[var(--t-sm)] font-medium text-[var(--fnx-fg)]">
+                                       <div className="truncate text-[var(--t-sm)] font-medium text-(--fnx-fg)">
                                           {h.title || formatHost(h.url)}
                                        </div>
-                                       <div className="truncate text-[var(--t-xs)] text-[var(--fnx-muted)]">
+                                       <div className="truncate text-[var(--t-xs)] text-(--fnx-muted)">
                                           {formatHost(h.url)}
                                        </div>
                                     </div>

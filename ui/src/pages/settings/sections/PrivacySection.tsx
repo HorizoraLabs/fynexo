@@ -241,7 +241,7 @@ export const PrivacySection: React.FC = () => {
                      : 'Offer to save credentials and autofill form fields.'
                }
             >
-               <div className="flex items-center gap-4 text-[12px] text-[var(--fnx-secondary)]">
+               <div className="flex items-center gap-4 text-[12px] text-(--fnx-secondary)">
                   <label className="inline-flex items-center gap-1.5">
                      <span>{zh ? '保存密码' : 'Passwords'}</span>
                      <Switch
@@ -390,215 +390,219 @@ export const PrivacySection: React.FC = () => {
             }
             defaultOpen={syncProvider !== ''}
          >
-            <div className="space-y-3 rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-               <div className="flex items-center gap-2">
-                  <Cloud className="h-4 w-4 text-(--fnx-accent)" />
-                  <span className="text-[13px] font-medium text-[var(--fnx-fg)]">
-                     {zh ? '同步服务商' : 'Sync Provider'}
-                  </span>
-                  {config.sync_last_at ? (
-                     <span className="text-[11.5px] text-[var(--fnx-muted)]">
-                        · {zh ? '上次同步：' : 'Last sync: '}
-                        {formatTimeAgo(config.sync_last_at, zh)}
+            <div className="space-y-3 rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-4">
+               <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                     <Cloud className="h-4 w-4 text-(--fnx-accent)" />
+                     <span className="text-[13px] font-medium text-(--fnx-fg)">
+                        {zh ? '同步服务商' : 'Sync Provider'}
                      </span>
-                  ) : null}
+                     {config.sync_last_at ? (
+                        <span className="text-[11.5px] text-(--fnx-muted)">
+                           · {zh ? '上次同步：' : 'Last sync: '}
+                           {formatTimeAgo(config.sync_last_at, zh)}
+                        </span>
+                     ) : null}
+                  </div>
+                  <SegmentedControl
+                     value={syncProvider}
+                     options={[
+                        { value: '', label: zh ? '关闭' : 'Off' },
+                        { value: 'webdav', label: 'WebDAV' },
+                        { value: 'gist', label: 'GitHub Gist' },
+                     ]}
+                     onChange={(v) => updateConfig({ sync_provider: v })}
+                  />
                </div>
-               <SegmentedControl
-                  value={syncProvider}
-                  options={[
-                     { value: '', label: zh ? '关闭' : 'Off' },
-                     { value: 'webdav', label: 'WebDAV' },
-                     { value: 'gist', label: 'GitHub Gist' },
-                  ]}
-                  onChange={(v) => updateConfig({ sync_provider: v })}
-               />
-            </div>
 
-            {syncProvider !== '' && (
-               <div className="space-y-2.5 border-t border-[var(--fnx-border)] pt-3">
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                     <Input
-                        value={syncUrl}
-                        onChange={(e) => setSyncUrl(e.target.value)}
-                        placeholder={
-                           syncProvider === 'webdav'
-                              ? 'https://dav.example.com/fynexo/sync.json'
-                              : zh
-                                ? 'Gist ID（留空自动创建）'
-                                : 'Gist ID (leave blank to auto-create)'
-                        }
-                        className="h-8 font-mono text-[12px]"
-                     />
-                     {syncProvider === 'webdav' && (
+               {syncProvider !== '' && (
+                  <div className="space-y-2.5 border-t border-(--fnx-border) pt-3">
+                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                         <Input
-                           value={syncUser}
-                           onChange={(e) => setSyncUser(e.target.value)}
+                           value={syncUrl}
+                           onChange={(e) => setSyncUrl(e.target.value)}
                            placeholder={
-                              zh ? 'WebDAV 用户名' : 'WebDAV username'
+                              syncProvider === 'webdav'
+                                 ? 'https://dav.example.com/fynexo/sync.json'
+                                 : zh
+                                   ? 'Gist ID（留空自动创建）'
+                                   : 'Gist ID (leave blank to auto-create)'
+                           }
+                           className="h-8 font-mono text-[12px]"
+                        />
+                        {syncProvider === 'webdav' && (
+                           <Input
+                              value={syncUser}
+                              onChange={(e) => setSyncUser(e.target.value)}
+                              placeholder={
+                                 zh ? 'WebDAV 用户名' : 'WebDAV username'
+                              }
+                              className="h-8 text-[12px]"
+                           />
+                        )}
+                        <Input
+                           type="password"
+                           value={syncToken}
+                           onChange={(e) => setSyncToken(e.target.value)}
+                           placeholder={
+                              syncProvider === 'webdav'
+                                 ? zh
+                                    ? 'WebDAV 密码 / 应用令牌'
+                                    : 'WebDAV password / app token'
+                                 : 'GitHub Personal Access Token (gist scope)'
+                           }
+                           className="h-8 font-mono text-[12px]"
+                        />
+                        <Input
+                           value={syncDevName}
+                           onChange={(e) => setSyncDevName(e.target.value)}
+                           placeholder={
+                              zh
+                                 ? '设备名称（如 My-PC）'
+                                 : 'Device name (e.g. Work-PC)'
                            }
                            className="h-8 text-[12px]"
                         />
+                     </div>
+
+                     <div className="flex flex-wrap items-center gap-4 text-[12px] text-(--fnx-secondary)">
+                        <label className="inline-flex items-center gap-1.5">
+                           <span>{zh ? '自动同步' : 'Auto sync'}</span>
+                           <Switch
+                              checked={Boolean(config.sync_auto)}
+                              onChange={(v) => updateConfig({ sync_auto: v })}
+                           />
+                        </label>
+                        <label className="inline-flex items-center gap-1.5">
+                           <span>{zh ? '同步历史' : 'Sync history'}</span>
+                           <Switch
+                              checked={config.sync_history !== false}
+                              onChange={(v) =>
+                                 updateConfig({ sync_history: v })
+                              }
+                           />
+                        </label>
+                        <label className="inline-flex items-center gap-1.5">
+                           <span>
+                              {zh ? '端到端加密同步密码库' : 'E2EE Vault sync'}
+                           </span>
+                           <Switch
+                              checked={Boolean(config.sync_vault)}
+                              onChange={(v) => updateConfig({ sync_vault: v })}
+                           />
+                        </label>
+                     </div>
+
+                     {config.sync_vault && (
+                        <Input
+                           type="password"
+                           value={syncPass}
+                           onChange={(e) => setSyncPass(e.target.value)}
+                           placeholder={
+                              zh
+                                 ? '密码库端到端加密口令（本地加解密）'
+                                 : 'Vault E2EE sync passphrase'
+                           }
+                           className="h-8 font-mono text-[12px]"
+                        />
                      )}
-                     <Input
-                        type="password"
-                        value={syncToken}
-                        onChange={(e) => setSyncToken(e.target.value)}
-                        placeholder={
-                           syncProvider === 'webdav'
-                              ? zh
-                                 ? 'WebDAV 密码 / 应用令牌'
-                                 : 'WebDAV password / app token'
-                              : 'GitHub Personal Access Token (gist scope)'
-                        }
-                        className="h-8 font-mono text-[12px]"
-                     />
-                     <Input
-                        value={syncDevName}
-                        onChange={(e) => setSyncDevName(e.target.value)}
-                        placeholder={
-                           zh
-                              ? '设备名称（如 My-PC）'
-                              : 'Device name (e.g. Work-PC)'
-                        }
-                        className="h-8 text-[12px]"
-                     />
-                  </div>
 
-                  <div className="flex flex-wrap items-center gap-4 text-[12px] text-[var(--fnx-secondary)]">
-                     <label className="inline-flex items-center gap-1.5">
-                        <span>{zh ? '自动同步' : 'Auto sync'}</span>
-                        <Switch
-                           checked={Boolean(config.sync_auto)}
-                           onChange={(v) => updateConfig({ sync_auto: v })}
-                        />
-                     </label>
-                     <label className="inline-flex items-center gap-1.5">
-                        <span>{zh ? '同步历史' : 'Sync history'}</span>
-                        <Switch
-                           checked={config.sync_history !== false}
-                           onChange={(v) => updateConfig({ sync_history: v })}
-                        />
-                     </label>
-                     <label className="inline-flex items-center gap-1.5">
-                        <span>
-                           {zh ? '端到端加密同步密码库' : 'E2EE Vault sync'}
-                        </span>
-                        <Switch
-                           checked={Boolean(config.sync_vault)}
-                           onChange={(v) => updateConfig({ sync_vault: v })}
-                        />
-                     </label>
-                  </div>
-
-                  {config.sync_vault && (
-                     <Input
-                        type="password"
-                        value={syncPass}
-                        onChange={(e) => setSyncPass(e.target.value)}
-                        placeholder={
-                           zh
-                              ? '密码库端到端加密口令（本地加解密）'
-                              : 'Vault E2EE sync passphrase'
-                        }
-                        className="h-8 font-mono text-[12px]"
-                     />
-                  )}
-
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                     <Button
-                        size="sm"
-                        variant="primary"
-                        onClick={() =>
-                           updateConfig(
-                              {
-                                 sync_url: syncUrl.trim(),
-                                 sync_username: syncUser.trim(),
-                                 sync_token: syncToken.trim(),
-                                 sync_device_name: syncDevName.trim(),
-                                 sync_vault_passphrase: syncPass,
-                              },
-                              zh ? '已保存同步凭据' : 'Saved sync credentials',
-                           )
-                        }
-                     >
-                        {zh ? '保存凭据' : 'Save'}
-                     </Button>
-                     <Button
-                        size="sm"
-                        onClick={() => sendIpc({ type: 'CLOUD_SYNC_NOW' })}
-                     >
-                        {zh ? '双向同步' : 'Sync now'}
-                     </Button>
-                     <Button
-                        size="sm"
-                        onClick={() => sendIpc({ type: 'CLOUD_SYNC_PULL' })}
-                     >
-                        {zh ? '拉取云端' : 'Pull'}
-                     </Button>
-                     <Button
-                        size="sm"
-                        onClick={() => sendIpc({ type: 'CLOUD_SYNC_PUSH' })}
-                     >
-                        {zh ? '推送云端' : 'Push'}
-                     </Button>
-                  </div>
-               </div>
-            )}
-
-            {sharedTabs.length > 0 && (
-               <div className="border-t border-[var(--fnx-border)] pt-3">
-                  <div className="mb-2 text-[12px] font-medium text-[var(--fnx-secondary)]">
-                     {zh
-                        ? '来自其他设备的共享标签页'
-                        : 'Shared tabs across devices'}
-                  </div>
-                  <div className="space-y-1.5">
-                     {sharedTabs.map((item) => (
-                        <div
-                           key={item.id}
-                           className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] px-2.5 py-1.5 text-[12px]"
+                     <div className="flex flex-wrap gap-1.5 pt-1">
+                        <Button
+                           size="sm"
+                           variant="primary"
+                           onClick={() =>
+                              updateConfig(
+                                 {
+                                    sync_url: syncUrl.trim(),
+                                    sync_username: syncUser.trim(),
+                                    sync_token: syncToken.trim(),
+                                    sync_device_name: syncDevName.trim(),
+                                    sync_vault_passphrase: syncPass,
+                                 },
+                                 zh
+                                    ? '已保存同步凭据'
+                                    : 'Saved sync credentials',
+                              )
+                           }
                         >
-                           <div className="min-w-0 flex-1">
-                              <div className="truncate font-medium text-[var(--fnx-fg)]">
-                                 {item.title || item.url}
-                              </div>
-                              <div className="truncate font-mono text-[11px] text-[var(--fnx-muted)]">
-                                 {item.device ? `[${item.device}] ` : ''}
-                                 {item.url}
-                              </div>
-                           </div>
-                           <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() =>
-                                 sendIpc({
-                                    type: 'OPEN_SHARED_TAB',
-                                    id: item.id,
-                                    url: item.url,
-                                    dismiss: false,
-                                 })
-                              }
-                           >
-                              {zh ? '打开' : 'Open'}
-                           </Button>
-                           <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() =>
-                                 sendIpc({
-                                    type: 'DISMISS_SHARED_TAB',
-                                    id: item.id,
-                                 })
-                              }
-                           >
-                              ×
-                           </Button>
-                        </div>
-                     ))}
+                           {zh ? '保存凭据' : 'Save'}
+                        </Button>
+                        <Button
+                           size="sm"
+                           onClick={() => sendIpc({ type: 'CLOUD_SYNC_NOW' })}
+                        >
+                           {zh ? '双向同步' : 'Sync now'}
+                        </Button>
+                        <Button
+                           size="sm"
+                           onClick={() => sendIpc({ type: 'CLOUD_SYNC_PULL' })}
+                        >
+                           {zh ? '拉取云端' : 'Pull'}
+                        </Button>
+                        <Button
+                           size="sm"
+                           onClick={() => sendIpc({ type: 'CLOUD_SYNC_PUSH' })}
+                        >
+                           {zh ? '推送云端' : 'Push'}
+                        </Button>
+                     </div>
                   </div>
-               </div>
-            )}
+               )}
+
+               {sharedTabs.length > 0 && (
+                  <div className="border-t border-(--fnx-border) pt-3">
+                     <div className="mb-2 text-[12px] font-medium text-(--fnx-secondary)">
+                        {zh
+                           ? '来自其他设备的共享标签页'
+                           : 'Shared tabs across devices'}
+                     </div>
+                     <div className="space-y-1.5">
+                        {sharedTabs.map((item) => (
+                           <div
+                              key={item.id}
+                              className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) px-2.5 py-1.5 text-[12px]"
+                           >
+                              <div className="min-w-0 flex-1">
+                                 <div className="truncate font-medium text-(--fnx-fg)">
+                                    {item.title || item.url}
+                                 </div>
+                                 <div className="truncate font-mono text-[11px] text-(--fnx-muted)">
+                                    {item.device ? `[${item.device}] ` : ''}
+                                    {item.url}
+                                 </div>
+                              </div>
+                              <Button
+                                 size="sm"
+                                 variant="ghost"
+                                 onClick={() =>
+                                    sendIpc({
+                                       type: 'OPEN_SHARED_TAB',
+                                       id: item.id,
+                                       url: item.url,
+                                       dismiss: false,
+                                    })
+                                 }
+                              >
+                                 {zh ? '打开' : 'Open'}
+                              </Button>
+                              <Button
+                                 size="sm"
+                                 variant="ghost"
+                                 onClick={() =>
+                                    sendIpc({
+                                       type: 'DISMISS_SHARED_TAB',
+                                       id: item.id,
+                                    })
+                                 }
+                              >
+                                 ×
+                              </Button>
+                           </div>
+                        ))}
+                     </div>
+                  </div>
+               )}
             </div>
          </DisclosureSection>
 
@@ -610,9 +614,9 @@ export const PrivacySection: React.FC = () => {
                      ? '一键导入其他浏览器数据'
                      : 'Import from Chrome / Edge / Brave / Firefox'}
                </GroupLabel>
-               <div className="space-y-3 rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-4">
+               <div className="space-y-3 rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                     <div className="flex flex-wrap items-center gap-4 text-[12px] text-[var(--fnx-secondary)]">
+                     <div className="flex flex-wrap items-center gap-4 text-[12px] text-(--fnx-secondary)">
                         <label className="inline-flex cursor-pointer items-center gap-1.5">
                            <input
                               type="checkbox"
@@ -673,13 +677,13 @@ export const PrivacySection: React.FC = () => {
                         {detectedBrowsers.map((prof) => (
                            <div
                               key={prof.id}
-                              className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] px-3 py-2"
+                              className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) px-3 py-2"
                            >
                               <div className="min-w-0">
-                                 <div className="text-[12.5px] font-medium text-[var(--fnx-fg)]">
+                                 <div className="text-[12.5px] font-medium text-(--fnx-fg)">
                                     {prof.display_name || prof.browser}
                                  </div>
-                                 <div className="text-[11px] text-[var(--fnx-muted)]">
+                                 <div className="text-[11px] text-(--fnx-muted)">
                                     {prof.bookmark_count_hint
                                        ? `${prof.bookmark_count_hint} ${zh ? '条书签' : 'bookmarks'}`
                                        : prof.browser}
@@ -703,7 +707,7 @@ export const PrivacySection: React.FC = () => {
                         ))}
                      </div>
                   ) : (
-                     <div className="text-[12px] text-[var(--fnx-muted)]">
+                     <div className="text-[12px] text-(--fnx-muted)">
                         {detectedBrowsers === null
                            ? zh
                               ? '点击“扫描本机浏览器”自动发现已安装的 Chrome / Edge / Brave / Firefox 配置。'
@@ -805,121 +809,121 @@ export const PrivacySection: React.FC = () => {
             )}
 
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-            <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
-               <div className="mb-2 flex items-center justify-between">
-                  <span className="text-[13px] font-medium text-[var(--fnx-fg)]">
-                     {zh ? '已授权站点权限' : 'Site Permissions'}
-                  </span>
-                  {permOrigins.length > 0 && (
+               <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
+                  <div className="mb-2 flex items-center justify-between">
+                     <span className="text-[13px] font-medium text-(--fnx-fg)">
+                        {zh ? '已授权站点权限' : 'Site Permissions'}
+                     </span>
+                     {permOrigins.length > 0 && (
+                        <Button
+                           size="sm"
+                           variant="ghost"
+                           onClick={() =>
+                              sendIpc({ type: 'CLEAR_SITE_PERMISSIONS' })
+                           }
+                        >
+                           {zh ? '全部重置' : 'Reset all'}
+                        </Button>
+                     )}
+                  </div>
+                  {permOrigins.length === 0 ? (
+                     <div className="text-[12px] text-(--fnx-muted)">
+                        {zh
+                           ? '暂无已记忆的摄像头 / 麦克风 / 定位权限。'
+                           : 'No saved site permissions.'}
+                     </div>
+                  ) : (
+                     <div className="space-y-1.5">
+                        {permOrigins.map((origin) => {
+                           const perms = sitePermissions[origin] || {};
+                           const summary = Object.entries(perms)
+                              .map(([k, v]) => `${k}: ${v}`)
+                              .join(' · ');
+                           return (
+                              <div
+                                 key={origin}
+                                 className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) px-2.5 py-1.5 text-[12px]"
+                              >
+                                 <div className="min-w-0 flex-1">
+                                    <div className="truncate font-mono text-[11.5px] text-(--fnx-fg)">
+                                       {origin}
+                                    </div>
+                                    <div className="truncate text-[11px] text-(--fnx-muted)">
+                                       {summary}
+                                    </div>
+                                 </div>
+                                 <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() =>
+                                       sendIpc({
+                                          type: 'CLEAR_SITE_PERMISSIONS',
+                                          origin,
+                                       })
+                                    }
+                                 >
+                                    {zh ? '重置' : 'Reset'}
+                                 </Button>
+                              </div>
+                           );
+                        })}
+                     </div>
+                  )}
+               </div>
+
+               <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
+                  <div className="mb-2 flex items-center justify-between">
+                     <span className="text-[13px] font-medium text-(--fnx-fg)">
+                        {zh ? '最近浏览历史' : 'Recent History'}
+                     </span>
                      <Button
                         size="sm"
                         variant="ghost"
                         onClick={() =>
-                           sendIpc({ type: 'CLEAR_SITE_PERMISSIONS' })
+                           sendIpc({ type: 'NEW_TAB', url: 'fynexo://history' })
                         }
                      >
-                        {zh ? '全部重置' : 'Reset all'}
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        {zh ? '全部历史' : 'View all'}
                      </Button>
-                  )}
-               </div>
-               {permOrigins.length === 0 ? (
-                  <div className="text-[12px] text-[var(--fnx-muted)]">
-                     {zh
-                        ? '暂无已记忆的摄像头 / 麦克风 / 定位权限。'
-                        : 'No saved site permissions.'}
                   </div>
-               ) : (
-                  <div className="space-y-1.5">
-                     {permOrigins.map((origin) => {
-                        const perms = sitePermissions[origin] || {};
-                        const summary = Object.entries(perms)
-                           .map(([k, v]) => `${k}: ${v}`)
-                           .join(' · ');
-                        return (
+                  {historyPreview.length === 0 ? (
+                     <div className="text-[12px] text-(--fnx-muted)">
+                        {zh ? '暂无浏览记录。' : 'No recent history.'}
+                     </div>
+                  ) : (
+                     <div className="space-y-1">
+                        {historyPreview.map((h) => (
                            <div
-                              key={origin}
-                              className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] px-2.5 py-1.5 text-[12px]"
+                              key={`${h.url}_${h.visited_at}`}
+                              className="flex items-center justify-between gap-2 rounded px-2 py-1 text-[12px] hover:bg-(--fnx-surface)"
                            >
-                              <div className="min-w-0 flex-1">
-                                 <div className="truncate font-mono text-[11.5px] text-[var(--fnx-fg)]">
-                                    {origin}
-                                 </div>
-                                 <div className="truncate text-[11px] text-[var(--fnx-muted)]">
-                                    {summary}
-                                 </div>
-                              </div>
-                              <Button
-                                 size="sm"
-                                 variant="ghost"
+                              <button
+                                 type="button"
+                                 onClick={() =>
+                                    sendIpc({ type: 'NEW_TAB', url: h.url })
+                                 }
+                                 className="min-w-0 flex-1 cursor-pointer truncate text-left text-(--fnx-fg) hover:text-(--fnx-accent)"
+                              >
+                                 {h.title || h.url}
+                              </button>
+                              <button
+                                 type="button"
                                  onClick={() =>
                                     sendIpc({
-                                       type: 'CLEAR_SITE_PERMISSIONS',
-                                       origin,
+                                       type: 'DELETE_HISTORY_ITEM',
+                                       url: h.url,
                                     })
                                  }
+                                 className="cursor-pointer text-(--fnx-muted) hover:text-[#f87171]"
                               >
-                                 {zh ? '重置' : 'Reset'}
-                              </Button>
+                                 <Trash2 className="h-3 w-3" />
+                              </button>
                            </div>
-                        );
-                     })}
-                  </div>
-               )}
-            </div>
-
-            <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
-               <div className="mb-2 flex items-center justify-between">
-                  <span className="text-[13px] font-medium text-[var(--fnx-fg)]">
-                     {zh ? '最近浏览历史' : 'Recent History'}
-                  </span>
-                  <Button
-                     size="sm"
-                     variant="ghost"
-                     onClick={() =>
-                        sendIpc({ type: 'NEW_TAB', url: 'fynexo://history' })
-                     }
-                  >
-                     <ExternalLink className="h-3.5 w-3.5" />
-                     {zh ? '全部历史' : 'View all'}
-                  </Button>
+                        ))}
+                     </div>
+                  )}
                </div>
-               {historyPreview.length === 0 ? (
-                  <div className="text-[12px] text-[var(--fnx-muted)]">
-                     {zh ? '暂无浏览记录。' : 'No recent history.'}
-                  </div>
-               ) : (
-                  <div className="space-y-1">
-                     {historyPreview.map((h) => (
-                        <div
-                           key={`${h.url}_${h.visited_at}`}
-                           className="flex items-center justify-between gap-2 rounded px-2 py-1 text-[12px] hover:bg-[var(--fnx-surface)]"
-                        >
-                           <button
-                              type="button"
-                              onClick={() =>
-                                 sendIpc({ type: 'NEW_TAB', url: h.url })
-                              }
-                              className="min-w-0 flex-1 cursor-pointer truncate text-left text-[var(--fnx-fg)] hover:text-(--fnx-accent)"
-                           >
-                              {h.title || h.url}
-                           </button>
-                           <button
-                              type="button"
-                              onClick={() =>
-                                 sendIpc({
-                                    type: 'DELETE_HISTORY_ITEM',
-                                    url: h.url,
-                                 })
-                              }
-                              className="cursor-pointer text-[var(--fnx-muted)] hover:text-[#f87171]"
-                           >
-                              <Trash2 className="h-3 w-3" />
-                           </button>
-                        </div>
-                     ))}
-                  </div>
-               )}
-            </div>
             </div>
          </DisclosureSection>
       </div>

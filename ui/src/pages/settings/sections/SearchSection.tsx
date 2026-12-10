@@ -87,17 +87,17 @@ export const SearchSection: React.FC = () => {
          />
 
          <GroupLabel>{zh ? '搜索引擎' : 'Search engines'}</GroupLabel>
-         <div className="space-y-2 rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
+         <div className="space-y-2 rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
             {engines.map((eng) => {
                const isDefault = eng.id === activeEngineId;
                return (
                   <div
                      key={eng.id}
-                     className="flex items-center justify-between gap-3 rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] px-3 py-2"
+                     className="flex items-center justify-between gap-3 rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) px-3 py-2"
                   >
                      <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
-                           <span className="text-[13px] font-medium text-[var(--fnx-fg)]">
+                           <span className="text-[13px] font-medium text-(--fnx-fg)">
                               {eng.name}
                            </span>
                            {isDefault && (
@@ -106,7 +106,7 @@ export const SearchSection: React.FC = () => {
                               </span>
                            )}
                         </div>
-                        <div className="truncate font-mono text-[11.5px] text-[var(--fnx-muted)]">
+                        <div className="truncate font-mono text-[11.5px] text-(--fnx-muted)">
                            {eng.url}
                         </div>
                      </div>
@@ -133,7 +133,7 @@ export const SearchSection: React.FC = () => {
                               variant="ghost"
                               onClick={() => removeEngine(eng.id)}
                            >
-                              <Trash2 className="h-3.5 w-3.5 text-[var(--fnx-muted)] hover:text-[#f87171]" />
+                              <Trash2 className="h-3.5 w-3.5 text-(--fnx-muted) hover:text-[#f87171]" />
                            </Button>
                         )}
                      </div>
@@ -141,7 +141,7 @@ export const SearchSection: React.FC = () => {
                );
             })}
 
-            <div className="mt-3 grid grid-cols-1 gap-2 border-t border-[var(--fnx-border)] pt-3 sm:grid-cols-[160px_1fr_auto]">
+            <div className="mt-3 grid grid-cols-1 gap-2 border-t border-(--fnx-border) pt-3 sm:grid-cols-[160px_1fr_auto]">
                <Input
                   value={engName}
                   onChange={(e) => setEngName(e.target.value)}
@@ -167,23 +167,23 @@ export const SearchSection: React.FC = () => {
          </div>
 
          <GroupLabel>{zh ? '!Bang 快捷触发词' : '!Bang triggers'}</GroupLabel>
-         <div className="space-y-2 rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
+         <div className="space-y-2 rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                {bangs.map((b) => (
                   <div
                      key={b.trigger}
-                     className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] px-3 py-2"
+                     className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) px-3 py-2"
                   >
                      <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
                            <span className="rounded bg-[var(--fnx-accent-bg)] px-1.5 py-0.5 font-mono text-[11.5px] font-semibold text-(--fnx-accent)">
                               {b.trigger}
                            </span>
-                           <span className="truncate text-[12.5px] font-medium text-[var(--fnx-fg)]">
+                           <span className="truncate text-[12.5px] font-medium text-(--fnx-fg)">
                               {b.name}
                            </span>
                         </div>
-                        <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--fnx-muted)]">
+                        <div className="mt-0.5 truncate font-mono text-[11px] text-(--fnx-muted)">
                            {b.url}
                         </div>
                      </div>
@@ -192,13 +192,13 @@ export const SearchSection: React.FC = () => {
                         variant="ghost"
                         onClick={() => removeBang(b.trigger)}
                      >
-                        <Trash2 className="h-3.5 w-3.5 text-[var(--fnx-muted)] hover:text-[#f87171]" />
+                        <Trash2 className="h-3.5 w-3.5 text-(--fnx-muted) hover:text-[#f87171]" />
                      </Button>
                   </div>
                ))}
             </div>
 
-            <div className="mt-3 grid grid-cols-1 gap-2 border-t border-[var(--fnx-border)] pt-3 sm:grid-cols-[96px_130px_1fr_auto]">
+            <div className="mt-3 grid grid-cols-1 gap-2 border-t border-(--fnx-border) pt-3 sm:grid-cols-[96px_130px_1fr_auto]">
                <Input
                   value={bangTrigger}
                   onChange={(e) => setBangTrigger(e.target.value)}

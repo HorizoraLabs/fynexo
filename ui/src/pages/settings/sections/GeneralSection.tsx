@@ -171,8 +171,11 @@ export const GeneralSection: React.FC = () => {
                      value={homepageDraft}
                      onChange={(e) => setHomepageDraft(e.target.value)}
                      onBlur={() => {
-                        const trimmed = homepageDraft.trim() || 'fynexo://newtab';
-                        if (trimmed !== (config.homepage || 'fynexo://newtab')) {
+                        const trimmed =
+                           homepageDraft.trim() || 'fynexo://newtab';
+                        if (
+                           trimmed !== (config.homepage || 'fynexo://newtab')
+                        ) {
                            updateConfig({ homepage: trimmed });
                         }
                      }}
@@ -198,7 +201,7 @@ export const GeneralSection: React.FC = () => {
                            key={p.url}
                            type="button"
                            onClick={() => updateConfig({ homepage: p.url })}
-                           className="cursor-pointer rounded-full border border-[var(--fnx-border)] bg-[var(--fnx-surface)] px-2.5 py-0.5 text-[11.5px] text-[var(--fnx-secondary)] hover:border-[var(--fnx-border-hover)] hover:text-[var(--fnx-fg)]"
+                           className="cursor-pointer rounded-full border border-(--fnx-border) bg-(--fnx-surface) px-2.5 py-0.5 text-[11.5px] text-(--fnx-secondary) hover:border-[var(--fnx-border-hover)] hover:text-(--fnx-fg)"
                         >
                            {p.label}
                         </button>
@@ -252,7 +255,7 @@ export const GeneralSection: React.FC = () => {
                         placeholder={
                            'https://github.com\nhttps://mail.google.com'
                         }
-                        className="w-full rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] p-2 font-mono text-[12px] text-[var(--fnx-fg)] outline-none focus:border-(--fnx-accent)"
+                        className="w-full rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) p-2 font-mono text-[12px] text-(--fnx-fg) outline-none focus:border-(--fnx-accent)"
                      />
                   )}
                </div>
@@ -283,12 +286,17 @@ export const GeneralSection: React.FC = () => {
                         value={customUaDraft}
                         onChange={(e) => setCustomUaDraft(e.target.value)}
                         onBlur={() => {
-                           if (customUaDraft !== (config.custom_user_agent || '')) {
-                              updateConfig({ custom_user_agent: customUaDraft });
+                           if (
+                              customUaDraft !== (config.custom_user_agent || '')
+                           ) {
+                              updateConfig({
+                                 custom_user_agent: customUaDraft,
+                              });
                            }
                         }}
                         onKeyDown={(e) => {
-                           if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                           if (e.key === 'Enter')
+                              (e.target as HTMLInputElement).blur();
                         }}
                         placeholder="Mozilla/5.0 ..."
                         className="h-8 w-full font-mono text-[12px]"
@@ -412,12 +420,18 @@ export const GeneralSection: React.FC = () => {
                         value={customFontDraft}
                         onChange={(e) => setCustomFontDraft(e.target.value)}
                         onBlur={() => {
-                           if (customFontDraft !== (config.page_font_family || '')) {
-                              updateConfig({ page_font_family: customFontDraft });
+                           if (
+                              customFontDraft !==
+                              (config.page_font_family || '')
+                           ) {
+                              updateConfig({
+                                 page_font_family: customFontDraft,
+                              });
                            }
                         }}
                         onKeyDown={(e) => {
-                           if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                           if (e.key === 'Enter')
+                              (e.target as HTMLInputElement).blur();
                         }}
                         placeholder="'LXGW WenKai', sans-serif"
                         className="h-8 font-mono text-[12px]"
@@ -472,14 +486,22 @@ export const GeneralSection: React.FC = () => {
                      <div className="flex w-full max-w-[420px] items-center gap-1.5">
                         <Input
                            value={downloadsDirDraft}
-                           onChange={(e) => setDownloadsDirDraft(e.target.value)}
+                           onChange={(e) =>
+                              setDownloadsDirDraft(e.target.value)
+                           }
                            onBlur={() => {
-                              if (downloadsDirDraft !== (config.downloads_dir || '')) {
-                                 updateConfig({ downloads_dir: downloadsDirDraft });
+                              if (
+                                 downloadsDirDraft !==
+                                 (config.downloads_dir || '')
+                              ) {
+                                 updateConfig({
+                                    downloads_dir: downloadsDirDraft,
+                                 });
                               }
                            }}
                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                              if (e.key === 'Enter')
+                                 (e.target as HTMLInputElement).blur();
                            }}
                            placeholder={
                               zh
@@ -628,7 +650,7 @@ export const GeneralSection: React.FC = () => {
                   }
                >
                   <div className="flex flex-wrap items-center justify-end gap-1.5">
-                     <span className="rounded bg-[var(--fnx-surface)] px-2 py-1 font-mono text-[11.5px] text-[var(--fnx-secondary)]">
+                     <span className="rounded bg-(--fnx-surface) px-2 py-1 font-mono text-[11.5px] text-(--fnx-secondary)">
                         v{payload.app_version || '0.1.0'}
                      </span>
                      <Button
@@ -791,7 +813,7 @@ export const GeneralSection: React.FC = () => {
                            : 'Switch tabs via mouse wheel and show hover preview cards.'
                      }
                   >
-                     <div className="flex items-center gap-4 text-[12px] text-[var(--fnx-secondary)]">
+                     <div className="flex items-center gap-4 text-[12px] text-(--fnx-secondary)">
                         <label className="inline-flex items-center gap-1.5">
                            <span>{zh ? '滚轮切标签' : 'Wheel'}</span>
                            <Switch
@@ -828,7 +850,7 @@ export const GeneralSection: React.FC = () => {
                }
                alignTop
             >
-               <div className="flex flex-wrap justify-end gap-x-4 gap-y-2 text-[12px] text-[var(--fnx-secondary)]">
+               <div className="flex flex-wrap justify-end gap-x-4 gap-y-2 text-[12px] text-(--fnx-secondary)">
                   <label className="inline-flex items-center gap-1.5">
                      <span>{zh ? '完整 URL' : 'Full URL'}</span>
                      <Switch
@@ -945,15 +967,15 @@ export const GeneralSection: React.FC = () => {
             >
                <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
                   {/* Profiles */}
-                  <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
-                     <div className="mb-2.5 text-[13px] font-medium text-[var(--fnx-fg)]">
+                  <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
+                     <div className="mb-2.5 text-[13px] font-medium text-(--fnx-fg)">
                         {zh ? '浏览器配置文件' : 'Browser Profiles'}
                      </div>
                      <div className="space-y-1.5">
                         {profiles.map((p) => (
                            <div
                               key={p.id}
-                              className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] px-2.5 py-1.5"
+                              className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) px-2.5 py-1.5"
                            >
                               <div className="flex items-center gap-2">
                                  <span
@@ -963,7 +985,7 @@ export const GeneralSection: React.FC = () => {
                                           p.avatar_color || 'var(--fnx-accent)',
                                     }}
                                  />
-                                 <span className="text-[12.5px] font-medium text-[var(--fnx-fg)]">
+                                 <span className="text-[12.5px] font-medium text-(--fnx-fg)">
                                     {p.name}
                                  </span>
                                  {p.id === activeProfileId && (
@@ -997,7 +1019,7 @@ export const GeneralSection: React.FC = () => {
                                              })
                                           }
                                        >
-                                          <Trash2 className="h-3.5 w-3.5 text-[var(--fnx-muted)] hover:text-[#f87171]" />
+                                          <Trash2 className="h-3.5 w-3.5 text-(--fnx-muted) hover:text-[#f87171]" />
                                        </Button>
                                     )}
                               </div>
@@ -1031,13 +1053,13 @@ export const GeneralSection: React.FC = () => {
                   </div>
 
                   {/* Workspaces */}
-                  <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
-                     <div className="mb-2.5 text-[13px] font-medium text-[var(--fnx-fg)]">
+                  <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
+                     <div className="mb-2.5 text-[13px] font-medium text-(--fnx-fg)">
                         {zh ? '工作区标签快照' : 'Workspace Snapshots'}
                      </div>
                      <div className="space-y-1.5">
                         {workspaces.length === 0 ? (
-                           <div className="text-[12px] text-[var(--fnx-muted)]">
+                           <div className="text-[12px] text-(--fnx-muted)">
                               {zh
                                  ? '暂无已保存的工作区，可将当前打开的所有标签页一键存档。'
                                  : 'No saved workspaces yet.'}
@@ -1046,9 +1068,9 @@ export const GeneralSection: React.FC = () => {
                            workspaces.map((w) => (
                               <div
                                  key={w.name}
-                                 className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] px-2.5 py-1.5"
+                                 className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) px-2.5 py-1.5"
                               >
-                                 <span className="truncate text-[12.5px] font-medium text-[var(--fnx-fg)]">
+                                 <span className="truncate text-[12.5px] font-medium text-(--fnx-fg)">
                                     {w.name}
                                  </span>
                                  <div className="flex items-center gap-1">
@@ -1074,7 +1096,7 @@ export const GeneralSection: React.FC = () => {
                                           })
                                        }
                                     >
-                                       <Trash2 className="h-3.5 w-3.5 text-[var(--fnx-muted)] hover:text-[#f87171]" />
+                                       <Trash2 className="h-3.5 w-3.5 text-(--fnx-muted) hover:text-[#f87171]" />
                                     </Button>
                                  </div>
                               </div>
@@ -1129,7 +1151,10 @@ export const GeneralSection: React.FC = () => {
                   : 'Configure right-click mouse gestures, selection actions, pinned web panels, and command chains.'
             }
             badge={
-               selectionActions.length + webPanels.length + commandChains.length > 0
+               selectionActions.length +
+                  webPanels.length +
+                  commandChains.length >
+               0
                   ? String(
                        selectionActions.length +
                           webPanels.length +
@@ -1139,312 +1164,321 @@ export const GeneralSection: React.FC = () => {
             }
          >
             <div className="space-y-3">
-            {/* Mouse Gestures */}
-            {!isMobile && (
-               <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
-                  <div className="mb-2.5 flex items-center justify-between">
-                     <div className="text-[13px] font-medium text-[var(--fnx-fg)]">
-                        {zh ? '右键鼠标手势映射' : 'Right-click Mouse Gestures'}
+               {/* Mouse Gestures */}
+               {!isMobile && (
+                  <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
+                     <div className="mb-2.5 flex items-center justify-between">
+                        <div className="text-[13px] font-medium text-(--fnx-fg)">
+                           {zh
+                              ? '右键鼠标手势映射'
+                              : 'Right-click Mouse Gestures'}
+                        </div>
+                        <Button
+                           size="sm"
+                           onClick={() =>
+                              updateConfig(
+                                 { gesture_bindings: {} },
+                                 zh ? '已恢复默认手势' : 'Reset gestures',
+                              )
+                           }
+                        >
+                           {zh ? '重置默认' : 'Reset'}
+                        </Button>
+                     </div>
+                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                        {Object.keys(DEFAULT_GESTURES).map((seq) => (
+                           <div
+                              key={seq}
+                              className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) px-2.5 py-1.5"
+                           >
+                              <kbd className="font-mono text-[12px] font-semibold text-(--fnx-accent)">
+                                 {seq}
+                              </kbd>
+                              <Select
+                                 value={gestures[seq] || 'none'}
+                                 onChange={(e) =>
+                                    updateConfig({
+                                       gesture_bindings: {
+                                          ...gestures,
+                                          [seq]: e.target.value,
+                                       },
+                                    })
+                                 }
+                                 className="h-7 w-32 text-[11.5px]"
+                              >
+                                 {GESTURE_ACTIONS.map((a) => (
+                                    <option key={a.v} value={a.v}>
+                                       {zh ? a.zh : a.en}
+                                    </option>
+                                 ))}
+                              </Select>
+                           </div>
+                        ))}
+                     </div>
+                  </div>
+               )}
+
+               {/* Custom Selection Actions */}
+               <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
+                  <div className="mb-2 text-[13px] font-medium text-(--fnx-fg)">
+                     {zh
+                        ? '自定义划词快捷按钮 ({selection})'
+                        : 'Custom Selection Toolbar Actions ({selection})'}
+                  </div>
+                  <div className="space-y-1.5">
+                     {selectionActions.map((act) => (
+                        <div
+                           key={act.id}
+                           className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) px-2.5 py-1.5 text-[12px]"
+                        >
+                           <span className="font-medium text-(--fnx-fg)">
+                              {act.label}
+                           </span>
+                           <span className="flex-1 truncate font-mono text-[11px] text-(--fnx-muted)">
+                              {act.url_template}
+                           </span>
+                           <button
+                              type="button"
+                              onClick={() =>
+                                 updateConfig({
+                                    selection_actions: selectionActions.filter(
+                                       (x) => x.id !== act.id,
+                                    ),
+                                 })
+                              }
+                              className="cursor-pointer text-(--fnx-muted) hover:text-[#f87171]"
+                           >
+                              ×
+                           </button>
+                        </div>
+                     ))}
+                  </div>
+                  <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-[140px_1fr_auto]">
+                     <Input
+                        value={selActLabel}
+                        onChange={(e) => setSelActLabel(e.target.value)}
+                        placeholder={
+                           zh ? '按钮名（如 DeepL）' : 'Label (e.g. DeepL)'
+                        }
+                        className="h-8 text-[12px]"
+                     />
+                     <Input
+                        value={selActUrl}
+                        onChange={(e) => setSelActUrl(e.target.value)}
+                        placeholder="https://www.deepl.com/translator#auto/zh/{selection}"
+                        className="h-8 font-mono text-[12px]"
+                     />
+                     <Button
+                        size="sm"
+                        disabled={!selActLabel.trim() || !selActUrl.trim()}
+                        onClick={() => {
+                           updateConfig({
+                              selection_actions: [
+                                 ...selectionActions,
+                                 {
+                                    id: `sa_${Date.now().toString(36)}`,
+                                    label: selActLabel.trim(),
+                                    url_template: selActUrl.trim(),
+                                 },
+                              ],
+                           });
+                           setSelActLabel('');
+                           setSelActUrl('');
+                        }}
+                     >
+                        {zh ? '+ 添加' : '+ Add'}
+                     </Button>
+                  </div>
+               </div>
+
+               {/* Side Panel Web Panels */}
+               <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                     <div className="text-[13px] font-medium text-(--fnx-fg)">
+                        {zh
+                           ? '侧边栏固定网页面板与停靠方向'
+                           : 'Side Panel Custom Web Panels & Dock Side'}
+                     </div>
+                     <SegmentedControl
+                        value={
+                           (config.side_panel_side || 'right') as
+                              | 'left'
+                              | 'right'
+                        }
+                        options={[
+                           { value: 'left', label: zh ? '左侧' : 'Left' },
+                           { value: 'right', label: zh ? '右侧' : 'Right' },
+                        ]}
+                        onChange={(v) => updateConfig({ side_panel_side: v })}
+                     />
+                  </div>
+                  <div className="space-y-1.5">
+                     {webPanels.map((wp) => (
+                        <div
+                           key={wp.id}
+                           className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) px-2.5 py-1.5 text-[12px]"
+                        >
+                           <span className="font-medium text-(--fnx-fg)">
+                              {wp.label}
+                           </span>
+                           <span className="flex-1 truncate font-mono text-[11px] text-(--fnx-muted)">
+                              {wp.url}
+                           </span>
+                           <button
+                              type="button"
+                              onClick={() =>
+                                 updateConfig({
+                                    web_panels: webPanels.filter(
+                                       (x) => x.id !== wp.id,
+                                    ),
+                                 })
+                              }
+                              className="cursor-pointer text-(--fnx-muted) hover:text-[#f87171]"
+                           >
+                              ×
+                           </button>
+                        </div>
+                     ))}
+                  </div>
+                  <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-[140px_1fr_auto]">
+                     <Input
+                        value={wpLabel}
+                        onChange={(e) => setWpLabel(e.target.value)}
+                        placeholder={
+                           zh ? '名称（如 AI 助手）' : 'Name (e.g. Notes)'
+                        }
+                        className="h-8 text-[12px]"
+                     />
+                     <Input
+                        value={wpUrl}
+                        onChange={(e) => setWpUrl(e.target.value)}
+                        placeholder="https://chatgpt.com"
+                        className="h-8 font-mono text-[12px]"
+                     />
+                     <Button
+                        size="sm"
+                        disabled={!wpLabel.trim() || !wpUrl.trim()}
+                        onClick={() => {
+                           updateConfig({
+                              web_panels: [
+                                 ...webPanels,
+                                 {
+                                    id: `wp_${Date.now().toString(36)}`,
+                                    label: wpLabel.trim(),
+                                    url: wpUrl.trim(),
+                                 },
+                              ],
+                           });
+                           setWpLabel('');
+                           setWpUrl('');
+                        }}
+                     >
+                        {zh ? '+ 固定面板' : '+ Pin Panel'}
+                     </Button>
+                  </div>
+               </div>
+
+               {/* Command Chains */}
+               <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                     <div className="text-[13px] font-medium text-(--fnx-fg)">
+                        {zh
+                           ? '一键宏命令链 (Ctrl+K 触发)'
+                           : 'Command Chains (Macros in Ctrl+K)'}
                      </div>
                      <Button
                         size="sm"
                         onClick={() =>
-                           updateConfig(
-                              { gesture_bindings: {} },
-                              zh ? '已恢复默认手势' : 'Reset gestures',
-                           )
+                           updateConfig({
+                              command_chains: [
+                                 ...commandChains,
+                                 {
+                                    id: `chain_${Date.now().toString(36)}`,
+                                    name: zh
+                                       ? '专注阅读流'
+                                       : 'Zen Reading Chain',
+                                    pinned_to_topbar: true,
+                                    steps: [
+                                       'toggle_reader',
+                                       'toggle_side_panel',
+                                    ],
+                                 },
+                              ],
+                           })
                         }
                      >
-                        {zh ? '重置默认' : 'Reset'}
+                        {zh ? '+ 示例宏命令' : '+ Zen Reading Chain'}
                      </Button>
                   </div>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                     {Object.keys(DEFAULT_GESTURES).map((seq) => (
+                  <div className="space-y-1.5">
+                     {commandChains.map((ch) => (
                         <div
-                           key={seq}
-                           className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] px-2.5 py-1.5"
+                           key={ch.id}
+                           className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) px-2.5 py-1.5 text-[12px]"
                         >
-                           <kbd className="font-mono text-[12px] font-semibold text-(--fnx-accent)">
-                              {seq}
-                           </kbd>
-                           <Select
-                              value={gestures[seq] || 'none'}
-                              onChange={(e) =>
+                           <span className="font-medium text-(--fnx-fg)">
+                              {ch.name}
+                           </span>
+                           <span className="flex-1 truncate font-mono text-[11px] text-(--fnx-muted)">
+                              {(ch.steps ?? []).join(' → ')}
+                           </span>
+                           <button
+                              type="button"
+                              onClick={() =>
                                  updateConfig({
-                                    gesture_bindings: {
-                                       ...gestures,
-                                       [seq]: e.target.value,
-                                    },
+                                    command_chains: commandChains.filter(
+                                       (x) => x.id !== ch.id,
+                                    ),
                                  })
                               }
-                              className="h-7 w-32 text-[11.5px]"
+                              className="cursor-pointer text-(--fnx-muted) hover:text-[#f87171]"
                            >
-                              {GESTURE_ACTIONS.map((a) => (
-                                 <option key={a.v} value={a.v}>
-                                    {zh ? a.zh : a.en}
-                                 </option>
-                              ))}
-                           </Select>
+                              ×
+                           </button>
                         </div>
                      ))}
                   </div>
-               </div>
-            )}
-
-            {/* Custom Selection Actions */}
-            <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
-               <div className="mb-2 text-[13px] font-medium text-[var(--fnx-fg)]">
-                  {zh
-                     ? '自定义划词快捷按钮 ({selection})'
-                     : 'Custom Selection Toolbar Actions ({selection})'}
-               </div>
-               <div className="space-y-1.5">
-                  {selectionActions.map((act) => (
-                     <div
-                        key={act.id}
-                        className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] px-2.5 py-1.5 text-[12px]"
+                  <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-[150px_1fr_auto]">
+                     <Input
+                        value={chainName}
+                        onChange={(e) => setChainName(e.target.value)}
+                        placeholder={zh ? '命令链名称' : 'Chain name'}
+                        className="h-8 text-[12px]"
+                     />
+                     <Input
+                        value={chainSteps}
+                        onChange={(e) => setChainSteps(e.target.value)}
+                        placeholder="toggle_reader, toggle_force_dark"
+                        className="h-8 font-mono text-[12px]"
+                     />
+                     <Button
+                        size="sm"
+                        disabled={!chainName.trim() || !chainSteps.trim()}
+                        onClick={() => {
+                           const steps = chainSteps
+                              .split(',')
+                              .map((s) => s.trim())
+                              .filter(Boolean);
+                           if (!steps.length) return;
+                           updateConfig({
+                              command_chains: [
+                                 ...commandChains,
+                                 {
+                                    id: `chain_${Date.now().toString(36)}`,
+                                    name: chainName.trim(),
+                                    steps,
+                                    pinned_to_topbar: false,
+                                 },
+                              ],
+                           });
+                           setChainName('');
+                           setChainSteps('');
+                        }}
                      >
-                        <span className="font-medium text-[var(--fnx-fg)]">
-                           {act.label}
-                        </span>
-                        <span className="flex-1 truncate font-mono text-[11px] text-[var(--fnx-muted)]">
-                           {act.url_template}
-                        </span>
-                        <button
-                           type="button"
-                           onClick={() =>
-                              updateConfig({
-                                 selection_actions: selectionActions.filter(
-                                    (x) => x.id !== act.id,
-                                 ),
-                              })
-                           }
-                           className="cursor-pointer text-[var(--fnx-muted)] hover:text-[#f87171]"
-                        >
-                           ×
-                        </button>
-                     </div>
-                  ))}
-               </div>
-               <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-[140px_1fr_auto]">
-                  <Input
-                     value={selActLabel}
-                     onChange={(e) => setSelActLabel(e.target.value)}
-                     placeholder={
-                        zh ? '按钮名（如 DeepL）' : 'Label (e.g. DeepL)'
-                     }
-                     className="h-8 text-[12px]"
-                  />
-                  <Input
-                     value={selActUrl}
-                     onChange={(e) => setSelActUrl(e.target.value)}
-                     placeholder="https://www.deepl.com/translator#auto/zh/{selection}"
-                     className="h-8 font-mono text-[12px]"
-                  />
-                  <Button
-                     size="sm"
-                     disabled={!selActLabel.trim() || !selActUrl.trim()}
-                     onClick={() => {
-                        updateConfig({
-                           selection_actions: [
-                              ...selectionActions,
-                              {
-                                 id: `sa_${Date.now().toString(36)}`,
-                                 label: selActLabel.trim(),
-                                 url_template: selActUrl.trim(),
-                              },
-                           ],
-                        });
-                        setSelActLabel('');
-                        setSelActUrl('');
-                     }}
-                  >
-                     {zh ? '+ 添加' : '+ Add'}
-                  </Button>
-               </div>
-            </div>
-
-            {/* Side Panel Web Panels */}
-            <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
-               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-[13px] font-medium text-[var(--fnx-fg)]">
-                     {zh
-                        ? '侧边栏固定网页面板与停靠方向'
-                        : 'Side Panel Custom Web Panels & Dock Side'}
+                        {zh ? '+ 保存命令链' : '+ Save Chain'}
+                     </Button>
                   </div>
-                  <SegmentedControl
-                     value={
-                        (config.side_panel_side || 'right') as 'left' | 'right'
-                     }
-                     options={[
-                        { value: 'left', label: zh ? '左侧' : 'Left' },
-                        { value: 'right', label: zh ? '右侧' : 'Right' },
-                     ]}
-                     onChange={(v) => updateConfig({ side_panel_side: v })}
-                  />
                </div>
-               <div className="space-y-1.5">
-                  {webPanels.map((wp) => (
-                     <div
-                        key={wp.id}
-                        className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] px-2.5 py-1.5 text-[12px]"
-                     >
-                        <span className="font-medium text-[var(--fnx-fg)]">
-                           {wp.label}
-                        </span>
-                        <span className="flex-1 truncate font-mono text-[11px] text-[var(--fnx-muted)]">
-                           {wp.url}
-                        </span>
-                        <button
-                           type="button"
-                           onClick={() =>
-                              updateConfig({
-                                 web_panels: webPanels.filter(
-                                    (x) => x.id !== wp.id,
-                                 ),
-                              })
-                           }
-                           className="cursor-pointer text-[var(--fnx-muted)] hover:text-[#f87171]"
-                        >
-                           ×
-                        </button>
-                     </div>
-                  ))}
-               </div>
-               <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-[140px_1fr_auto]">
-                  <Input
-                     value={wpLabel}
-                     onChange={(e) => setWpLabel(e.target.value)}
-                     placeholder={
-                        zh ? '名称（如 AI 助手）' : 'Name (e.g. Notes)'
-                     }
-                     className="h-8 text-[12px]"
-                  />
-                  <Input
-                     value={wpUrl}
-                     onChange={(e) => setWpUrl(e.target.value)}
-                     placeholder="https://chatgpt.com"
-                     className="h-8 font-mono text-[12px]"
-                  />
-                  <Button
-                     size="sm"
-                     disabled={!wpLabel.trim() || !wpUrl.trim()}
-                     onClick={() => {
-                        updateConfig({
-                           web_panels: [
-                              ...webPanels,
-                              {
-                                 id: `wp_${Date.now().toString(36)}`,
-                                 label: wpLabel.trim(),
-                                 url: wpUrl.trim(),
-                              },
-                           ],
-                        });
-                        setWpLabel('');
-                        setWpUrl('');
-                     }}
-                  >
-                     {zh ? '+ 固定面板' : '+ Pin Panel'}
-                  </Button>
-               </div>
-            </div>
-
-            {/* Command Chains */}
-            <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
-               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-[13px] font-medium text-[var(--fnx-fg)]">
-                     {zh
-                        ? '一键宏命令链 (Ctrl+K 触发)'
-                        : 'Command Chains (Macros in Ctrl+K)'}
-                  </div>
-                  <Button
-                     size="sm"
-                     onClick={() =>
-                        updateConfig({
-                           command_chains: [
-                              ...commandChains,
-                              {
-                                 id: `chain_${Date.now().toString(36)}`,
-                                 name: zh ? '专注阅读流' : 'Zen Reading Chain',
-                                 pinned_to_topbar: true,
-                                 steps: ['toggle_reader', 'toggle_side_panel'],
-                              },
-                           ],
-                        })
-                     }
-                  >
-                     {zh ? '+ 示例宏命令' : '+ Zen Reading Chain'}
-                  </Button>
-               </div>
-               <div className="space-y-1.5">
-                  {commandChains.map((ch) => (
-                     <div
-                        key={ch.id}
-                        className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] px-2.5 py-1.5 text-[12px]"
-                     >
-                        <span className="font-medium text-[var(--fnx-fg)]">
-                           {ch.name}
-                        </span>
-                        <span className="flex-1 truncate font-mono text-[11px] text-[var(--fnx-muted)]">
-                           {(ch.steps ?? []).join(' → ')}
-                        </span>
-                        <button
-                           type="button"
-                           onClick={() =>
-                              updateConfig({
-                                 command_chains: commandChains.filter(
-                                    (x) => x.id !== ch.id,
-                                 ),
-                              })
-                           }
-                           className="cursor-pointer text-[var(--fnx-muted)] hover:text-[#f87171]"
-                        >
-                           ×
-                        </button>
-                     </div>
-                  ))}
-               </div>
-               <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-[150px_1fr_auto]">
-                  <Input
-                     value={chainName}
-                     onChange={(e) => setChainName(e.target.value)}
-                     placeholder={zh ? '命令链名称' : 'Chain name'}
-                     className="h-8 text-[12px]"
-                  />
-                  <Input
-                     value={chainSteps}
-                     onChange={(e) => setChainSteps(e.target.value)}
-                     placeholder="toggle_reader, toggle_force_dark"
-                     className="h-8 font-mono text-[12px]"
-                  />
-                  <Button
-                     size="sm"
-                     disabled={!chainName.trim() || !chainSteps.trim()}
-                     onClick={() => {
-                        const steps = chainSteps
-                           .split(',')
-                           .map((s) => s.trim())
-                           .filter(Boolean);
-                        if (!steps.length) return;
-                        updateConfig({
-                           command_chains: [
-                              ...commandChains,
-                              {
-                                 id: `chain_${Date.now().toString(36)}`,
-                                 name: chainName.trim(),
-                                 steps,
-                                 pinned_to_topbar: false,
-                              },
-                           ],
-                        });
-                        setChainName('');
-                        setChainSteps('');
-                     }}
-                  >
-                     {zh ? '+ 保存命令链' : '+ Save Chain'}
-                  </Button>
-               </div>
-            </div>
             </div>
          </DisclosureSection>
       </div>
