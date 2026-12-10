@@ -412,48 +412,79 @@ export const Overlays: React.FC = () => {
       )}
 
       {/* 6. Dual-WebView Split Divider */}
-      {splitTabId > 0 && (
-        <div
-          data-hud-region="passive"
-          data-hud-radius="999"
-          style={{ left: `${Math.round(splitRatio * 100)}%` }}
-          onPointerDown={(e) => {
-            e.preventDefault();
-            const onMove = (ev: PointerEvent) => {
-              const vw = window.innerWidth || 1280;
-              const next = Math.max(0.25, Math.min(0.75, ev.clientX / vw));
-              setSplitRatioLocal(next);
-              hudIpc({ type: 'SET_SPLIT_RATIO', ratio: next });
-            };
-            const onUp = () => {
-              window.removeEventListener('pointermove', onMove);
-              window.removeEventListener('pointerup', onUp);
-            };
-            window.addEventListener('pointermove', onMove);
-            window.addEventListener('pointerup', onUp);
-          }}
-          className="fixed top-1/2 z-40 flex -translate-x-1/2 -translate-y-1/2 cursor-col-resize flex-col items-center gap-1 rounded-full border border-[var(--fnx-border-hover)] bg-[var(--fnx-panel)] p-1 shadow-xl"
-        >
-          <button
-            type="button"
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={() => hudIpc({ type: 'SWAP_SPLIT_PANES' })}
-            title={zh ? '交换左右分屏' : 'Swap panes'}
-            className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[var(--fnx-secondary)] hover:bg-[var(--fnx-hover)] hover:text-[var(--fnx-fg)]"
+      {splitTabId > 0 && (() => {
+        const vw = window.innerWidth || 1280;
+        const vertEl = document.querySelector('[data-hud-chrome="vertical"]');
+        const spEl = document.querySelector('[data-hud-chrome="sidepanel"]');
+        const vertRect = vertEl ? vertEl.getBoundingClientRect() : null;
+        const spRect = spEl ? spEl.getBoundingClientRect() : null;
+        const leftChrome = Math.max(
+          vertRect && vertRect.left < vw / 2 ? vertRect.right : 0,
+          spRect && spRect.left < vw / 2 ? spRect.right : 0
+        );
+        const rightChrome = Math.max(
+          vertRect && vertRect.left >= vw / 2 ? vw - vertRect.left : 0,
+          spRect && spRect.left >= vw / 2 ? vw - spRect.left : 0
+        );
+        const contentW = Math.max(200, vw - leftChrome - rightChrome);
+        const dividerLeft = Math.round(leftChrome + splitRatio * contentW);
+        return (
+          <div
+            data-hud-region="passive"
+            data-hud-radius="999"
+            style={{ left: `${dividerLeft}px` }}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              const target = e.currentTarget;
+              try {
+                target.setPointerCapture(e.pointerId);
+              } catch {
+                // ignore
+              }
+              const onMove = (ev: PointerEvent) => {
+                const curVw = window.innerWidth || 1280;
+                const curContentW = Math.max(200, curVw - leftChrome - rightChrome);
+                const next = Math.max(0.25, Math.min(0.75, (ev.clientX - leftChrome) / curContentW));
+                setSplitRatioLocal(next);
+                hudIpc({ type: 'SET_SPLIT_RATIO', ratio: next });
+              };
+              const onUp = (ev: PointerEvent) => {
+                try {
+                  target.releasePointerCapture(ev.pointerId);
+                } catch {
+                  // ignore
+                }
+                target.removeEventListener('pointermove', onMove);
+                target.removeEventListener('pointerup', onUp);
+                target.removeEventListener('pointercancel', onUp);
+              };
+              target.addEventListener('pointermove', onMove);
+              target.addEventListener('pointerup', onUp);
+              target.addEventListener('pointercancel', onUp);
+            }}
+            className="fixed top-1/2 z-40 flex -translate-x-1/2 -translate-y-1/2 cursor-col-resize flex-col items-center gap-1 rounded-full border border-[var(--fnx-border-hover)] bg-[var(--fnx-panel)] p-1 shadow-xl"
           >
-            <ArrowLeftRight className="h-3 w-3" />
-          </button>
-          <button
-            type="button"
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={() => hudIpc({ type: 'CLOSE_SPLIT_VIEW' })}
-            title={zh ? '退出分屏' : 'Close split view'}
-            className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[var(--fnx-secondary)] hover:bg-[#ef4444]/20 hover:text-[#f87171]"
-          >
-            <X className="h-3 w-3" />
-          </button>
-        </div>
-      )}
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => hudIpc({ type: 'SWAP_SPLIT_PANES' })}
+              title={zh ? '交换左右分屏' : 'Swap panes'}
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[var(--fnx-secondary)] hover:bg-[var(--fnx-hover)] hover:text-[var(--fnx-fg)]"
+            >
+              <ArrowLeftRight className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => hudIpc({ type: 'CLOSE_SPLIT_VIEW' })}
+              title={zh ? '退出分屏' : 'Close split view'}
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[var(--fnx-secondary)] hover:bg-[#ef4444]/20 hover:text-[#f87171]"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        );
+      })()}
     </>
   );
 };

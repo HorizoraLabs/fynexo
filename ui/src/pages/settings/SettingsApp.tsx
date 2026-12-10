@@ -222,11 +222,18 @@ export const SettingsApp: React.FC = () => {
    const keybinds: Record<string, string> = payload.keybinds ?? {};
    const zh = isZhLocale(config.language);
 
+   const payloadRef = useRef<BootPayload>(payload);
+   payloadRef.current = payload;
+
    // Apply theme & tokens live
    useEffect(() => {
+      const schedMode = String(config.theme_schedule_mode || 'system').toLowerCase();
       const activeTheme =
-         payload.themes?.find((t) => t.id === config.theme)?.colors ??
-         payload.active_theme;
+         schedMode === 'manual'
+            ? (payload.themes?.find((t) => t.id === config.theme)?.colors ??
+              payload.active_theme)
+            : (payload.active_theme ??
+              payload.themes?.find((t) => t.id === config.theme)?.colors);
       applyThemeAndTokens(
          styles,
          activeTheme,
@@ -361,17 +368,16 @@ export const SettingsApp: React.FC = () => {
 
    const updateConfig = useCallback(
       (patch: Partial<AppConfig>, toastMsg?: string) => {
-         setPayload((prev) => {
-            const nextCfg = { ...(prev.config ?? {}), ...patch };
-            sendIpc({ type: 'SAVE_CONFIG', config: nextCfg });
-            showToast(
-               toastMsg ||
-                  (isZhLocale(nextCfg.language)
-                     ? '设置已保存'
-                     : 'Preferences saved'),
-            );
-            return { ...prev, config: nextCfg };
-         });
+         const nextCfg = { ...(payloadRef.current.config ?? {}), ...patch };
+         payloadRef.current = { ...payloadRef.current, config: nextCfg };
+         setPayload((prev) => ({ ...prev, config: nextCfg }));
+         sendIpc({ type: 'SAVE_CONFIG', config: nextCfg });
+         showToast(
+            toastMsg ||
+               (isZhLocale(nextCfg.language)
+                  ? '设置已保存'
+                  : 'Preferences saved'),
+         );
       },
       [showToast],
    );
@@ -381,12 +387,11 @@ export const SettingsApp: React.FC = () => {
          updater: (prev: ComponentStyles) => ComponentStyles,
          toastMsg?: string,
       ) => {
-         setPayload((prev) => {
-            const nextStyles = updater(prev.styles ?? {});
-            sendIpc({ type: 'SAVE_STYLES', styles: nextStyles });
-            if (toastMsg) showToast(toastMsg);
-            return { ...prev, styles: nextStyles };
-         });
+         const nextStyles = updater(payloadRef.current.styles ?? {});
+         payloadRef.current = { ...payloadRef.current, styles: nextStyles };
+         setPayload((prev) => ({ ...prev, styles: nextStyles }));
+         sendIpc({ type: 'SAVE_STYLES', styles: nextStyles });
+         if (toastMsg) showToast(toastMsg);
       },
       [showToast],
    );

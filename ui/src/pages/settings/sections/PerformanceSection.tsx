@@ -18,10 +18,10 @@ function estimateRamRange(cfg: AppConfig): [number, number] {
       hi += 65;
    }
    const cache = cfg.tab_cache_mode || 'balanced';
-   if (cache === 'keep_all') {
+   if (cache === 'smooth' || cache === 'keep_all') {
       lo += 90;
       hi += 220;
-   } else if (cache === 'balanced') {
+   } else if (cache === 'balanced' || cache === 'medium') {
       lo += 25;
       hi += 65;
    }
@@ -71,7 +71,7 @@ export const PerformanceSection: React.FC = () => {
       (e) => e.enabled,
    ).length;
 
-   const applyPreset = (next: 'low' | 'balanced' | 'high') => {
+   const applyPreset = (next: 'low' | 'medium' | 'high') => {
       if (next === 'low') {
          updateConfig(
             {
@@ -85,10 +85,10 @@ export const PerformanceSection: React.FC = () => {
             },
             zh ? '已切换至极致省电 / 低内存预设' : 'Applied Low-Memory preset',
          );
-      } else if (next === 'balanced') {
+      } else if (next === 'medium') {
          updateConfig(
             {
-               perf_preset: 'balanced',
+               perf_preset: 'medium',
                efficiency_mode: true,
                auto_trim_ram: true,
                tab_cache_mode: 'balanced',
@@ -104,7 +104,7 @@ export const PerformanceSection: React.FC = () => {
                perf_preset: 'high',
                efficiency_mode: false,
                auto_trim_ram: false,
-               tab_cache_mode: 'keep_all',
+               tab_cache_mode: 'smooth',
                tab_sleep_minutes: 0,
                enforce_perf: false,
                reduce_animations: false,
@@ -206,26 +206,42 @@ export const PerformanceSection: React.FC = () => {
                   <>
                      <div className="mt-2 font-mono text-[22px] font-semibold tracking-tight text-[var(--fnx-fg)]">
                         {Math.round(
-                           perfTelemetry.total_ram_mb ??
-                              (perfTelemetry.host_ram_mb || 0) +
-                                 (perfTelemetry.webview_ram_mb || 0),
+                           perfTelemetry.total_mb ??
+                              perfTelemetry.total_ram_mb ??
+                              (perfTelemetry.host_mb ?? perfTelemetry.host_ram_mb ?? 0) +
+                                 (perfTelemetry.webview_mb ??
+                                    perfTelemetry.webview_ram_mb ??
+                                    0),
                         )}{' '}
                         MB
                      </div>
                      <div className="mt-2 flex flex-wrap gap-3 font-mono text-[11.5px] text-[var(--fnx-secondary)]">
                         <span>
-                           Host: {Math.round(perfTelemetry.host_ram_mb ?? 0)} MB
+                           Host:{' '}
+                           {Math.round(
+                              perfTelemetry.host_mb ??
+                                 perfTelemetry.host_ram_mb ??
+                                 0,
+                           )}{' '}
+                           MB
                         </span>
                         <span>
                            WebView:{' '}
-                           {Math.round(perfTelemetry.webview_ram_mb ?? 0)} MB
+                           {Math.round(
+                              perfTelemetry.webview_mb ??
+                                 perfTelemetry.webview_ram_mb ??
+                                 0,
+                           )}{' '}
+                           MB
                         </span>
-                        {perfTelemetry.sleeping_tabs != null && (
-                           <span>
-                              {zh ? '休眠标签' : 'Sleeping'}:{' '}
-                              {perfTelemetry.sleeping_tabs}
-                           </span>
-                        )}
+                        {perfTelemetry.live_tabs != null &&
+                           perfTelemetry.total_tabs != null && (
+                              <span>
+                                 {zh ? '活跃标签' : 'Live Tabs'}:{' '}
+                                 {perfTelemetry.live_tabs}/
+                                 {perfTelemetry.total_tabs}
+                              </span>
+                           )}
                      </div>
                   </>
                ) : (
@@ -252,7 +268,7 @@ export const PerformanceSection: React.FC = () => {
                   descEn: 'Aggressive tab sleeping & auto RAM trim',
                },
                {
-                  id: 'balanced' as const,
+                  id: 'medium' as const,
                   titleZh: '均衡模式',
                   titleEn: 'Balanced',
                   descZh: '流畅切换常用标签，兼顾内存占用',
@@ -325,20 +341,27 @@ export const PerformanceSection: React.FC = () => {
                }
             >
                <Select
-                  value={config.tab_cache_mode || 'balanced'}
+                  value={
+                     config.tab_cache_mode === 'keep_all'
+                        ? 'smooth'
+                        : config.tab_cache_mode || 'balanced'
+                  }
                   onChange={(e) =>
                      updateConfig({ tab_cache_mode: e.target.value })
                   }
                   className="w-44"
                >
+                  <option value="minimal">
+                     {zh ? '极简（仅当前标签）' : 'Minimal (1 warm)'}
+                  </option>
                   <option value="eco">
                      {zh ? '极省（仅保留 1–2 个）' : 'Eco (1–2 warm)'}
                   </option>
                   <option value="balanced">
                      {zh ? '均衡（保留 4 个）' : 'Balanced (4 warm)'}
                   </option>
-                  <option value="keep_all">
-                     {zh ? '全部常驻（不回收）' : 'Keep all alive'}
+                  <option value="smooth">
+                     {zh ? '流畅常驻（不积极回收）' : 'Smooth (high cache)'}
                   </option>
                </Select>
             </SettingRow>

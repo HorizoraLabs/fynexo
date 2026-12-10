@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { FolderOpen, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import {
    Button,
@@ -17,22 +17,24 @@ import {
 } from '../SettingsContext';
 
 const DEFAULT_GESTURES: Record<string, string> = {
-   L: 'back',
-   R: 'forward',
-   D: 'new_tab',
-   DR: 'close_tab',
+   L: 'go_back',
+   R: 'go_forward',
    U: 'scroll_top',
-   DU: 'reload',
-   UD: 'scroll_bottom',
+   D: 'scroll_bottom',
+   DR: 'close_tab',
+   DL: 'reopen_closed_tab',
+   UD: 'reload',
+   UR: 'next_tab',
+   UL: 'prev_tab',
 };
 
 const GESTURE_ACTIONS = [
-   { v: 'back', zh: '后退', en: 'Go Back' },
-   { v: 'forward', zh: '前进', en: 'Go Forward' },
+   { v: 'go_back', zh: '后退', en: 'Go Back' },
+   { v: 'go_forward', zh: '前进', en: 'Go Forward' },
    { v: 'reload', zh: '刷新页面', en: 'Reload' },
    { v: 'new_tab', zh: '新建标签页', en: 'New Tab' },
    { v: 'close_tab', zh: '关闭当前标签', en: 'Close Tab' },
-   { v: 'reopen_tab', zh: '恢复关闭的标签', en: 'Reopen Closed Tab' },
+   { v: 'reopen_closed_tab', zh: '恢复关闭的标签', en: 'Reopen Closed Tab' },
    { v: 'scroll_top', zh: '回到顶部', en: 'Scroll to Top' },
    { v: 'scroll_bottom', zh: '滚到底部', en: 'Scroll to Bottom' },
    { v: 'next_tab', zh: '下一标签', en: 'Next Tab' },
@@ -60,6 +62,38 @@ export const GeneralSection: React.FC = () => {
    const [wpUrl, setWpUrl] = useState('');
    const [chainName, setChainName] = useState('');
    const [chainSteps, setChainSteps] = useState('');
+
+   const [homepageDraft, setHomepageDraft] = useState(
+      config.homepage || 'fynexo://newtab',
+   );
+   const [startupUrlsDraft, setStartupUrlsDraft] = useState(
+      (config.startup_urls ?? []).join('\n'),
+   );
+   const [customUaDraft, setCustomUaDraft] = useState(
+      config.custom_user_agent || '',
+   );
+   const [customFontDraft, setCustomFontDraft] = useState(
+      config.page_font_family || '',
+   );
+   const [downloadsDirDraft, setDownloadsDirDraft] = useState(
+      config.downloads_dir || '',
+   );
+
+   useEffect(() => {
+      setHomepageDraft(config.homepage || 'fynexo://newtab');
+   }, [config.homepage]);
+   useEffect(() => {
+      setStartupUrlsDraft((config.startup_urls ?? []).join('\n'));
+   }, [config.startup_urls]);
+   useEffect(() => {
+      setCustomUaDraft(config.custom_user_agent || '');
+   }, [config.custom_user_agent]);
+   useEffect(() => {
+      setCustomFontDraft(config.page_font_family || '');
+   }, [config.page_font_family]);
+   useEffect(() => {
+      setDownloadsDirDraft(config.downloads_dir || '');
+   }, [config.downloads_dir]);
 
    const zoomPct = Math.round((Number(config.default_zoom) || 1) * 100);
    const uaMode = (config.user_agent_mode || 'default') as
@@ -133,10 +167,19 @@ export const GeneralSection: React.FC = () => {
             >
                <div className="flex w-full max-w-[360px] flex-col gap-2">
                   <Input
-                     value={config.homepage || 'fynexo://newtab'}
-                     onChange={(e) =>
-                        updateConfig({ homepage: e.target.value })
-                     }
+                     value={homepageDraft}
+                     onChange={(e) => setHomepageDraft(e.target.value)}
+                     onBlur={() => {
+                        const trimmed = homepageDraft.trim() || 'fynexo://newtab';
+                        if (trimmed !== (config.homepage || 'fynexo://newtab')) {
+                           updateConfig({ homepage: trimmed });
+                        }
+                     }}
+                     onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                           (e.target as HTMLInputElement).blur();
+                        }
+                     }}
                      placeholder="fynexo://newtab"
                      className="h-8 font-mono text-[12px]"
                   />
@@ -195,10 +238,11 @@ export const GeneralSection: React.FC = () => {
                   {startupMode === 'urls' && (
                      <textarea
                         rows={3}
-                        value={(config.startup_urls ?? []).join('\n')}
-                        onChange={(e) =>
+                        value={startupUrlsDraft}
+                        onChange={(e) => setStartupUrlsDraft(e.target.value)}
+                        onBlur={() =>
                            updateConfig({
-                              startup_urls: e.target.value
+                              startup_urls: startupUrlsDraft
                                  .split('\n')
                                  .map((s) => s.trim())
                                  .filter(Boolean),
@@ -235,10 +279,16 @@ export const GeneralSection: React.FC = () => {
                   />
                   {uaMode === 'custom' && (
                      <Input
-                        value={config.custom_user_agent || ''}
-                        onChange={(e) =>
-                           updateConfig({ custom_user_agent: e.target.value })
-                        }
+                        value={customUaDraft}
+                        onChange={(e) => setCustomUaDraft(e.target.value)}
+                        onBlur={() => {
+                           if (customUaDraft !== (config.custom_user_agent || '')) {
+                              updateConfig({ custom_user_agent: customUaDraft });
+                           }
+                        }}
+                        onKeyDown={(e) => {
+                           if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                        }}
                         placeholder="Mozilla/5.0 ..."
                         className="h-8 w-full font-mono text-[12px]"
                      />
@@ -358,10 +408,16 @@ export const GeneralSection: React.FC = () => {
                   </div>
                   {fontSelectVal === '__custom__' && (
                      <Input
-                        value={curFont}
-                        onChange={(e) =>
-                           updateConfig({ page_font_family: e.target.value })
-                        }
+                        value={customFontDraft}
+                        onChange={(e) => setCustomFontDraft(e.target.value)}
+                        onBlur={() => {
+                           if (customFontDraft !== (config.page_font_family || '')) {
+                              updateConfig({ page_font_family: customFontDraft });
+                           }
+                        }}
+                        onKeyDown={(e) => {
+                           if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                        }}
                         placeholder="'LXGW WenKai', sans-serif"
                         className="h-8 font-mono text-[12px]"
                      />
@@ -414,10 +470,16 @@ export const GeneralSection: React.FC = () => {
                   >
                      <div className="flex w-full max-w-[420px] items-center gap-1.5">
                         <Input
-                           value={config.downloads_dir || ''}
-                           onChange={(e) =>
-                              updateConfig({ downloads_dir: e.target.value })
-                           }
+                           value={downloadsDirDraft}
+                           onChange={(e) => setDownloadsDirDraft(e.target.value)}
+                           onBlur={() => {
+                              if (downloadsDirDraft !== (config.downloads_dir || '')) {
+                                 updateConfig({ downloads_dir: downloadsDirDraft });
+                              }
+                           }}
+                           onKeyDown={(e) => {
+                              if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                           }}
                            placeholder={
                               zh
                                  ? '系统默认下载目录'
@@ -539,17 +601,29 @@ export const GeneralSection: React.FC = () => {
                   }
                   hint={
                      updateStatus?.message ||
-                     (updateStatus?.status === 'up_to_date'
+                     (updateStatus?.status === 'error'
                         ? zh
-                           ? `当前已是最新版本 v${updateStatus.current_version || payload.app_version || '0.1.0'}`
-                           : `Up to date (v${updateStatus.current_version || payload.app_version || '0.1.0'})`
-                        : updateStatus?.status === 'update_available'
+                           ? `检查更新失败：${updateStatus.error || '网络错误'}`
+                           : `Update check failed: ${updateStatus.error || 'network error'}`
+                        : updateStatus?.status === 'no_release'
                           ? zh
-                             ? `发现新版本 v${updateStatus.latest_version}`
-                             : `New version available: v${updateStatus.latest_version}`
-                          : zh
-                            ? '将 Fynexo 注册到 Windows 默认应用（用户级，无需管理员权限）。'
-                            : 'Register Fynexo in Windows Default Apps (per-user, no admin required).')
+                             ? `当前版本 v${updateStatus.current_version || payload.app_version || '0.1.0'}（暂未发布正式 Release）`
+                             : `Current v${updateStatus.current_version || payload.app_version || '0.1.0'} (no published release yet)`
+                          : updateStatus?.status === 'manual'
+                            ? zh
+                               ? '请前往 Releases 页面手动检查新版本。'
+                               : 'Visit the Releases page to check for updates.'
+                            : updateStatus?.status === 'up_to_date'
+                              ? zh
+                                 ? `当前已是最新版本 v${updateStatus.current_version || payload.app_version || '0.1.0'}`
+                                 : `Up to date (v${updateStatus.current_version || payload.app_version || '0.1.0'})`
+                              : updateStatus?.status === 'update_available'
+                                ? zh
+                                   ? `发现新版本 v${updateStatus.latest_version}`
+                                   : `New version available: v${updateStatus.latest_version}`
+                                : zh
+                                  ? '将 Fynexo 注册到 Windows 默认应用（用户级，无需管理员权限）。'
+                                  : 'Register Fynexo in Windows Default Apps (per-user, no admin required).')
                   }
                >
                   <div className="flex flex-wrap items-center justify-end gap-1.5">
@@ -574,20 +648,22 @@ export const GeneralSection: React.FC = () => {
                         />
                         {zh ? '检查更新' : 'Check updates'}
                      </Button>
-                     {updateStatus?.release_url && (
-                        <Button
-                           size="sm"
-                           variant="primary"
-                           onClick={() =>
-                              sendIpc({
-                                 type: 'NEW_TAB',
-                                 url: updateStatus.release_url,
-                              })
-                           }
-                        >
-                           {zh ? '下载新版' : 'Download'}
-                        </Button>
-                     )}
+                     {updateStatus?.release_url &&
+                        (updateStatus.status === 'update_available' ||
+                           updateStatus.status === 'manual') && (
+                           <Button
+                              size="sm"
+                              variant="primary"
+                              onClick={() =>
+                                 sendIpc({
+                                    type: 'NEW_TAB',
+                                    url: updateStatus.release_url,
+                                 })
+                              }
+                           >
+                              {zh ? '下载新版' : 'Download'}
+                           </Button>
+                        )}
                      <Button
                         size="sm"
                         onClick={() => {
@@ -821,7 +897,11 @@ export const GeneralSection: React.FC = () => {
                   >
                      <div className="flex items-center gap-2">
                         <Select
-                           value={config.devtools_mode || 'docked'}
+                           value={
+                              config.devtools_mode === 'native'
+                                 ? 'window'
+                                 : config.devtools_mode || 'docked'
+                           }
                            onChange={(e) =>
                               updateConfig({ devtools_mode: e.target.value })
                            }
@@ -830,11 +910,8 @@ export const GeneralSection: React.FC = () => {
                            <option value="docked">
                               {zh ? '内置抽屉' : 'Docked'}
                            </option>
-                           <option value="native">
-                              {zh ? '原生 DevTools' : 'Native DevTools'}
-                           </option>
-                           <option value="disabled">
-                              {zh ? '禁用' : 'Disabled'}
+                           <option value="window">
+                              {zh ? '独立窗口' : 'Native Window'}
                            </option>
                         </Select>
                         <Switch
@@ -1266,7 +1343,7 @@ export const GeneralSection: React.FC = () => {
                                  id: `chain_${Date.now().toString(36)}`,
                                  name: zh ? '专注阅读流' : 'Zen Reading Chain',
                                  pinned_to_topbar: true,
-                                 steps: ['reader_mode', 'toggle_side_panel'],
+                                 steps: ['toggle_reader', 'toggle_side_panel'],
                               },
                            ],
                         })
@@ -1313,7 +1390,7 @@ export const GeneralSection: React.FC = () => {
                   <Input
                      value={chainSteps}
                      onChange={(e) => setChainSteps(e.target.value)}
-                     placeholder="reader_mode, force_dark"
+                     placeholder="toggle_reader, toggle_force_dark"
                      className="h-8 font-mono text-[12px]"
                   />
                   <Button

@@ -52,7 +52,11 @@ export const BookmarksApp: React.FC = () => {
       Array.isArray(initial.reading_list) ? initial.reading_list : [],
    );
 
-   const [section, setSection] = useState<ActiveSection>('bookmarks');
+   const [section, setSection] = useState<ActiveSection>(() =>
+      window.location.hash.toLowerCase().includes('reading')
+         ? 'reading'
+         : 'bookmarks',
+   );
    const [activeFolder, setActiveFolder] = useState<string>('__all__');
    const [readingFilter, setReadingFilter] = useState<ReadingFilter>('all');
    const [query, setQuery] = useState('');
@@ -75,6 +79,18 @@ export const BookmarksApp: React.FC = () => {
       const brand = String(styles.tokens?.brand_name || '').trim() || 'Fynexo';
       syncDocLangAndTitle(zh, `书签管理 · ${brand}`, `Bookmarks — ${brand}`);
    }, [styles, activeTheme, config, zh]);
+
+   useEffect(() => {
+      const onHash = () => {
+         setSection(
+            window.location.hash.toLowerCase().includes('reading')
+               ? 'reading'
+               : 'bookmarks',
+         );
+      };
+      window.addEventListener('hashchange', onHash);
+      return () => window.removeEventListener('hashchange', onHash);
+   }, []);
 
    useEffect(() => {
       window.__fynexo_on_settings_runtime__ = (payload: BootPayload) => {

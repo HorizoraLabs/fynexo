@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
    Cloud,
    Download,
@@ -51,10 +51,26 @@ export const PrivacySection: React.FC = () => {
    const [syncPass, setSyncPass] = useState(config.sync_vault_passphrase || '');
    const [proxyServer, setProxyServer] = useState(config.proxy_server || '');
 
-   const syncProvider = (config.sync_provider || '') as
-      | ''
-      | 'webdav'
-      | 'github_gist';
+   useEffect(() => {
+      setSyncUrl(config.sync_url || '');
+      setSyncUser(config.sync_username || '');
+      setSyncToken(config.sync_token || '');
+      setSyncDevName(config.sync_device_name || '');
+      setSyncPass(config.sync_vault_passphrase || '');
+      setProxyServer(config.proxy_server || '');
+   }, [
+      config.sync_url,
+      config.sync_username,
+      config.sync_token,
+      config.sync_device_name,
+      config.sync_vault_passphrase,
+      config.proxy_server,
+   ]);
+
+   const rawSyncProvider = (config.sync_provider || '').toLowerCase();
+   const syncProvider = (
+      rawSyncProvider === 'github_gist' ? 'gist' : rawSyncProvider
+   ) as '' | 'webdav' | 'gist';
    const proxyMode = (config.proxy_mode || 'system') as
       | 'system'
       | 'direct'
@@ -375,7 +391,7 @@ export const PrivacySection: React.FC = () => {
                   options={[
                      { value: '', label: zh ? '关闭' : 'Off' },
                      { value: 'webdav', label: 'WebDAV' },
-                     { value: 'github_gist', label: 'GitHub Gist' },
+                     { value: 'gist', label: 'GitHub Gist' },
                   ]}
                   onChange={(v) => updateConfig({ sync_provider: v })}
                />

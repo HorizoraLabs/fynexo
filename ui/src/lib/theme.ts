@@ -168,8 +168,11 @@ export function applyThemeAndTokens(
   const brand = String(tk.brand_name || '').trim();
   window.__fynexo_brand_name__ = brand || 'Fynexo';
 
-  // Unlayered user CSS so user rules always override Tailwind @layer utilities without !important
-  upsertUnlayeredStyle('__fynexo_global_pages_css__', String(tk.pages_css || ''));
+  // Unlayered user CSS so user rules always override Tailwind @layer utilities without !important.
+  // Skip global pages_css when rendering the transparent Desktop HUD chrome webview.
+  if (pageCustomCssId !== '__fynexo_user_chrome_css__') {
+    upsertUnlayeredStyle('__fynexo_global_pages_css__', String(tk.pages_css || ''));
+  }
   if (pageCustomCssId) {
     upsertUnlayeredStyle(pageCustomCssId, String(pageCustomCss || ''));
   }

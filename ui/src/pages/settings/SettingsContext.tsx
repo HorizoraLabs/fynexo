@@ -31,6 +31,7 @@ export interface UpdateCheckState {
    current_version?: string;
    latest_version?: string;
    release_url?: string;
+   error?: string;
    message?: string;
 }
 

@@ -355,8 +355,8 @@ export const ModesSection: React.FC = () => {
                         <option value="deck">
                            {zh ? '双层顶栏 (Deck)' : 'Deck (two-row)'}
                         </option>
-                        <option value="single">
-                           {zh ? '单行紧凑 (Single)' : 'Single-row'}
+                        <option value="compact">
+                           {zh ? '单行紧凑 (Compact)' : 'Compact single-row'}
                         </option>
                         <option value="vertical">
                            {zh ? '侧边垂直标签 (Vertical)' : 'Vertical Sidebar'}
@@ -372,9 +372,10 @@ export const ModesSection: React.FC = () => {
                         : 'Auto-trigger domains (comma or newline separated, supports *.example.com)'}
                   </label>
                   <textarea
+                     key={`domains_${activeProfile.id}`}
                      rows={2}
-                     value={(activeProfile.auto_domains ?? []).join(', ')}
-                     onChange={(e) => {
+                     defaultValue={(activeProfile.auto_domains ?? []).join(', ')}
+                     onBlur={(e) => {
                         const list = e.target.value
                            .split(/[\n,]+/)
                            .map((s) => s.trim().toLowerCase())

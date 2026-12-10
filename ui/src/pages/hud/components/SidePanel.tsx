@@ -13,7 +13,11 @@ import { Button } from '@/components/Primitives';
 import { SiteEmblem } from '@/components/SiteEmblem';
 import { hudIpc, useHud } from '../HudContext';
 
-export const SidePanel: React.FC<{ topOffset: number }> = ({ topOffset }) => {
+export const SidePanel: React.FC<{ topOffset: number; bottomOffset?: number; sideOffset?: number }> = ({
+  topOffset,
+  bottomOffset = 0,
+  sideOffset = 0,
+}) => {
   const {
     boot,
     config,
@@ -61,8 +65,8 @@ export const SidePanel: React.FC<{ topOffset: number }> = ({ topOffset }) => {
       data-fnx="side-panel"
       style={{
         top: topOffset,
-        height: `calc(100vh - ${topOffset}px)`,
-        [isLeft ? 'left' : 'right']: 0,
+        height: `calc(100vh - ${topOffset + bottomOffset}px)`,
+        [isLeft ? 'left' : 'right']: sideOffset,
       }}
       className={`fixed z-30 flex w-[320px] flex-col bg-[var(--fnx-panel)] text-[var(--fnx-fg)] ${
         isLeft ? 'border-r border-[var(--fnx-border)]' : 'border-l border-[var(--fnx-border)]'

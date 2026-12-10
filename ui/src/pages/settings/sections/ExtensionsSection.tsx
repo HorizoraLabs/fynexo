@@ -171,8 +171,21 @@ export const ExtensionsSection: React.FC = () => {
 
    const saveRuleDraft = () => {
       if (!editingRule) return;
+      let jsCode = editingRule.js || '';
+      const desiredRunAt = editingRule.run_at || 'document-idle';
+      if (jsCode.trim()) {
+         if (/\/\/\s*@run-at\s+\S+/i.test(jsCode)) {
+            jsCode = jsCode.replace(
+               /\/\/\s*@run-at\s+\S+/i,
+               `// @run-at ${desiredRunAt}`,
+            );
+         } else if (desiredRunAt !== 'document-idle') {
+            jsCode = `// ==UserScript==\n// @run-at ${desiredRunAt}\n// ==/UserScript==\n${jsCode}`;
+         }
+      }
       const clean: SiteRule = {
          ...editingRule,
+         js: jsCode,
          name:
             editingRule.name.trim() || (zh ? '未命名脚本' : 'Untitled Script'),
          domain: editingRule.domain.trim() || '*',
@@ -395,7 +408,7 @@ export const ExtensionsSection: React.FC = () => {
                               </div>
                            </div>
                            <div className="flex shrink-0 items-center gap-1.5">
-                              {ext.popup && (
+                              {(ext.popup_path || ext.popup) && (
                                  <Button
                                     size="sm"
                                     variant="ghost"
@@ -409,7 +422,7 @@ export const ExtensionsSection: React.FC = () => {
                                     {zh ? '弹窗' : 'Popup'}
                                  </Button>
                               )}
-                              {ext.options_page && (
+                              {(ext.options_path || ext.options_page) && (
                                  <Button
                                     size="sm"
                                     variant="ghost"

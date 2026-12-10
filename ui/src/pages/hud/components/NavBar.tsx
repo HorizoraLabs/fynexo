@@ -246,8 +246,13 @@ export const NavBar: React.FC<{ compact?: boolean }> = ({ compact = false }) => 
     : DEFAULT_TOOLBAR;
 
   const activeDlCount = downloads.filter((d) => d.status === 'downloading').length;
-  const blockedCount = pageBlocked.blocked_hosts?.length ?? pageBlocked.total_blocked ?? 0;
+  const blockedCount =
+    pageBlocked.items?.reduce((acc, it) => acc + (Number(it.count) || 1), 0) ??
+    pageBlocked.blocked_hosts?.length ??
+    pageBlocked.total_blocked ??
+    0;
   const pinnedChromeExts = (boot.chrome_extensions ?? []).filter((e) => e.enabled && e.pinned);
+  const dockBottom = String(topbarStyle.dock_position || 'top').toLowerCase() === 'bottom';
 
   const displayAddress = useMemo(() => {
     if (isNewTab) return '';
@@ -257,13 +262,11 @@ export const NavBar: React.FC<{ compact?: boolean }> = ({ compact = false }) => 
 
   const togglePopover = (p: typeof activePopover) => {
     setOmniboxFocused(false);
-    if (p === 'shield') hudIpc({ type: 'GET_PAGE_BLOCKED_HOSTS' });
+    if (p === 'shield') {
+      hudIpc({ type: 'GET_PAGE_BLOCKED_HOSTS', host: formatHost(curUrl) });
+    }
     if (p === 'site_info' && curUrl && !isInternal) {
-      try {
-        hudIpc({ type: 'GET_SITE_COOKIES', origin: new URL(curUrl).origin });
-      } catch {
-        // ignore
-      }
+      hudIpc({ type: 'GET_SITE_COOKIES', uri: curUrl });
     }
     setActivePopover(activePopover === p ? null : p);
   };
@@ -438,7 +441,9 @@ export const NavBar: React.FC<{ compact?: boolean }> = ({ compact = false }) => 
             <div
               data-hud-region="overlay"
               data-hud-radius="12"
-              className="absolute top-[calc(100%+6px)] left-0 right-0 z-50 max-h-[360px] overflow-y-auto rounded-(--r-lg) border border-[var(--fnx-border-hover)] bg-[var(--fnx-panel)] p-1.5 shadow-2xl"
+              className={`absolute left-0 right-0 z-50 max-h-[360px] overflow-y-auto rounded-(--r-lg) border border-[var(--fnx-border-hover)] bg-[var(--fnx-panel)] p-1.5 shadow-2xl ${
+                dockBottom ? 'bottom-[calc(100%+6px)]' : 'top-[calc(100%+6px)]'
+              }`}
             >
               {suggestions.map((s, idx) => (
                 <button
@@ -477,7 +482,10 @@ export const NavBar: React.FC<{ compact?: boolean }> = ({ compact = false }) => 
           <button
             key={ext.id}
             type="button"
-            onClick={() => hudIpc({ type: 'OPEN_CHROME_EXT_POPUP', id: ext.id })}
+            onClick={() => {
+              if (ext.popup_path || ext.popup) hudIpc({ type: 'OPEN_CHROME_EXT_POPUP', id: ext.id });
+              else if (ext.options_path || ext.options_page) hudIpc({ type: 'OPEN_CHROME_EXT_OPTIONS', id: ext.id });
+            }}
             title={ext.name}
             className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-(--r-md) hover:bg-[var(--fnx-hover)]"
           >

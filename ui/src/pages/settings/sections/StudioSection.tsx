@@ -127,7 +127,7 @@ export const StudioSection: React.FC = () => {
                ...p,
                topbar: {
                   ...(p.topbar ?? {}),
-                  layout: 'single',
+                  layout: 'compact',
                   bookmarks_bar: 'newtab',
                   height: '38px',
                },
@@ -158,7 +158,7 @@ export const StudioSection: React.FC = () => {
                   layout: 'vertical',
                   vertical_auto_expand: true,
                   auto_hide: true,
-                  bookmarks_bar: 'never',
+                  bookmarks_bar: 'hidden',
                },
             }),
             zh ? '已应用无干扰沉浸布局' : 'Applied Zen Immersion layout',
@@ -280,20 +280,28 @@ export const StudioSection: React.FC = () => {
             >
                <div className="flex flex-wrap justify-end gap-2">
                   <Select
-                     value={String(topbar.layout || 'deck')}
+                     value={
+                        String(topbar.layout || 'deck') === 'single'
+                           ? 'compact'
+                           : String(topbar.layout || 'deck')
+                     }
                      onChange={(e) => patchTopbar({ layout: e.target.value })}
                      className="w-36"
                   >
                      <option value="deck">{zh ? '双层顶栏' : 'Deck'}</option>
-                     <option value="single">
-                        {zh ? '单行紧凑' : 'Single Row'}
+                     <option value="compact">
+                        {zh ? '单行紧凑' : 'Compact Row'}
                      </option>
                      <option value="vertical">
                         {zh ? '垂直侧边栏' : 'Vertical'}
                      </option>
                   </Select>
                   <Select
-                     value={String(topbar.bookmarks_bar || 'always')}
+                     value={
+                        String(topbar.bookmarks_bar || 'always') === 'never'
+                           ? 'hidden'
+                           : String(topbar.bookmarks_bar || 'always')
+                     }
                      onChange={(e) =>
                         patchTopbar({ bookmarks_bar: e.target.value })
                      }
@@ -305,7 +313,7 @@ export const StudioSection: React.FC = () => {
                      <option value="newtab">
                         {zh ? '书签栏：仅起始页' : 'Bookmarks: NewTab'}
                      </option>
-                     <option value="never">
+                     <option value="hidden">
                         {zh ? '书签栏：隐藏' : 'Bookmarks: Hidden'}
                      </option>
                   </Select>
@@ -625,7 +633,7 @@ export const StudioSection: React.FC = () => {
                      className="h-8 w-36 text-[12.5px]"
                   />
                   <Select
-                     value={String(nt.shortcuts_columns || 4)}
+                     value={String(nt.shortcuts_columns ?? 0)}
                      onChange={(e) =>
                         patchNewTab({
                            shortcuts_columns: Number(e.target.value),
@@ -633,6 +641,7 @@ export const StudioSection: React.FC = () => {
                      }
                      className="w-24"
                   >
+                     <option value="0">{zh ? '自动' : 'Auto'}</option>
                      {[3, 4, 5, 6].map((n) => (
                         <option key={n} value={String(n)}>
                            {n} {zh ? '列' : 'cols'}
@@ -736,7 +745,11 @@ export const StudioSection: React.FC = () => {
                      ? '全局圆角比例与界面字号缩放'
                      : 'Corner radius & text scale'
                }
-               hint={`Radius: ${(tokens.radius_scale ?? 1).toFixed(2)}× · Font: ${Math.round((tokens.font_size_scale ?? 1) * 100)}%`}
+               hint={
+                  zh
+                     ? `圆角：${(tokens.radius_scale ?? 1).toFixed(2)}× · 字号：${Math.round((tokens.font_size_scale ?? 1) * 100)}%`
+                     : `Radius: ${(tokens.radius_scale ?? 1).toFixed(2)}× · Font: ${Math.round((tokens.font_size_scale ?? 1) * 100)}%`
+               }
             >
                <div className="flex flex-wrap items-center gap-3">
                   <input
@@ -770,7 +783,11 @@ export const StudioSection: React.FC = () => {
                      ? '毛玻璃模糊与表层透明度'
                      : 'Frosted glass blur & surface opacity'
                }
-               hint={`Blur: ${tokens.glass_blur ?? 0}px · Opacity: ${tokens.surface_opacity ?? 100}%`}
+               hint={
+                  zh
+                     ? `模糊：${tokens.glass_blur ?? 0}px · 透明度：${tokens.surface_opacity ?? 100}%`
+                     : `Blur: ${tokens.glass_blur ?? 0}px · Opacity: ${tokens.surface_opacity ?? 100}%`
+               }
             >
                <div className="flex flex-wrap items-center gap-3">
                   <input
@@ -910,12 +927,16 @@ export const StudioSection: React.FC = () => {
             >
                <div className="flex flex-wrap justify-end gap-1.5">
                   <Select
-                     value={String(reader.theme || 'auto')}
+                     value={
+                        String(reader.theme || 'auto') === 'light'
+                           ? 'paper'
+                           : String(reader.theme || 'auto')
+                     }
                      onChange={(e) => patchReader({ theme: e.target.value })}
                      className="w-28"
                   >
                      <option value="auto">{zh ? '自动' : 'Auto'}</option>
-                     <option value="light">{zh ? '亮白纸' : 'Light'}</option>
+                     <option value="paper">{zh ? '亮白纸' : 'Paper'}</option>
                      <option value="sepia">{zh ? '护眼羊皮' : 'Sepia'}</option>
                      <option value="dark">{zh ? '深色夜读' : 'Dark'}</option>
                   </Select>

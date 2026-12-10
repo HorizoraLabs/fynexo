@@ -77,7 +77,10 @@ const MenuRow: React.FC<{
   </button>
 );
 
-export const Popovers: React.FC<{ anchorTop: number }> = ({ anchorTop }) => {
+export const Popovers: React.FC<{ anchorTop: number; dockBottom?: boolean }> = ({
+  anchorTop,
+  dockBottom = false,
+}) => {
   const {
     boot,
     config,
@@ -108,7 +111,15 @@ export const Popovers: React.FC<{ anchorTop: number }> = ({ anchorTop }) => {
   const curHost = formatHost(curUrl);
   const isInternal = !curUrl || curUrl.startsWith('fynexo://');
   const zoomPct = Math.round((Number(config.default_zoom) || 1) * 100);
-  const topPx = Math.max(40, anchorTop + 6);
+  const edgePx = Math.max(40, anchorTop + 6);
+  const vAnchor: React.CSSProperties = dockBottom ? { bottom: edgePx } : { top: edgePx };
+  const blockedItems = Array.isArray(pageBlocked.items)
+    ? pageBlocked.items
+    : (pageBlocked.blocked_hosts ?? []).map((host) => ({ host, count: 1 }));
+  const vaultList = vaultMatches?.matches ?? vaultMatches?.entries ?? [];
+  const totalRam = perfStats?.total_mb ?? perfStats?.total_ram_mb ?? perfStats?.ram_mb;
+  const hostRam = perfStats?.host_mb ?? perfStats?.host_ram_mb;
+  const webviewRam = perfStats?.webview_mb ?? perfStats?.webview_ram_mb;
 
   const close = () => setActivePopover(null);
 
@@ -116,7 +127,7 @@ export const Popovers: React.FC<{ anchorTop: number }> = ({ anchorTop }) => {
     <>
       {/* 1. Main Menu (⋮) */}
       {activePopover === 'main_menu' && (
-        <PopoverShell style={{ top: topPx, right: 10 }} className="w-[264px] max-h-[calc(100vh-96px)] overflow-y-auto p-1.5">
+        <PopoverShell style={{ ...vAnchor, right: 10 }} className="w-[264px] max-h-[calc(100vh-96px)] overflow-y-auto p-1.5">
           <MenuRow
             icon={<Plus className="h-3.5 w-3.5" />}
             label={zh ? '新建标签页' : 'New Tab'}
@@ -211,7 +222,7 @@ export const Popovers: React.FC<{ anchorTop: number }> = ({ anchorTop }) => {
           <MenuRow
             icon={<Languages className="h-3.5 w-3.5" />}
             label={zh ? '翻译当前网页' : 'Translate Page'}
-            onClick={() => { hudIpc({ type: 'CONTENT_ACTION', action: 'translate_page' }); close(); }}
+            onClick={() => { hudIpc({ type: 'CONTENT_ACTION', action: 'toggle_translate' }); close(); }}
           />
           <MenuRow
             icon={<Camera className="h-3.5 w-3.5" />}
@@ -231,7 +242,7 @@ export const Popovers: React.FC<{ anchorTop: number }> = ({ anchorTop }) => {
           <MenuRow
             icon={<Download className="h-3.5 w-3.5" />}
             label={zh ? '保存离线网页 (HTML)' : 'Save Offline HTML'}
-            onClick={() => { hudIpc({ type: 'SAVE_OFFLINE_HTML' }); close(); }}
+            onClick={() => { hudIpc({ type: 'CONTENT_ACTION', action: 'save_offline_archive' }); close(); }}
           />
           <MenuRow
             icon={<ExternalLink className="h-3.5 w-3.5" />}
@@ -306,7 +317,7 @@ export const Popovers: React.FC<{ anchorTop: number }> = ({ anchorTop }) => {
 
       {/* 2. Adblock Shield Popover */}
       {activePopover === 'shield' && (
-        <PopoverShell style={{ top: topPx, right: 44 }} className="w-[310px] p-3.5 space-y-3">
+        <PopoverShell style={{ ...vAnchor, right: 44 }} className="w-[310px] p-3.5 space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Shield className="h-4 w-4 text-(--fnx-accent)" />
@@ -340,25 +351,32 @@ export const Popovers: React.FC<{ anchorTop: number }> = ({ anchorTop }) => {
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-[11.5px] text-[var(--fnx-muted)]">
               <span>{zh ? '当前页面已拦截域名' : 'Blocked on this page'}</span>
-              <span className="font-mono">{pageBlocked.blocked_hosts?.length ?? 0}</span>
+              <span className="font-mono">{blockedItems.length}</span>
             </div>
-            {(pageBlocked.blocked_hosts ?? []).length === 0 ? (
+            {blockedItems.length === 0 ? (
               <div className="rounded-(--r-md) bg-[var(--fnx-surface)] px-2.5 py-2 text-[11.5px] text-[var(--fnx-muted)]">
                 {zh ? '当前页面暂无拦截记录。' : 'No trackers blocked on this page yet.'}
               </div>
             ) : (
               <div className="max-h-[160px] space-y-1 overflow-y-auto">
-                {(pageBlocked.blocked_hosts ?? []).map((h) => (
+                {blockedItems.map((it) => (
                   <div
-                    key={h}
+                    key={it.host}
                     className="flex items-center justify-between gap-2 rounded bg-[var(--fnx-surface)] px-2 py-1 font-mono text-[11px]"
                   >
-                    <span className="truncate text-[var(--fnx-secondary)]">{h}</span>
+                    <span className="truncate text-[var(--fnx-secondary)]">
+                      {it.host}
+                      {it.count && it.count > 1 ? ` (${it.count})` : ''}
+                    </span>
                     <button
                       type="button"
                       onClick={() => {
-                        hudIpc({ type: 'SHIELD_ALLOW_THIRD_PARTY_HOST', host: h });
-                        showToast(zh ? `已放行：${h}` : `Allowed: ${h}`);
+                        hudIpc({
+                          type: 'SHIELD_ALLOW_THIRD_PARTY_HOST',
+                          host: it.host,
+                          page_host: curHost,
+                        });
+                        showToast(zh ? `已放行：${it.host}` : `Allowed: ${it.host}`);
                       }}
                       className="shrink-0 cursor-pointer text-(--fnx-accent) hover:underline"
                     >
@@ -398,7 +416,7 @@ export const Popovers: React.FC<{ anchorTop: number }> = ({ anchorTop }) => {
 
       {/* 3. Site Info Popover */}
       {activePopover === 'site_info' && (
-        <PopoverShell style={{ top: topPx, left: 110 }} className="w-[310px] p-3.5 space-y-3">
+        <PopoverShell style={{ ...vAnchor, left: 110 }} className="w-[310px] p-3.5 space-y-3">
           <div>
             <div className="truncate text-[13.5px] font-semibold">
               {isInternal ? 'Fynexo Internal' : curHost || curUrl}
@@ -424,12 +442,8 @@ export const Popovers: React.FC<{ anchorTop: number }> = ({ anchorTop }) => {
                     size="sm"
                     variant="danger"
                     onClick={() => {
-                      try {
-                        hudIpc({ type: 'CLEAR_ORIGIN_COOKIES', origin: new URL(curUrl).origin });
-                        showToast(zh ? '已清除当前站点 Cookie' : 'Cleared site cookies');
-                      } catch {
-                        // ignore
-                      }
+                      hudIpc({ type: 'CLEAR_ORIGIN_COOKIES', uri: curUrl });
+                      showToast(zh ? '已清除当前站点 Cookie' : 'Cleared site cookies');
                     }}
                   >
                     {zh ? '清除当前站点 Cookie' : 'Clear Site Cookies'}
@@ -445,7 +459,10 @@ export const Popovers: React.FC<{ anchorTop: number }> = ({ anchorTop }) => {
                       key={dm}
                       size="sm"
                       onClick={() => {
-                        hudIpc({ type: 'PATCH_HUD_PREFS', site_host: curHost, site_dark_mode: dm });
+                        hudIpc({
+                          type: 'PATCH_HUD_PREFS',
+                          site_override: { domain: curHost, dark_mode: dm },
+                        });
                         showToast(`${curHost}: ${dm}`);
                       }}
                     >
@@ -461,7 +478,7 @@ export const Popovers: React.FC<{ anchorTop: number }> = ({ anchorTop }) => {
 
       {/* 4. Downloads Popover */}
       {activePopover === 'downloads' && (
-        <PopoverShell style={{ top: topPx, right: 64 }} className="w-[330px] p-3 space-y-2.5">
+        <PopoverShell style={{ ...vAnchor, right: 64 }} className="w-[330px] p-3 space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="text-[13px] font-semibold">{zh ? '最近下载' : 'Recent Downloads'}</span>
             <div className="flex gap-1">
@@ -511,10 +528,10 @@ export const Popovers: React.FC<{ anchorTop: number }> = ({ anchorTop }) => {
                             <Play className="h-3 w-3" />
                           </button>
                         )}
-                        {dl.status === 'completed' && dl.saved_path && (
+                        {dl.status === 'completed' && (
                           <button
                             type="button"
-                            onClick={() => hudIpc({ type: 'OPEN_DOWNLOAD_FILE', path: dl.saved_path })}
+                            onClick={() => hudIpc({ type: 'OPEN_DOWNLOAD_FILE', filename: dl.name, id: dl.id })}
                             className="cursor-pointer rounded px-1.5 py-0.5 text-[11px] text-(--fnx-accent) hover:bg-[var(--fnx-accent-bg)]"
                           >
                             {zh ? '打开' : 'Open'}
@@ -547,7 +564,7 @@ export const Popovers: React.FC<{ anchorTop: number }> = ({ anchorTop }) => {
 
       {/* 5. Extensions Popover */}
       {activePopover === 'extensions' && (
-        <PopoverShell style={{ top: topPx, right: 54 }} className="w-[290px] p-3 space-y-2.5">
+        <PopoverShell style={{ ...vAnchor, right: 54 }} className="w-[290px] p-3 space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="text-[13px] font-semibold">{zh ? '已安装扩展' : 'Extensions'}</span>
             <Button
@@ -575,8 +592,8 @@ export const Popovers: React.FC<{ anchorTop: number }> = ({ anchorTop }) => {
                   <button
                     type="button"
                     onClick={() => {
-                      if (ext.popup) hudIpc({ type: 'OPEN_CHROME_EXT_POPUP', id: ext.id });
-                      else if (ext.options_page) hudIpc({ type: 'OPEN_CHROME_EXT_OPTIONS', id: ext.id });
+                      if (ext.popup_path || ext.popup) hudIpc({ type: 'OPEN_CHROME_EXT_POPUP', id: ext.id });
+                      else if (ext.options_path || ext.options_page) hudIpc({ type: 'OPEN_CHROME_EXT_OPTIONS', id: ext.id });
                       close();
                     }}
                     className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
@@ -606,7 +623,7 @@ export const Popovers: React.FC<{ anchorTop: number }> = ({ anchorTop }) => {
 
       {/* 6. Mode Switcher Popover */}
       {activePopover === 'mode' && (
-        <PopoverShell style={{ top: topPx, right: 160 }} className="w-[230px] p-1.5">
+        <PopoverShell style={{ ...vAnchor, right: 160 }} className="w-[230px] p-1.5">
           <MenuRow
             icon={<Layers className="h-3.5 w-3.5" />}
             label={zh ? '自动匹配域名' : 'Auto-detect'}
@@ -634,7 +651,7 @@ export const Popovers: React.FC<{ anchorTop: number }> = ({ anchorTop }) => {
 
       {/* 7. Task Manager Popover */}
       {activePopover === 'taskmgr' && (
-        <PopoverShell style={{ top: topPx, right: 12 }} className="w-[280px] p-3.5 space-y-3">
+        <PopoverShell style={{ ...vAnchor, right: 12 }} className="w-[280px] p-3.5 space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-[13px] font-semibold">{zh ? '内存监控' : 'Task Manager'}</span>
             <button type="button" onClick={close} className="cursor-pointer text-[var(--fnx-muted)] hover:text-[var(--fnx-fg)]">
@@ -646,19 +663,19 @@ export const Popovers: React.FC<{ anchorTop: number }> = ({ anchorTop }) => {
               <div className="flex justify-between">
                 <span className="text-[var(--fnx-secondary)]">{zh ? '总内存' : 'Total RAM'}</span>
                 <span className="font-semibold text-[var(--fnx-fg)]">
-                  {Math.round(perfStats.total_ram_mb ?? perfStats.ram_mb ?? 0)} MB
+                  {Math.round(totalRam ?? 0)} MB
                 </span>
               </div>
-              {perfStats.host_ram_mb != null && (
+              {hostRam != null && (
                 <div className="flex justify-between text-[11.5px] text-[var(--fnx-muted)]">
                   <span>Host</span>
-                  <span>{Math.round(perfStats.host_ram_mb)} MB</span>
+                  <span>{Math.round(hostRam)} MB</span>
                 </div>
               )}
-              {perfStats.webview_ram_mb != null && (
+              {webviewRam != null && (
                 <div className="flex justify-between text-[11.5px] text-[var(--fnx-muted)]">
                   <span>WebView2</span>
-                  <span>{Math.round(perfStats.webview_ram_mb)} MB</span>
+                  <span>{Math.round(webviewRam)} MB</span>
                 </div>
               )}
             </div>
@@ -679,7 +696,7 @@ export const Popovers: React.FC<{ anchorTop: number }> = ({ anchorTop }) => {
       {/* 8. Bookmark Folder Dropdown */}
       {activePopover === 'folder' && openFolderName && (
         <PopoverShell
-          style={{ top: topPx, left: Math.max(8, Math.min(window.innerWidth - 250, folderAnchorX)) }}
+          style={{ ...vAnchor, left: Math.max(8, Math.min(window.innerWidth - 250, folderAnchorX)) }}
           className="w-[240px] max-h-[340px] overflow-y-auto p-1.5"
         >
           {(boot.bookmarks ?? [])
@@ -699,10 +716,10 @@ export const Popovers: React.FC<{ anchorTop: number }> = ({ anchorTop }) => {
       {tabCtxMenu && (
         <PopoverShell
           style={{
-            top: Math.min(window.innerHeight - 260, tabCtxMenu.y),
-            left: Math.min(window.innerWidth - 210, tabCtxMenu.x),
+            top: Math.max(8, Math.min(window.innerHeight - 360, tabCtxMenu.y)),
+            left: Math.max(8, Math.min(window.innerWidth - 210, tabCtxMenu.x)),
           }}
-          className="w-[204px] p-1.5"
+          className="w-[204px] max-h-[calc(100vh-16px)] overflow-y-auto p-1.5"
         >
           <MenuRow
             label={zh ? '刷新标签页' : 'Reload Tab'}
@@ -815,11 +832,11 @@ export const Popovers: React.FC<{ anchorTop: number }> = ({ anchorTop }) => {
       )}
 
       {/* 11. Floating Vault Autofill Matches Card */}
-      {vaultMatches && vaultMatches.entries && vaultMatches.entries.length > 0 && (
+      {vaultMatches && vaultList.length > 0 && (
         <div
           data-hud-region="passive"
           data-hud-radius="12"
-          style={{ top: topPx + 8, right: 16 }}
+          style={{ ...(dockBottom ? { bottom: edgePx + 8 } : { top: edgePx + 8 }), right: 16 }}
           className="fixed z-50 w-[280px] rounded-(--r-lg) border border-[var(--fnx-border-hover)] bg-[var(--fnx-panel)] p-3 shadow-2xl"
         >
           <div className="mb-2 flex items-center justify-between">
@@ -832,7 +849,7 @@ export const Popovers: React.FC<{ anchorTop: number }> = ({ anchorTop }) => {
             </button>
           </div>
           <div className="space-y-1">
-            {vaultMatches.entries.map((entry) => (
+            {vaultList.map((entry) => (
               <button
                 key={entry.id}
                 type="button"
@@ -844,7 +861,9 @@ export const Popovers: React.FC<{ anchorTop: number }> = ({ anchorTop }) => {
               >
                 <User className="h-3.5 w-3.5 text-[var(--fnx-muted)]" />
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-[12px] font-medium">{entry.username || entry.title || entry.origin}</div>
+                  <div className="truncate text-[12px] font-medium">
+                    {entry.username || entry.title || entry.host || entry.origin}
+                  </div>
                 </div>
               </button>
             ))}
@@ -857,7 +876,7 @@ export const Popovers: React.FC<{ anchorTop: number }> = ({ anchorTop }) => {
         <div
           data-hud-region="passive"
           data-hud-radius="12"
-          style={{ top: topPx + 8, right: 16 }}
+          style={{ ...(dockBottom ? { bottom: edgePx + 8 } : { top: edgePx + 8 }), right: 16 }}
           className="fixed z-50 w-[300px] rounded-(--r-lg) border border-(--fnx-accent)/50 bg-[var(--fnx-panel)] p-3.5 shadow-2xl"
         >
           <div className="mb-1 text-[13px] font-semibold">
@@ -908,7 +927,7 @@ export const Popovers: React.FC<{ anchorTop: number }> = ({ anchorTop }) => {
         <div
           data-hud-region="passive"
           data-hud-radius="12"
-          style={{ top: topPx + 8, right: 16 }}
+          style={{ ...(dockBottom ? { bottom: edgePx + 8 } : { top: edgePx + 8 }), right: 16 }}
           className="fixed z-50 w-[310px] rounded-(--r-lg) border border-[var(--fnx-border-hover)] bg-[var(--fnx-panel)] p-3 shadow-2xl"
         >
           <div className="mb-1 flex items-center justify-between">

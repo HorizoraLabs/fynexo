@@ -23,12 +23,15 @@ const HudShellInner: React.FC = () => {
     dismissAllOverlays,
     focusOmnibox,
     setActiveModal,
+    requestLayoutSync,
   } = useHud();
 
   const [autoHideHover, setAutoHideHover] = useState(false);
   const [vertHover, setVertHover] = useState(false);
   const topbarRef = useRef<HTMLDivElement | null>(null);
+  const vertRef = useRef<HTMLElement | null>(null);
   const [topbarHeight, setTopbarHeight] = useState(108);
+  const [vertInsetWidth, setVertInsetWidth] = useState(0);
 
   const topbar = (styles.topbar ?? {}) as Record<string, unknown>;
   const visibleDesktop = topbar.visible_on_desktop !== false;
@@ -42,18 +45,43 @@ const HudShellInner: React.FC = () => {
   const vertWidth = String(topbar.vertical_width || '216px');
   const titlebarHeight = String(topbar.titlebar_height || '40px');
   const winControlsLeft = String(styles.tokens?.window_controls_position || 'right').toLowerCase() === 'left';
+  const spSide = String(config.side_panel_side || 'right').toLowerCase();
 
-  const chromeHidden = !visibleDesktop || (isFullscreen && !fullscreenPeek) || (autoHide && !autoHideHover && !omniboxFocused && !activePopover && !activeModal);
+  const overlayActive = omniboxFocused || activePopover !== null || activeModal !== null;
+  const chromeHidden =
+    !visibleDesktop ||
+    (isFullscreen && !fullscreenPeek && !overlayActive) ||
+    (autoHide && !autoHideHover && !overlayActive);
 
   useEffect(() => {
     const el = topbarRef.current;
     if (!el) return;
-    const measure = () => setTopbarHeight(Math.round(el.getBoundingClientRect().height) || 104);
+    const measure = () => {
+      setTopbarHeight(Math.round(el.getBoundingClientRect().height) || 104);
+      requestLayoutSync();
+    };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [chromeHidden, layout, topbar.bookmarks_bar]);
+  }, [chromeHidden, layout, topbar.bookmarks_bar, requestLayoutSync]);
+
+  useEffect(() => {
+    const el = vertRef.current;
+    if (!el || chromeHidden || !isVertical) {
+      setVertInsetWidth(0);
+      return;
+    }
+    const syncVert = () => {
+      const w = Math.round(el.getBoundingClientRect().width) || 0;
+      setVertInsetWidth(vertAutoExpand ? Math.min(52, w) : w);
+      requestLayoutSync();
+    };
+    syncVert();
+    const ro = new ResizeObserver(syncVert);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [chromeHidden, isVertical, vertAutoExpand, vertHover, vertWidth, requestLayoutSync]);
 
   // Global keyboard shortcuts when HUD webview has focus
   useEffect(() => {
@@ -204,10 +232,18 @@ const HudShellInner: React.FC = () => {
       {/* Vertical Sidebar (when layout === 'vertical') */}
       {!chromeHidden && isVertical && (
         <aside
+          ref={vertRef}
           data-hud-chrome="vertical"
           data-fnx="vertical-tabs"
-          onMouseEnter={() => setVertHover(true)}
-          onMouseLeave={() => setVertHover(false)}
+          onMouseEnter={() => {
+            setVertHover(true);
+            requestLayoutSync();
+          }}
+          onMouseLeave={() => {
+            setVertHover(false);
+            requestLayoutSync();
+          }}
+          onTransitionEnd={() => requestLayoutSync()}
           style={{
             top: dockBottom ? 0 : topbarHeight,
             height: `calc(100vh - ${topbarHeight}px)`,
@@ -226,12 +262,16 @@ const HudShellInner: React.FC = () => {
 
       {/* Side Panel */}
       <div className="pointer-events-auto">
-        <SidePanel topOffset={chromeHidden || dockBottom ? 0 : topbarHeight} />
+        <SidePanel
+          topOffset={chromeHidden || dockBottom ? 0 : topbarHeight}
+          bottomOffset={chromeHidden || !dockBottom ? 0 : topbarHeight}
+          sideOffset={!chromeHidden && isVertical && vertSide === spSide ? vertInsetWidth : 0}
+        />
       </div>
 
       {/* Popovers, Context Menus, Hover Cards & Floating Prompts */}
       <div className="pointer-events-auto">
-        <Popovers anchorTop={chromeHidden ? 40 : topbarHeight} />
+        <Popovers anchorTop={chromeHidden ? 40 : topbarHeight} dockBottom={dockBottom} />
       </div>
 
       {/* Modals & Split View Divider */}

@@ -50,7 +50,7 @@ export const ShieldSection: React.FC = () => {
 
    const [subName, setSubName] = useState('');
    const [subUrl, setSubUrl] = useState('');
-   const [subKind, setSubKind] = useState('easylist');
+   const [subKind, setSubKind] = useState('adblock');
    const [cosHost, setCosHost] = useState('');
    const [cosSel, setCosSel] = useState('');
 
@@ -81,11 +81,11 @@ export const ShieldSection: React.FC = () => {
       const p1 = pin1.trim();
       if (!p1) return;
       if (pinMode === 'set') {
-         if (p1.length < 4) {
+         if (!/^[A-Za-z0-9]{4,12}$/.test(p1)) {
             showToast(
                zh
-                  ? 'PIN 至少需要 4 位字符'
-                  : 'PIN must be at least 4 characters',
+                  ? 'PIN 需为 4–12 位字母或数字'
+                  : 'PIN must be 4–12 alphanumeric characters',
             );
             return;
          }
@@ -567,8 +567,15 @@ export const ShieldSection: React.FC = () => {
                   onChange={(e) => setSubKind(e.target.value)}
                   className="h-8"
                >
-                  <option value="easylist">EasyList</option>
-                  <option value="hosts">Hosts</option>
+                  <option value="adblock">
+                     {zh ? '广告与追踪' : 'Adblock / Trackers'}
+                  </option>
+                  <option value="gambling">
+                     {zh ? '赌博拦截' : 'Gambling'}
+                  </option>
+                  <option value="adult">
+                     {zh ? '成人内容 (18+)' : 'Adult (18+)'}
+                  </option>
                </Select>
                <Button
                   size="sm"

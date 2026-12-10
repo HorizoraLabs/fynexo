@@ -120,11 +120,19 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
    // Bridge for remote suggestions from Rust / Android
    useEffect(() => {
       (window as Record<string, unknown>).__fynexo_on_newtab_suggestions__ =
-         (payload?: { req_id?: number; query?: string; items?: string[] }) => {
+         (payload?: {
+            req_id?: number;
+            query?: string;
+            suggestions?: string[];
+            items?: string[];
+         }) => {
             if (!payload || payload.req_id !== reqSeqRef.current) return;
-            const list = Array.isArray(payload.items)
-               ? payload.items.slice(0, 6)
-               : [];
+            const rawList = Array.isArray(payload.suggestions)
+               ? payload.suggestions
+               : Array.isArray(payload.items)
+                 ? payload.items
+                 : [];
+            const list = rawList.slice(0, 6);
             if (payload.query)
                remoteCacheRef.current.set(
                   `${activeEngine.id}:${payload.query}`,
@@ -186,7 +194,7 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
       focused,
       activeEngine.id,
       config.incognito,
-      config.search_suggestions,
+      config.search_suggestions_enabled,
    ]);
 
    const navigateWithQuery = (rawText: string) => {
@@ -270,7 +278,7 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
                   kind: 'command',
                   key: `cmd-${c.id}`,
                   label: c.label,
-                  sub: 'Command',
+                  sub: zh ? '命令' : 'Command',
                   run: c.run,
                });
             }

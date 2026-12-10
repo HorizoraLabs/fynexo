@@ -167,10 +167,7 @@ export const TabStrip: React.FC<{ vertical?: boolean; compact?: boolean }> = ({
         onDrop={(e) => {
           e.preventDefault();
           if (dragTabId !== null && dragTabId !== tab.id) {
-            const toIdx = tabs.findIndex((t) => t.id === tab.id);
-            if (toIdx >= 0) {
-              hudIpc({ type: 'REORDER_TAB', id: dragTabId, to_index: toIdx });
-            }
+            hudIpc({ type: 'REORDER_TAB', from_id: dragTabId, to_id: tab.id });
           }
           setDragTabId(null);
         }}
@@ -269,6 +266,7 @@ export const TabStrip: React.FC<{ vertical?: boolean; compact?: boolean }> = ({
         {(tab.playing_audio || tab.muted) && !tab.pinned && (
           <button
             type="button"
+            onMouseDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
               hudIpc({ type: 'TOGGLE_MUTE_TAB', id: tab.id });

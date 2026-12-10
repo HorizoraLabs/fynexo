@@ -330,6 +330,12 @@ export const AppearanceSection: React.FC = () => {
             <div
               key={t.id}
               onClick={() => {
+                if (customEnabled) {
+                  updateStyles((prev) => ({
+                    ...prev,
+                    colors: { ...(prev.colors ?? {}), use_custom_colors: false },
+                  }));
+                }
                 updateConfig(
                   { theme: t.id, theme_schedule_mode: 'manual' },
                   zh ? `已切换主题：${t.name}` : `Switched theme: ${t.name}`

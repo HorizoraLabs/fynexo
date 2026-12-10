@@ -127,13 +127,21 @@ export const KeybindsSection: React.FC = () => {
                other !== recordingKey &&
                next[other].toLowerCase() === combo.toLowerCase(),
          );
+         const conflictMeta = conflictKey
+            ? KEYBIND_LABELS.find((item) => item.key === conflictKey)
+            : undefined;
+         const conflictName = conflictMeta
+            ? zh
+               ? conflictMeta.zh
+               : conflictMeta.en
+            : conflictKey;
          setRecordingKey(null);
          saveKeybinds(
             next,
             conflictKey
                ? zh
-                  ? `已绑定 ${combo}（注意：与「${conflictKey}」快捷键冲突）`
-                  : `Bound ${combo} (Warning: conflicts with ${conflictKey})`
+                  ? `已绑定 ${combo}（注意：与「${conflictName}」快捷键冲突）`
+                  : `Bound ${combo} (Warning: conflicts with ${conflictName})`
                : zh
                  ? `已绑定快捷键：${combo}`
                  : `Bound shortcut: ${combo}`,

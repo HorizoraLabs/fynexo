@@ -30,7 +30,25 @@ function getBridgeToken(): string {
 
 export function hudIpc(data: Record<string, unknown>): void {
   const tok = getIpcToken();
-  sendIpc(tok ? { ...data, token: tok } : data);
+  sendIpc(tok ? { ...data, __t: tok } : data);
+}
+
+function mergeHudBoot(prev: HudBootPayload, next: HudBootPayload): HudBootPayload {
+  // Rust omits empty optional collections via skip_serializing_if = "is_empty",
+  // so reset them to empty defaults whenever a full runtime snapshot arrives.
+  return {
+    ...prev,
+    adblock_whitelist: [],
+    reading_list: [],
+    chrome_extensions: [],
+    downloads: [],
+    shared_tabs: [],
+    recent_searches: [],
+    site_blacklist: [],
+    site_permissions: {},
+    mode_themes: {},
+    ...next,
+  };
 }
 
 function parseBoot(): HudBootPayload {
@@ -411,8 +429,8 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     expose('__fynexo_boot_sync__', (rtPayload, tPayload) => {
       if (rtPayload && typeof rtPayload === 'object') {
         const next = rtPayload as HudBootPayload;
-        setBoot((prev) => ({ ...prev, ...next }));
-        if (Array.isArray(next.downloads)) setDownloads(next.downloads);
+        setBoot((prev) => mergeHudBoot(prev, next));
+        setDownloads(Array.isArray(next.downloads) ? next.downloads : []);
       }
       if (tPayload && typeof tPayload === 'object') {
         setTabsState(tPayload as TabState);
@@ -424,8 +442,8 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     expose('__fynexo_set_runtime__', (rtPayload) => {
       if (rtPayload && typeof rtPayload === 'object') {
         const next = rtPayload as HudBootPayload;
-        setBoot((prev) => ({ ...prev, ...next }));
-        if (Array.isArray(next.downloads)) setDownloads(next.downloads);
+        setBoot((prev) => mergeHudBoot(prev, next));
+        setDownloads(Array.isArray(next.downloads) ? next.downloads : []);
       }
     });
 
@@ -487,8 +505,13 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     expose('__fynexo_on_search_suggestions__', (data) => {
       if (data && typeof data === 'object') {
-        const d = data as { req_id?: number; items?: string[] };
-        setRemoteSuggestions({ reqId: Number(d.req_id) || 0, items: Array.isArray(d.items) ? d.items : [] });
+        const d = data as { req_id?: number; suggestions?: string[]; items?: string[] };
+        const list = Array.isArray(d.suggestions)
+          ? d.suggestions
+          : Array.isArray(d.items)
+            ? d.items
+            : [];
+        setRemoteSuggestions({ reqId: Number(d.req_id) || 0, items: list });
       }
     });
 
@@ -515,8 +538,17 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     expose('__fynexo_vault_matches__', (data) => {
       if (data && typeof data === 'object') {
         const payload = data as VaultMatchPayload;
-        if (Array.isArray(payload.entries) && payload.entries.length > 0) {
-          setVaultMatches(payload);
+        const list = Array.isArray(payload.matches)
+          ? payload.matches
+          : Array.isArray(payload.entries)
+            ? payload.entries
+            : [];
+        if (list.length > 0) {
+          setVaultMatches({
+            ...payload,
+            host: payload.host || payload.origin,
+            matches: list,
+          });
         } else {
           setVaultMatches(null);
         }
@@ -575,6 +607,7 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setActiveModal('save_workspace');
           break;
         case 'toggle_downloads':
+        case 'open_downloads':
           setActiveModal(null);
           setActivePopover((p) => (p === 'downloads' ? null : 'downloads'));
           break;
@@ -590,8 +623,8 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
           break;
         case 'toggle_bookmarks_bar': {
-          const cur = String(styles.topbar?.bookmarks_bar || 'always');
-          const next = cur === 'never' ? 'always' : 'never';
+          const cur = String(styles.topbar?.bookmarks_bar || 'always').toLowerCase();
+          const next = cur === 'hidden' || cur === 'never' ? 'always' : 'hidden';
           hudIpc({ type: 'PATCH_HUD_PREFS', bookmarks_bar: next });
           break;
         }
@@ -601,8 +634,40 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             showToast(zh ? '已复制当前网址' : 'Copied URL');
           }
           break;
+        case 'capture_screenshot':
         case 'capture_full_screenshot':
           hudIpc({ type: 'CAPTURE_FULL_SCREENSHOT' });
+          break;
+        case 'toggle_reader':
+        case 'reader_mode':
+          hudIpc({ type: 'CONTENT_ACTION', action: 'toggle_reader' });
+          break;
+        case 'toggle_translate':
+          hudIpc({ type: 'CONTENT_ACTION', action: 'toggle_translate' });
+          break;
+        case 'start_element_picker':
+          hudIpc({ type: 'CONTENT_ACTION', action: 'start_element_picker' });
+          break;
+        case 'send_tab_to_cloud':
+          if (activeTab?.url) {
+            hudIpc({ type: 'SEND_TAB_TO_CLOUD', title: activeTab.title || activeTab.url, url: activeTab.url });
+            showToast(zh ? '已发送到跨设备云标签' : 'Sent tab to Cloud Sync');
+          }
+          break;
+        case 'add_reading_list':
+          if (activeTab?.url) {
+            hudIpc({ type: 'ADD_READING_LIST', title: activeTab.title || activeTab.url, url: activeTab.url });
+            showToast(zh ? '已添加到稍后阅读' : 'Added to Reading List');
+          }
+          break;
+        case 'boss_key':
+          hudIpc({ type: 'WINDOW_MINIMIZE' });
+          break;
+        case 'toggle_adblock':
+          hudIpc({ type: 'PATCH_HUD_PREFS', adblock: config.adblock === false });
+          break;
+        case 'toggle_incognito':
+          hudIpc({ type: 'NEW_WINDOW', incognito: true });
           break;
         case 'export_markdown':
           hudIpc({ type: 'CONTENT_ACTION', action: 'export_markdown' });
@@ -614,7 +679,8 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         case 'toggle_preferences':
           hudIpc({ type: 'NEW_TAB', url: 'fynexo://settings' });
           break;
-        case 'toggle_force_dark': {
+        case 'toggle_force_dark':
+        case 'force_dark': {
           const next = !config.force_dark;
           hudIpc({ type: 'PATCH_HUD_PREFS', force_dark: next });
           showToast(next ? (zh ? '已开启智能夜间模式' : 'Smart Force Dark enabled') : (zh ? '已关闭智能夜间模式' : 'Smart Force Dark disabled'));
@@ -629,6 +695,7 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, [
     activeTab,
+    config.adblock,
     config.confirm_window_close,
     config.force_dark,
     dismissAllOverlays,

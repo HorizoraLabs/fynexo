@@ -62,8 +62,15 @@ export interface HudBootPayload {
   site_blacklist?: string[];
 }
 
+export interface BlockedHostItem {
+  host: string;
+  count?: number;
+  reason?: string;
+}
+
 export interface PageBlockedHostsData {
   host?: string;
+  items?: BlockedHostItem[];
   blocked_hosts?: string[];
   total_blocked?: number;
 }
@@ -84,9 +91,19 @@ export interface SiteCookieItem {
   secure?: boolean;
 }
 
-export interface VaultMatchPayload {
+export interface VaultMatchItem {
+  id: string;
+  host?: string;
   origin?: string;
-  entries?: Array<{ id: string; username?: string; title?: string; origin?: string }>;
+  username?: string;
+  title?: string;
+}
+
+export interface VaultMatchPayload {
+  host?: string;
+  origin?: string;
+  matches?: VaultMatchItem[];
+  entries?: VaultMatchItem[];
 }
 
 export interface VaultSavePromptPayload {

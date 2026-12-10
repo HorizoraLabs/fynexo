@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Home, Lock, Settings, ShieldAlert, ShieldOff } from 'lucide-react';
 import { Button } from '@/components/Primitives';
-import { sendIpc, syncDocLangAndTitle } from '@/lib/ipc';
+import { isZhLocale, sendIpc, syncDocLangAndTitle } from '@/lib/ipc';
 import { applyThemeAndTokens } from '@/lib/theme';
-import type { ThemeColors } from '@/lib/types';
+import type { BootPayload, ThemeColors } from '@/lib/types';
 
 interface BlockedBootPayload {
   reason?: 'blacklist' | 'gambling' | 'adult_unverified' | 'adult_strict' | string;
@@ -15,7 +15,8 @@ interface BlockedBootPayload {
 }
 
 export const BlockedApp: React.FC = () => {
-  const boot = ((window as unknown as Record<string, unknown>).__FNX_BOOT__ || {}) as BlockedBootPayload;
+  const initial = ((window as unknown as Record<string, unknown>).__FNX_BOOT__ || {}) as BlockedBootPayload;
+  const [boot, setBoot] = useState<BlockedBootPayload>(initial);
   const [busy, setBusy] = useState(false);
 
   const zh = Boolean(boot.zh);
@@ -32,6 +33,22 @@ export const BlockedApp: React.FC = () => {
       `Blocked · ${host} · Fynexo`
     );
   }, [boot.active_theme, host, zh]);
+
+  useEffect(() => {
+    window.__fynexo_on_settings_runtime__ = (rt: BootPayload) => {
+      if (!rt) return;
+      setBoot((prev) => ({
+        ...prev,
+        active_theme: rt.active_theme ?? prev.active_theme,
+        zh: rt.config?.language ? isZhLocale(rt.config.language) : prev.zh,
+        pin_locked:
+          rt.shield_pin_set !== undefined
+            ? Boolean(rt.shield_pin_set && !rt.shield_pin_unlocked)
+            : prev.pin_locked,
+      }));
+      setBusy(false);
+    };
+  }, []);
 
   const meta = (() => {
     if (reason === 'gambling') {
@@ -154,6 +171,7 @@ export const BlockedApp: React.FC = () => {
               onClick={() => {
                 setBusy(true);
                 sendIpc({ type: 'SHIELD_ADD_CONTENT_ALLOW', host, url: targetUrl });
+                window.setTimeout(() => setBusy(false), 2000);
               }}
             >
               {zh ? '加入过滤白名单并继续访问' : 'Add to Allowlist & Continue'}
@@ -167,6 +185,7 @@ export const BlockedApp: React.FC = () => {
               onClick={() => {
                 setBusy(true);
                 sendIpc({ type: 'SHIELD_REMOVE_BLACKLIST', host, url: targetUrl });
+                window.setTimeout(() => setBusy(false), 2000);
               }}
             >
               {zh ? '从黑名单移除并访问' : 'Remove from Blacklist'}

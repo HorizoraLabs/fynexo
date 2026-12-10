@@ -219,6 +219,9 @@ export interface ChromeExtensionItem {
   enabled: boolean;
   pinned?: boolean;
   description?: string;
+  popup_path?: string;
+  options_path?: string;
+  dir_path?: string;
   popup?: string;
   options_page?: string;
   path?: string;
@@ -236,10 +239,17 @@ export interface DetectedBrowserProfile {
 }
 
 export interface PerfTelemetry {
+  total_mb?: number;
+  host_mb?: number;
+  webview_mb?: number;
+  commit_mb?: number;
   host_ram_mb?: number;
   webview_ram_mb?: number;
   total_ram_mb?: number;
   process_count?: number;
+  live_tabs?: number;
+  total_tabs?: number;
+  window_count?: number;
   open_tabs?: number;
   sleeping_tabs?: number;
   cached_webviews?: number;
@@ -401,10 +411,11 @@ declare global {
       current_version?: string;
       latest_version?: string;
       release_url?: string;
+      error?: string;
       message?: string;
     }) => void;
     __fynexo_on_downloads_update__?: (list: DownloadItem[]) => void;
-    __fynexo_on_suggestions__?: (data: { req_id?: number; items?: string[] }) => void;
+    __fynexo_on_suggestions__?: (data: { req_id?: number; suggestions?: string[]; items?: string[] }) => void;
     __fynexo_on_detected_browsers__?: (list: DetectedBrowserProfile[]) => void;
     __fynexo_on_browser_import_done__?: (summary?: {
       browser?: string;
