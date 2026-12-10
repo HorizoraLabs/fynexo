@@ -82,10 +82,10 @@ const NAV_ITEMS: NavItem[] = [
    {
       id: 'sec-styles',
       group: 'interface',
-      labelZh: '组件工作室',
-      labelEn: 'Component Studio',
+      labelZh: '布局与样式',
+      labelEn: 'Layout & Style',
       keywords:
-         'topbar layout vertical sidebar font radius glass css userchrome json 布局 顶栏 字体 圆角 样式',
+         'studio component topbar layout vertical sidebar font radius glass css userchrome json 布局 顶栏 字体 圆角 样式 组件 工作室',
       icon: Code2,
    },
    {
@@ -110,33 +110,33 @@ const NAV_ITEMS: NavItem[] = [
       id: 'sec-modes',
       group: 'browsing',
       labelZh: '场景模式',
-      labelEn: 'Contextual Modes',
+      labelEn: 'Site Modes',
       keywords:
-         'mode developer study media auto domain 模式 场景 开发者 学习 影音',
+         'contextual mode developer study media auto domain 模式 场景 开发者 学习 影音',
       icon: Layers,
    },
    {
       id: 'sec-search',
       group: 'browsing',
-      labelZh: '搜索与 !Bang',
-      labelEn: 'Search & !Bangs',
+      labelZh: '搜索引擎',
+      labelEn: 'Search Engines',
       keywords:
-         'search engine google bing duckduckgo baidu bang 搜索引擎 快捷搜索',
+         'search engine google bing duckduckgo baidu bang !bang 搜索引擎 快捷搜索',
       icon: Search,
    },
    {
       id: 'sec-bookmarks',
       group: 'browsing',
-      labelZh: '快捷方式',
-      labelEn: 'Shortcuts',
+      labelZh: '起始页快捷方式',
+      labelEn: 'Start Shortcuts',
       keywords: 'bookmark shortcut speed dial import export 书签 快捷方式 收藏',
       icon: Bookmark,
    },
    {
       id: 'sec-shortcuts',
       group: 'browsing',
-      labelZh: '桌面快捷键',
-      labelEn: 'Keybinds',
+      labelZh: '快捷键',
+      labelEn: 'Keyboard Shortcuts',
       keywords: 'keybind shortcut hotkey keyboard ctrl alt 快捷键 键位',
       desktopOnly: true,
       icon: Keyboard,
@@ -144,8 +144,8 @@ const NAV_ITEMS: NavItem[] = [
    {
       id: 'sec-rules',
       group: 'privacy',
-      labelZh: '广告护盾',
-      labelEn: 'Adblock Shield',
+      labelZh: '广告拦截与安全',
+      labelEn: 'Ad Blocker & Safety',
       keywords:
          'adblock tracker shield popup filter easylist hosts cosmetic pin blacklist 广告 拦截 护盾 弹窗 过滤 黑名单',
       icon: Shield,

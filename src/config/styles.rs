@@ -309,12 +309,9 @@ impl GlobalDesignTokens {
 
 pub fn default_toolbar_items() -> Vec<String> {
     vec![
-        "vault".to_string(),
-        "downloads".to_string(),
-        "extensions".to_string(),
         "shield".to_string(),
+        "downloads".to_string(),
         "sidepanel".to_string(),
-        "split".to_string(),
     ]
 }
 
@@ -340,7 +337,7 @@ pub struct TopbarStyles {
     pub auto_hide: bool,
     #[serde(default = "default_dock_position")]
     pub dock_position: String,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub show_copy_btn: bool,
     #[serde(default = "default_true")]
     pub show_star_btn: bool,
@@ -372,7 +369,7 @@ impl Default for TopbarStyles {
             vertical_auto_expand: false,
             auto_hide: false,
             dock_position: default_dock_position(),
-            show_copy_btn: true,
+            show_copy_btn: false,
             show_star_btn: true,
             show_shield_btn: true,
             show_downloads_btn: true,

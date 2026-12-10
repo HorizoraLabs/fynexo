@@ -36,7 +36,7 @@ interface OmniSuggest {
   run: () => void;
 }
 
-const DEFAULT_TOOLBAR = ['vault', 'downloads', 'extensions', 'shield', 'sidepanel', 'split'];
+const DEFAULT_TOOLBAR = ['shield', 'downloads', 'sidepanel'];
 
 export const NavBar: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
   const {
@@ -237,7 +237,7 @@ export const NavBar: React.FC<{ compact?: boolean }> = ({ compact = false }) => 
 
   const topbarStyle = (styles.topbar ?? {}) as Record<string, unknown>;
   const addrStyle = (styles.address_bar ?? {}) as Record<string, unknown>;
-  const showCopyBtn = topbarStyle.show_copy_btn !== false;
+  const showCopyBtn = Boolean(topbarStyle.show_copy_btn);
   const showStarBtn = topbarStyle.show_star_btn !== false;
   const showShieldBtn = topbarStyle.show_shield_btn !== false;
   const showDlBtn = topbarStyle.show_downloads_btn !== false;
@@ -387,8 +387,12 @@ export const NavBar: React.FC<{ compact?: boolean }> = ({ compact = false }) => 
             className="min-w-0 flex-1 bg-transparent text-[12.5px] text-[var(--fnx-fg)] placeholder:text-[var(--fnx-muted)] outline-none"
           />
 
-          {/* Active Contextual Mode pill */}
-          {activeMode && !omniboxFocused && (
+          {/* Active Contextual Mode pill (only shown when explicitly locked to a named mode) */}
+          {activeMode &&
+            config.active_mode &&
+            config.active_mode !== 'auto' &&
+            config.active_mode !== 'off' &&
+            !omniboxFocused && (
             <button
               type="button"
               onClick={() => togglePopover('mode')}

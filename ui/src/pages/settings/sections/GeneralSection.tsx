@@ -9,6 +9,7 @@ import {
 } from '@/components/Primitives';
 import { sendIpc } from '@/lib/ipc';
 import {
+   DisclosureSection,
    GroupLabel,
    SectionHeader,
    SegmentedControl,
@@ -927,14 +928,21 @@ export const GeneralSection: React.FC = () => {
             )}
          </SettingCard>
 
-         {/* Profiles & Workspaces */}
+         {/* Profiles & Workspaces (Collapsible) */}
          {!isMobile && (
-            <>
-               <GroupLabel>
-                  {zh
+            <DisclosureSection
+               title={
+                  zh
                      ? '多用户配置文件与工作区快照'
-                     : 'Profiles & Workspace Snapshots'}
-               </GroupLabel>
+                     : 'Profiles & Workspace Snapshots'
+               }
+               desc={
+                  zh
+                     ? '隔离工作与个人数据，或将当前打开的一组标签页存为快照随时恢复。'
+                     : 'Isolate work/personal profiles or save & restore named tab workspace snapshots.'
+               }
+               badge={`${profiles.length} / ${workspaces.length}`}
+            >
                <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
                   {/* Profiles */}
                   <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
@@ -1105,16 +1113,32 @@ export const GeneralSection: React.FC = () => {
                      </div>
                   </div>
                </div>
-            </>
+            </DisclosureSection>
          )}
 
-         {/* Power customization: Gestures, Selection Actions, Web Panels, Command Chains */}
-         <GroupLabel>
-            {zh
-               ? '自定义手势、划词动作、侧边网页与命令链'
-               : 'Gestures, Selection Actions, Web Panels & Chains'}
-         </GroupLabel>
-         <div className="space-y-3">
+         {/* Power customization (Collapsible) */}
+         <DisclosureSection
+            title={
+               zh
+                  ? '高级自定义（手势 · 划词 · 侧边网页 · 命令链）'
+                  : 'Power Customization (Gestures, Selection Actions, Web Panels & Chains)'
+            }
+            desc={
+               zh
+                  ? '配置右键鼠标手势、划词快捷按钮、固定侧边网页和一键宏命令链。'
+                  : 'Configure right-click mouse gestures, selection actions, pinned web panels, and command chains.'
+            }
+            badge={
+               selectionActions.length + webPanels.length + commandChains.length > 0
+                  ? String(
+                       selectionActions.length +
+                          webPanels.length +
+                          commandChains.length,
+                    )
+                  : undefined
+            }
+         >
+            <div className="space-y-3">
             {/* Mouse Gestures */}
             {!isMobile && (
                <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
@@ -1421,7 +1445,8 @@ export const GeneralSection: React.FC = () => {
                   </Button>
                </div>
             </div>
-         </div>
+            </div>
+         </DisclosureSection>
       </div>
    );
 };

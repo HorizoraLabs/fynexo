@@ -18,6 +18,7 @@ import {
 import { formatTimeAgo, sendIpc } from '@/lib/ipc';
 import {
    ConfirmButton,
+   DisclosureSection,
    DomainTagEditor,
    GroupLabel,
    pickJsonFile,
@@ -366,13 +367,30 @@ export const PrivacySection: React.FC = () => {
             </SettingRow>
          </SettingCard>
 
-         {/* Cloud Sync */}
-         <GroupLabel>
-            {zh
-               ? '跨设备云同步 (WebDAV / GitHub Gist)'
-               : 'Cloud Sync (WebDAV / GitHub Gist)'}
-         </GroupLabel>
-         <div className="space-y-3 rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-4">
+         {/* Cloud Sync (Collapsible unless enabled) */}
+         <DisclosureSection
+            title={
+               zh
+                  ? '跨设备云同步 (WebDAV / GitHub Gist)'
+                  : 'Cloud Sync (WebDAV / GitHub Gist)'
+            }
+            desc={
+               zh
+                  ? '将书签、历史、密码库与云标签同步到你自己的 WebDAV 或 GitHub Gist。'
+                  : 'Sync bookmarks, history, encrypted vault, and shared tabs via WebDAV or GitHub Gist.'
+            }
+            badge={
+               syncProvider === 'webdav'
+                  ? 'WebDAV'
+                  : syncProvider === 'gist'
+                    ? 'GitHub Gist'
+                    : zh
+                      ? '未启用'
+                      : 'Off'
+            }
+            defaultOpen={syncProvider !== ''}
+         >
+            <div className="space-y-3 rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
                <div className="flex items-center gap-2">
                   <Cloud className="h-4 w-4 text-(--fnx-accent)" />
@@ -581,7 +599,8 @@ export const PrivacySection: React.FC = () => {
                   </div>
                </div>
             )}
-         </div>
+            </div>
+         </DisclosureSection>
 
          {/* One-Click Browser Importer */}
          {!isMobile && (
@@ -698,15 +717,33 @@ export const PrivacySection: React.FC = () => {
             </>
          )}
 
-         {/* Network Proxy */}
-         {!isMobile && (
-            <>
-               <GroupLabel>
-                  {zh ? '网络代理 (HTTP / SOCKS5)' : 'Network Proxy'}
-               </GroupLabel>
+         {/* Network Proxy, Site Permissions & History Preview (Collapsible) */}
+         <DisclosureSection
+            title={
+               zh
+                  ? '网络代理、站点权限与最近历史'
+                  : 'Network Proxy, Site Permissions & Recent History'
+            }
+            desc={
+               zh
+                  ? '配置自定义 HTTP/SOCKS5 代理、重置已授权站点权限或快速清理近期记录。'
+                  : 'Configure custom HTTP/SOCKS5 proxy, manage saved site permissions, and review recent history.'
+            }
+            badge={
+               proxyMode === 'custom'
+                  ? zh
+                     ? '自定义代理'
+                     : 'Custom Proxy'
+                  : permOrigins.length > 0
+                    ? `${permOrigins.length} ${zh ? '站点权限' : 'perms'}`
+                    : undefined
+            }
+            defaultOpen={proxyMode === 'custom'}
+         >
+            {!isMobile && (
                <SettingCard>
                   <SettingRow
-                     label={zh ? '代理模式' : 'Proxy mode'}
+                     label={zh ? '代理模式 (HTTP / SOCKS5)' : 'Proxy mode'}
                      hint={
                         zh
                            ? '修改代理设置后需重启浏览器生效。'
@@ -765,14 +802,9 @@ export const PrivacySection: React.FC = () => {
                      </div>
                   </SettingRow>
                </SettingCard>
-            </>
-         )}
+            )}
 
-         {/* Site permissions & History preview */}
-         <GroupLabel>
-            {zh ? '站点权限与最近历史' : 'Site Permissions & Recent History'}
-         </GroupLabel>
-         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
             <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
                <div className="mb-2 flex items-center justify-between">
                   <span className="text-[13px] font-medium text-[var(--fnx-fg)]">
@@ -888,7 +920,8 @@ export const PrivacySection: React.FC = () => {
                   </div>
                )}
             </div>
-         </div>
+            </div>
+         </DisclosureSection>
       </div>
    );
 };

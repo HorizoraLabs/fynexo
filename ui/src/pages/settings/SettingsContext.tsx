@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { Button, Input } from '@/components/Primitives';
 import type {
    AdblockConfig,
@@ -269,6 +270,57 @@ export const DomainTagEditor: React.FC<{
                      )}
                   </span>
                ))}
+            </div>
+         )}
+      </div>
+   );
+};
+
+export const DisclosureSection: React.FC<{
+   title: React.ReactNode;
+   desc?: React.ReactNode;
+   badge?: React.ReactNode;
+   defaultOpen?: boolean;
+   children: React.ReactNode;
+   className?: string;
+}> = ({ title, desc, badge, defaultOpen = false, children, className = '' }) => {
+   const [open, setOpen] = useState(defaultOpen);
+   return (
+      <div
+         className={`mt-5 overflow-hidden rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] ${className}`}
+      >
+         <button
+            type="button"
+            onClick={() => setOpen((v) => !v)}
+            aria-expanded={open}
+            className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--fnx-hover)]"
+         >
+            <div className="min-w-0 flex-1">
+               <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[13.5px] font-medium text-[var(--fnx-fg)]">
+                     {title}
+                  </span>
+                  {badge && (
+                     <span className="rounded-full border border-[var(--fnx-border)] bg-[var(--fnx-surface)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--fnx-secondary)]">
+                        {badge}
+                     </span>
+                  )}
+               </div>
+               {desc && (
+                  <div className="mt-0.5 text-[12px] text-[var(--fnx-muted)]">
+                     {desc}
+                  </div>
+               )}
+            </div>
+            <ChevronDown
+               className={`h-4 w-4 shrink-0 text-[var(--fnx-muted)] transition-transform duration-150 ${
+                  open ? 'rotate-180' : ''
+               }`}
+            />
+         </button>
+         {open && (
+            <div className="border-t border-[var(--fnx-border)] bg-[var(--fnx-bg)]/35 p-4 space-y-4">
+               {children}
             </div>
          )}
       </div>

@@ -1,10 +1,12 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Activity,
   Bookmark,
   BookOpen,
   Camera,
+  ChevronRight,
   Code2,
+  Columns2,
   Download,
   ExternalLink,
   FileText,
@@ -121,6 +123,12 @@ export const Popovers: React.FC<{ anchorTop: number; dockBottom?: boolean }> = (
   const hostRam = perfStats?.host_mb ?? perfStats?.host_ram_mb;
   const webviewRam = perfStats?.webview_mb ?? perfStats?.webview_ram_mb;
 
+  const [moreToolsOpen, setMoreToolsOpen] = useState(false);
+
+  useEffect(() => {
+    if (activePopover !== 'main_menu') setMoreToolsOpen(false);
+  }, [activePopover]);
+
   const close = () => setActivePopover(null);
 
   return (
@@ -224,84 +232,111 @@ export const Popovers: React.FC<{ anchorTop: number; dockBottom?: boolean }> = (
             label={zh ? '翻译当前网页' : 'Translate Page'}
             onClick={() => { hudIpc({ type: 'CONTENT_ACTION', action: 'toggle_translate' }); close(); }}
           />
-          <MenuRow
-            icon={<Camera className="h-3.5 w-3.5" />}
-            label={zh ? '长截屏保存' : 'Full-Page Screenshot'}
-            onClick={() => { hudIpc({ type: 'CAPTURE_FULL_SCREENSHOT' }); close(); }}
-          />
-          <MenuRow
-            icon={<FileText className="h-3.5 w-3.5" />}
-            label={zh ? '另存为 PDF' : 'Save Page as PDF'}
-            onClick={() => { hudIpc({ type: 'SAVE_PAGE_PDF' }); close(); }}
-          />
-          <MenuRow
-            icon={<FileText className="h-3.5 w-3.5" />}
-            label={zh ? '导出 Markdown 笔记' : 'Export Page as Markdown'}
-            onClick={() => { hudIpc({ type: 'CONTENT_ACTION', action: 'export_markdown' }); close(); }}
-          />
-          <MenuRow
-            icon={<Download className="h-3.5 w-3.5" />}
-            label={zh ? '保存离线网页 (HTML)' : 'Save Offline HTML'}
-            onClick={() => { hudIpc({ type: 'CONTENT_ACTION', action: 'save_offline_archive' }); close(); }}
-          />
-          <MenuRow
-            icon={<ExternalLink className="h-3.5 w-3.5" />}
-            label={zh ? '分享 / 网址卡片' : 'Share / Copy Link Card'}
-            onClick={() => { close(); setActiveModal('qr_code'); }}
-          />
-          <MenuRow
-            icon={<Sparkles className="h-3.5 w-3.5" />}
-            label={zh ? '命令面板' : 'Command Palette'}
-            shortcut="Ctrl+K"
-            onClick={() => { close(); setActiveModal('command_palette'); }}
-          />
-          <MenuRow
-            icon={<Activity className="h-3.5 w-3.5" />}
-            label={zh ? '任务管理器 (内存)' : 'Task Manager (RAM)'}
-            onClick={() => {
-              hudIpc({ type: 'GET_RESOURCE_USAGE' });
-              setActivePopover('taskmgr');
-            }}
-          />
-          <MenuRow
-            icon={<Trash2 className="h-3.5 w-3.5" />}
-            label={zh ? '清理浏览数据…' : 'Clear Browsing Data...'}
-            onClick={() => { close(); setActiveModal('clear_data'); }}
-          />
-          <MenuRow
-            icon={<Code2 className="h-3.5 w-3.5" />}
-            label={zh ? '开发者工具' : 'Developer Tools'}
-            shortcut="F12"
-            onClick={() => { hudIpc({ type: 'OPEN_DEVTOOLS' }); close(); }}
-          />
 
-          {(boot.profiles ?? []).length > 1 && (
-            <>
-              <div className="my-1.5 border-t border-[var(--fnx-border)]" />
-              <div className="px-2.5 py-1 text-[10.5px] font-semibold tracking-wider text-[var(--fnx-muted)] uppercase">
-                {zh ? '切换配置文件' : 'Profiles'}
-              </div>
-              {(boot.profiles ?? []).map((prof) => {
-                const isCur = prof.id === (boot.active_profile_id || 'default');
-                return (
-                  <MenuRow
-                    key={prof.id}
-                    icon={
-                      <span
-                        className="inline-block h-2.5 w-2.5 rounded-full"
-                        style={{ background: prof.avatar_color || 'var(--fnx-accent)' }}
+          <div className="my-1.5 border-t border-[var(--fnx-border)]" />
+
+          {/* Collapsible More Tools drawer so first-time users see a clean, focused menu */}
+          <button
+            type="button"
+            onClick={() => setMoreToolsOpen((v) => !v)}
+            className="flex w-full cursor-pointer items-center gap-2.5 rounded-(--r-md) px-2.5 py-1.5 text-left text-[12.5px] text-[var(--fnx-secondary)] transition-colors hover:bg-[var(--fnx-hover)] hover:text-[var(--fnx-fg)]"
+          >
+            <Sliders className="h-3.5 w-3.5 shrink-0 opacity-80" />
+            <span className="min-w-0 flex-1 truncate">{zh ? '更多工具' : 'More Tools'}</span>
+            <ChevronRight
+              className={`h-3.5 w-3.5 shrink-0 text-[var(--fnx-muted)] transition-transform duration-150 ${
+                moreToolsOpen ? 'rotate-90' : ''
+              }`}
+            />
+          </button>
+
+          {moreToolsOpen && (
+            <div className="mt-1 space-y-0.5 rounded-(--r-md) border border-[var(--fnx-border)]/70 bg-[var(--fnx-surface)]/60 p-1">
+              <MenuRow
+                icon={<Columns2 className="h-3.5 w-3.5" />}
+                label={zh ? '切换分屏视图' : 'Toggle Split View'}
+                onClick={() => { hudIpc({ type: 'TOGGLE_SPLIT_VIEW' }); close(); }}
+              />
+              <MenuRow
+                icon={<Camera className="h-3.5 w-3.5" />}
+                label={zh ? '长截屏保存' : 'Full-Page Screenshot'}
+                onClick={() => { hudIpc({ type: 'CAPTURE_FULL_SCREENSHOT' }); close(); }}
+              />
+              <MenuRow
+                icon={<FileText className="h-3.5 w-3.5" />}
+                label={zh ? '另存为 PDF' : 'Save Page as PDF'}
+                onClick={() => { hudIpc({ type: 'SAVE_PAGE_PDF' }); close(); }}
+              />
+              <MenuRow
+                icon={<FileText className="h-3.5 w-3.5" />}
+                label={zh ? '导出 Markdown 笔记' : 'Export Page as Markdown'}
+                onClick={() => { hudIpc({ type: 'CONTENT_ACTION', action: 'export_markdown' }); close(); }}
+              />
+              <MenuRow
+                icon={<Download className="h-3.5 w-3.5" />}
+                label={zh ? '保存离线网页 (HTML)' : 'Save Offline HTML'}
+                onClick={() => { hudIpc({ type: 'CONTENT_ACTION', action: 'save_offline_archive' }); close(); }}
+              />
+              <MenuRow
+                icon={<ExternalLink className="h-3.5 w-3.5" />}
+                label={zh ? '分享 / 网址卡片' : 'Share / Copy Link Card'}
+                onClick={() => { close(); setActiveModal('qr_code'); }}
+              />
+              <MenuRow
+                icon={<Sparkles className="h-3.5 w-3.5" />}
+                label={zh ? '命令面板' : 'Command Palette'}
+                shortcut="Ctrl+K"
+                onClick={() => { close(); setActiveModal('command_palette'); }}
+              />
+              <MenuRow
+                icon={<Activity className="h-3.5 w-3.5" />}
+                label={zh ? '任务管理器 (内存)' : 'Task Manager (RAM)'}
+                onClick={() => {
+                  hudIpc({ type: 'GET_RESOURCE_USAGE' });
+                  setActivePopover('taskmgr');
+                }}
+              />
+              <MenuRow
+                icon={<Trash2 className="h-3.5 w-3.5" />}
+                label={zh ? '清理浏览数据…' : 'Clear Browsing Data...'}
+                onClick={() => { close(); setActiveModal('clear_data'); }}
+              />
+              <MenuRow
+                icon={<Code2 className="h-3.5 w-3.5" />}
+                label={zh ? '开发者工具' : 'Developer Tools'}
+                shortcut="F12"
+                onClick={() => { hudIpc({ type: 'OPEN_DEVTOOLS' }); close(); }}
+              />
+
+              {(boot.profiles ?? []).length > 1 && (
+                <>
+                  <div className="my-1 border-t border-[var(--fnx-border)]" />
+                  <div className="px-2.5 py-1 text-[10.5px] font-semibold tracking-wider text-[var(--fnx-muted)] uppercase">
+                    {zh ? '切换配置文件' : 'Profiles'}
+                  </div>
+                  {(boot.profiles ?? []).map((prof) => {
+                    const isCur = prof.id === (boot.active_profile_id || 'default');
+                    return (
+                      <MenuRow
+                        key={prof.id}
+                        icon={
+                          <span
+                            className="inline-block h-2.5 w-2.5 rounded-full"
+                            style={{ background: prof.avatar_color || 'var(--fnx-accent)' }}
+                          />
+                        }
+                        label={prof.name}
+                        active={isCur}
+                        onClick={() => {
+                          if (!isCur) hudIpc({ type: 'LAUNCH_PROFILE', id: prof.id });
+                          close();
+                        }}
                       />
-                    }
-                    label={prof.name}
-                    active={isCur}
-                    onClick={() => {
-                      if (!isCur) hudIpc({ type: 'LAUNCH_PROFILE', id: prof.id });
-                      close();
-                    }}
-                  />
-                );
-              })}
-            </>
+                    );
+                  })}
+                </>
+              )}
+            </div>
           )}
 
           <div className="my-1.5 border-t border-[var(--fnx-border)]" />

@@ -19,6 +19,7 @@ import {
 } from '@/components/Primitives';
 import { formatTimeAgo, sendIpc } from '@/lib/ipc';
 import {
+   DisclosureSection,
    DomainTagEditor,
    GroupLabel,
    pickJsonFile,
@@ -134,11 +135,11 @@ export const ShieldSection: React.FC = () => {
    return (
       <div>
          <SectionHeader
-            title={zh ? '广告拦截与安全护盾' : 'Adblock Shield'}
+            title={zh ? '广告拦截与安全' : 'Ad Blocker & Safety'}
             desc={
                zh
-                  ? `已累计拦截 ${totalBlocked.toLocaleString()} 次广告与追踪请求。管理规则订阅、内容安全过滤和域名黑/白名单。`
-                  : `${totalBlocked.toLocaleString()} ads & trackers blocked. Manage filter lists, content safety, and domain rules.`
+                  ? `已累计拦截 ${totalBlocked.toLocaleString()} 次广告与追踪请求。管理内容安全过滤与订阅源，高级规则可在下方按需展开。`
+                  : `${totalBlocked.toLocaleString()} ads & trackers blocked. Manage content safety and filter lists; expand advanced rules below.`
             }
             actions={
                <>
@@ -361,103 +362,9 @@ export const ShieldSection: React.FC = () => {
             </div>
          )}
 
-         {/* Domain lists */}
-         <GroupLabel>{zh ? '域名名单管理' : 'Domain Lists'}</GroupLabel>
-         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-            <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
-               <div className="mb-2 text-[13px] font-medium text-[var(--fnx-fg)]">
-                  {zh ? '广告拦截白名单' : 'Adblock Whitelist'}
-               </div>
-               <DomainTagEditor
-                  items={whitelisted}
-                  placeholder="example.com"
-                  addLabel={zh ? '+ 放行' : '+ Allow'}
-                  emptyText={zh ? '暂无放行域名' : 'No whitelisted domains'}
-                  onAdd={(d) => addDomainList('whitelisted_domains', d)}
-                  onRemove={(d) => removeDomainList('whitelisted_domains', d)}
-               />
-            </div>
-
-            <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
-               <div className="mb-2 text-[13px] font-medium text-[var(--fnx-fg)]">
-                  {zh ? '自定义拦截域名' : 'Custom Blocked Domains'}
-               </div>
-               <DomainTagEditor
-                  items={customBlocked}
-                  placeholder="ads.example.com"
-                  addLabel={zh ? '+ 拦截' : '+ Block'}
-                  emptyText={
-                     zh ? '暂无自定义拦截域名' : 'No custom blocked domains'
-                  }
-                  onAdd={(d) => addDomainList('custom_blocked_domains', d)}
-                  onRemove={(d) =>
-                     removeDomainList('custom_blocked_domains', d)
-                  }
-               />
-            </div>
-
-            <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
-               <div className="mb-2 text-[13px] font-medium text-[var(--fnx-fg)]">
-                  {zh ? '整站访问黑名单' : 'Site Blacklist'}
-               </div>
-               <DomainTagEditor
-                  items={siteBlacklist}
-                  placeholder="distraction.com"
-                  addLabel={zh ? '+ 拉黑' : '+ Blacklist'}
-                  emptyText={zh ? '暂无黑名单网站' : 'No blacklisted sites'}
-                  disabled={shieldLocked}
-                  onAdd={(d) => addDomainList('site_blacklist', d)}
-                  onRemove={(d) => removeDomainList('site_blacklist', d)}
-               />
-            </div>
-
-            <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
-               <div className="mb-2 text-[13px] font-medium text-[var(--fnx-fg)]">
-                  {zh
-                     ? '内容过滤放行 & 弹窗信任域名'
-                     : 'Content Filter & Popup Allowlist'}
-               </div>
-               <div className="space-y-3">
-                  <DomainTagEditor
-                     items={contentAllow}
-                     placeholder={
-                        zh
-                           ? '内容过滤放行域名'
-                           : 'Content filter allowlist domain'
-                     }
-                     addLabel={zh ? '+ 放行' : '+ Allow'}
-                     emptyText={
-                        zh ? '无内容过滤放行项' : 'No content-filter exceptions'
-                     }
-                     disabled={shieldLocked}
-                     onAdd={(d) => addDomainList('content_filter_allowlist', d)}
-                     onRemove={(d) =>
-                        removeDomainList('content_filter_allowlist', d)
-                     }
-                  />
-                  <div className="border-t border-[var(--fnx-border)] pt-2.5">
-                     <DomainTagEditor
-                        items={popupAllow}
-                        placeholder={
-                           zh ? '允许弹窗域名' : 'Allow popups for domain'
-                        }
-                        addLabel={zh ? '+ 信任弹窗' : '+ Trust'}
-                        emptyText={
-                           zh ? '无弹窗白名单' : 'No popup-allowed sites'
-                        }
-                        onAdd={(d) => addDomainList('popup_allowed_domains', d)}
-                        onRemove={(d) =>
-                           removeDomainList('popup_allowed_domains', d)
-                        }
-                     />
-                  </div>
-               </div>
-            </div>
-         </div>
-
-         {/* Filter subscriptions */}
+         {/* Filter subscriptions (primary visible section) */}
          <GroupLabel>
-            {zh ? '规则订阅源 (EasyList / Hosts)' : 'Filter List Subscriptions'}
+            {zh ? '过滤规则订阅源' : 'Filter List Subscriptions'}
          </GroupLabel>
          <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -598,81 +505,212 @@ export const ShieldSection: React.FC = () => {
             </div>
          </div>
 
-         {/* Cosmetic rules */}
-         <GroupLabel>
-            {zh
-               ? '已隐藏的页面元素 (Cosmetic CSS)'
-               : 'Blocked Page Elements (Cosmetic CSS)'}
-         </GroupLabel>
-         <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
-            <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-[180px_1fr_auto]">
-               <Input
-                  value={cosHost}
-                  onChange={(e) => setCosHost(e.target.value)}
-                  placeholder={zh ? '域名（空=全局）' : 'Host (empty = global)'}
-                  className="h-8 font-mono text-[12px]"
-               />
-               <Input
-                  value={cosSel}
-                  onChange={(e) => setCosSel(e.target.value)}
-                  placeholder=".ad-banner, #promo-popup"
-                  className="h-8 font-mono text-[12px]"
-               />
-               <Button
-                  size="sm"
-                  disabled={!cosSel.trim()}
-                  onClick={() => {
-                     sendIpc({
-                        type: 'ADBLOCK_ADD_COSMETIC_RULE',
-                        host: cosHost.trim(),
-                        selector: cosSel.trim(),
-                     });
-                     setCosHost('');
-                     setCosSel('');
-                  }}
-               >
-                  {zh ? '+ 隐藏元素' : '+ Hide'}
-               </Button>
+         {/* Collapsible Advanced Domain Lists & Hidden Elements */}
+         <DisclosureSection
+            title={
+               zh
+                  ? '高级站点规则与页面元素屏蔽'
+                  : 'Site Allowlists, Blacklist & Hidden Elements'
+            }
+            desc={
+               zh
+                  ? '管理广告白名单、自定义拦截/黑名单域名、弹窗放行以及已隐藏的页面元素。'
+                  : 'Manage adblock allowlist, custom blocked/blacklisted domains, popup exceptions, and hidden page elements.'
+            }
+            badge={
+               whitelisted.length +
+                  customBlocked.length +
+                  siteBlacklist.length +
+                  contentAllow.length +
+                  popupAllow.length +
+                  cosmeticRules.length >
+               0
+                  ? String(
+                       whitelisted.length +
+                          customBlocked.length +
+                          siteBlacklist.length +
+                          contentAllow.length +
+                          popupAllow.length +
+                          cosmeticRules.length,
+                    )
+                  : undefined
+            }
+         >
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+               <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
+                  <div className="mb-2 text-[13px] font-medium text-[var(--fnx-fg)]">
+                     {zh ? '广告拦截白名单' : 'Adblock Whitelist'}
+                  </div>
+                  <DomainTagEditor
+                     items={whitelisted}
+                     placeholder="example.com"
+                     addLabel={zh ? '+ 放行' : '+ Allow'}
+                     emptyText={zh ? '暂无放行域名' : 'No whitelisted domains'}
+                     onAdd={(d) => addDomainList('whitelisted_domains', d)}
+                     onRemove={(d) =>
+                        removeDomainList('whitelisted_domains', d)
+                     }
+                  />
+               </div>
+
+               <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
+                  <div className="mb-2 text-[13px] font-medium text-[var(--fnx-fg)]">
+                     {zh ? '自定义拦截域名' : 'Custom Blocked Domains'}
+                  </div>
+                  <DomainTagEditor
+                     items={customBlocked}
+                     placeholder="ads.example.com"
+                     addLabel={zh ? '+ 拦截' : '+ Block'}
+                     emptyText={
+                        zh ? '暂无自定义拦截域名' : 'No custom blocked domains'
+                     }
+                     onAdd={(d) => addDomainList('custom_blocked_domains', d)}
+                     onRemove={(d) =>
+                        removeDomainList('custom_blocked_domains', d)
+                     }
+                  />
+               </div>
+
+               <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
+                  <div className="mb-2 text-[13px] font-medium text-[var(--fnx-fg)]">
+                     {zh ? '整站访问黑名单' : 'Site Blacklist'}
+                  </div>
+                  <DomainTagEditor
+                     items={siteBlacklist}
+                     placeholder="distraction.com"
+                     addLabel={zh ? '+ 拉黑' : '+ Blacklist'}
+                     emptyText={zh ? '暂无黑名单网站' : 'No blacklisted sites'}
+                     disabled={shieldLocked}
+                     onAdd={(d) => addDomainList('site_blacklist', d)}
+                     onRemove={(d) => removeDomainList('site_blacklist', d)}
+                  />
+               </div>
+
+               <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
+                  <div className="mb-2 text-[13px] font-medium text-[var(--fnx-fg)]">
+                     {zh
+                        ? '内容过滤放行 & 弹窗信任域名'
+                        : 'Content Filter & Popup Allowlist'}
+                  </div>
+                  <div className="space-y-3">
+                     <DomainTagEditor
+                        items={contentAllow}
+                        placeholder={
+                           zh
+                              ? '内容过滤放行域名'
+                              : 'Content filter allowlist domain'
+                        }
+                        addLabel={zh ? '+ 放行' : '+ Allow'}
+                        emptyText={
+                           zh
+                              ? '无内容过滤放行项'
+                              : 'No content-filter exceptions'
+                        }
+                        disabled={shieldLocked}
+                        onAdd={(d) =>
+                           addDomainList('content_filter_allowlist', d)
+                        }
+                        onRemove={(d) =>
+                           removeDomainList('content_filter_allowlist', d)
+                        }
+                     />
+                     <div className="border-t border-[var(--fnx-border)] pt-2.5">
+                        <DomainTagEditor
+                           items={popupAllow}
+                           placeholder={
+                              zh ? '允许弹窗域名' : 'Allow popups for domain'
+                           }
+                           addLabel={zh ? '+ 信任弹窗' : '+ Trust'}
+                           emptyText={
+                              zh ? '无弹窗白名单' : 'No popup-allowed sites'
+                           }
+                           onAdd={(d) =>
+                              addDomainList('popup_allowed_domains', d)
+                           }
+                           onRemove={(d) =>
+                              removeDomainList('popup_allowed_domains', d)
+                           }
+                        />
+                     </div>
+                  </div>
+               </div>
             </div>
 
-            {cosmeticRules.length === 0 ? (
-               <div className="text-[12px] text-[var(--fnx-muted)]">
-                  {zh
-                     ? '暂无自定义元素屏蔽规则，可在网页中右键使用“拦截此元素”快速添加。'
-                     : 'No cosmetic element rules yet. Right-click any ad element on a page to hide it.'}
+            <div className="rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-3.5">
+               <div className="mb-2.5 text-[13px] font-medium text-[var(--fnx-fg)]">
+                  {zh ? '已隐藏的页面元素' : 'Hidden Page Elements'}
                </div>
-            ) : (
-               <div className="space-y-1.5">
-                  {cosmeticRules.map((rule) => (
-                     <div
-                        key={rule}
-                        className="flex items-center justify-between gap-2 rounded-[var(--r-sm)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] px-2.5 py-1.5 font-mono text-[11.5px]"
-                     >
-                        <span className="truncate text-[var(--fnx-fg)]">
-                           {rule}
-                        </span>
-                        <button
-                           type="button"
-                           onClick={() => {
-                              sendIpc({
-                                 type: 'ADBLOCK_REMOVE_COSMETIC_RULE',
-                                 rule,
-                              });
-                              showToast(
-                                 zh
-                                    ? '已移除元素屏蔽规则'
-                                    : 'Removed element-blocking rule',
-                              );
-                           }}
-                           className="cursor-pointer text-[var(--fnx-muted)] hover:text-[#f87171]"
+               <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-[180px_1fr_auto]">
+                  <Input
+                     value={cosHost}
+                     onChange={(e) => setCosHost(e.target.value)}
+                     placeholder={
+                        zh ? '域名（空=全局）' : 'Host (empty = global)'
+                     }
+                     className="h-8 font-mono text-[12px]"
+                  />
+                  <Input
+                     value={cosSel}
+                     onChange={(e) => setCosSel(e.target.value)}
+                     placeholder=".ad-banner, #promo-popup"
+                     className="h-8 font-mono text-[12px]"
+                  />
+                  <Button
+                     size="sm"
+                     disabled={!cosSel.trim()}
+                     onClick={() => {
+                        sendIpc({
+                           type: 'ADBLOCK_ADD_COSMETIC_RULE',
+                           host: cosHost.trim(),
+                           selector: cosSel.trim(),
+                        });
+                        setCosHost('');
+                        setCosSel('');
+                     }}
+                  >
+                     {zh ? '+ 隐藏元素' : '+ Hide'}
+                  </Button>
+               </div>
+
+               {cosmeticRules.length === 0 ? (
+                  <div className="text-[12px] text-[var(--fnx-muted)]">
+                     {zh
+                        ? '暂无自定义元素屏蔽规则，可在网页中右键使用“拦截此元素”快速添加。'
+                        : 'No hidden-element rules yet. Right-click any ad element on a page to hide it.'}
+                  </div>
+               ) : (
+                  <div className="space-y-1.5">
+                     {cosmeticRules.map((rule) => (
+                        <div
+                           key={rule}
+                           className="flex items-center justify-between gap-2 rounded-[var(--r-sm)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] px-2.5 py-1.5 font-mono text-[11.5px]"
                         >
-                           ×
-                        </button>
-                     </div>
-                  ))}
-               </div>
-            )}
-         </div>
+                           <span className="truncate text-[var(--fnx-fg)]">
+                              {rule}
+                           </span>
+                           <button
+                              type="button"
+                              onClick={() => {
+                                 sendIpc({
+                                    type: 'ADBLOCK_REMOVE_COSMETIC_RULE',
+                                    rule,
+                                 });
+                                 showToast(
+                                    zh
+                                       ? '已移除元素屏蔽规则'
+                                       : 'Removed element-blocking rule',
+                                 );
+                              }}
+                              className="cursor-pointer text-[var(--fnx-muted)] hover:text-[#f87171]"
+                           >
+                              ×
+                           </button>
+                        </div>
+                     ))}
+                  </div>
+               )}
+            </div>
+         </DisclosureSection>
       </div>
    );
 };

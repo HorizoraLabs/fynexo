@@ -18,6 +18,7 @@ import { sendIpc } from '@/lib/ipc';
 import type { ComponentStyles } from '@/lib/types';
 import {
    ConfirmButton,
+   DisclosureSection,
    GroupLabel,
    SectionHeader,
    SegmentedControl,
@@ -25,12 +26,14 @@ import {
    useSettings,
 } from '../SettingsContext';
 
-const DEFAULT_TOOLBAR_ITEMS = [
-   'vault',
-   'downloads',
-   'extensions',
+const DEFAULT_TOOLBAR_ITEMS = ['shield', 'downloads', 'sidepanel'];
+
+const ALL_TOOLBAR_ITEMS = [
    'shield',
+   'downloads',
    'sidepanel',
+   'vault',
+   'extensions',
    'split',
 ];
 
@@ -174,6 +177,23 @@ export const StudioSection: React.FC = () => {
       patchTopbar({ toolbar_items: next });
    };
 
+   const toggleToolbarItem = (id: string, enabled: boolean) => {
+      if (enabled) {
+         if (!toolbarItems.includes(id)) {
+            patchTopbar({ toolbar_items: [...toolbarItems, id] });
+         }
+      } else {
+         patchTopbar({
+            toolbar_items: toolbarItems.filter((x) => x !== id),
+         });
+      }
+   };
+
+   const hasCustomCss = Boolean(
+      (styles.tokens?.chrome_css || '').trim() ||
+         (styles.tokens?.pages_css || '').trim(),
+   );
+
    const applyRawJson = () => {
       try {
          const parsed = JSON.parse(rawJson) as ComponentStyles;
@@ -190,11 +210,11 @@ export const StudioSection: React.FC = () => {
    return (
       <div>
          <SectionHeader
-            title={zh ? '组件与界面工作室' : 'Component Studio'}
+            title={zh ? '布局与样式' : 'Layout & Style'}
             desc={
                zh
-                  ? '像积木一样自由定制浏览器顶栏布局、标签几何尺寸、全局字体/圆角/毛玻璃令牌，以及无限制 userChrome.css / pages_css。'
-                  : 'Customize layout presets, topbar & tab geometry, design tokens, and unrestricted userChrome.css / pages_css.'
+                  ? '一键切换浏览器布局预设、调整顶栏与起始页模块，按需展开精细尺寸或开发者 CSS。'
+                  : 'Switch layout presets, customize toolbar & Start Page modules, or expand fine geometry & developer CSS.'
             }
             actions={
                <>
@@ -321,94 +341,20 @@ export const StudioSection: React.FC = () => {
             </SettingRow>
 
             <SettingRow
-               label={
-                  zh
-                     ? '顶栏 / 标题栏 / 侧边栏尺寸'
-                     : 'Topbar, titlebar & sidebar dimensions'
-               }
+               label={zh ? '地址栏与工具栏按钮' : 'Toolbar & omnibox buttons'}
                hint={
                   zh
-                     ? '自定义 CSS 长度值（如 42px、216px）。'
-                     : 'Custom CSS lengths (e.g. 42px, 216px).'
+                     ? '默认仅展示高频按钮，可按需开启或隐藏更多图标。'
+                     : 'Only essential icons are shown by default; toggle extras here.'
                }
+               alignTop
             >
-               <div className="flex flex-wrap justify-end gap-1.5">
-                  <Input
-                     value={String(topbar.height || '42px')}
-                     onChange={(e) => patchTopbar({ height: e.target.value })}
-                     className="h-8 w-20 font-mono text-[12px]"
-                     title="Topbar height"
-                  />
-                  <Input
-                     value={String(topbar.titlebar_height || '44px')}
-                     onChange={(e) =>
-                        patchTopbar({ titlebar_height: e.target.value })
-                     }
-                     className="h-8 w-20 font-mono text-[12px]"
-                     title="Titlebar height"
-                  />
-                  <Input
-                     value={String(topbar.vertical_width || '216px')}
-                     onChange={(e) =>
-                        patchTopbar({ vertical_width: e.target.value })
-                     }
-                     className="h-8 w-20 font-mono text-[12px]"
-                     title="Vertical sidebar width"
-                  />
-               </div>
-            </SettingRow>
-
-            <SettingRow
-               label={
-                  zh
-                     ? '地址栏形态、对齐与宽度'
-                     : 'Address bar style, alignment & width'
-               }
-               hint={
-                  zh
-                     ? '内联展开或居中胶囊样式。'
-                     : 'Inline or pill mode, alignment, and max width.'
-               }
-            >
-               <div className="flex flex-wrap justify-end gap-1.5">
-                  <Select
-                     value={String(addr.mode || 'inline')}
-                     onChange={(e) => patchAddr({ mode: e.target.value })}
-                     className="w-28"
-                  >
-                     <option value="inline">{zh ? '内联' : 'Inline'}</option>
-                     <option value="pill">{zh ? '居中胶囊' : 'Pill'}</option>
-                  </Select>
-                  <Select
-                     value={String(addr.position || 'center')}
-                     onChange={(e) => patchAddr({ position: e.target.value })}
-                     className="w-24"
-                  >
-                     <option value="left">{zh ? '居左' : 'Left'}</option>
-                     <option value="center">{zh ? '居中' : 'Center'}</option>
-                  </Select>
-                  <Input
-                     value={String(addr.width || '100%')}
-                     onChange={(e) => patchAddr({ width: e.target.value })}
-                     className="h-8 w-24 font-mono text-[12px]"
-                  />
-               </div>
-            </SettingRow>
-
-            <SettingRow
-               label={zh ? '工具栏快捷按钮显隐' : 'Toolbar buttons visibility'}
-               hint={
-                  zh
-                     ? '按需隐藏复制链接、收藏星标、护盾或下载按钮。'
-                     : 'Toggle copy URL, bookmark star, shield, and downloads buttons.'
-               }
-            >
-               <div className="flex flex-wrap justify-end gap-3 text-[12px] text-[var(--fnx-secondary)]">
+               <div className="flex max-w-[380px] flex-wrap justify-end gap-3 text-[12px] text-[var(--fnx-secondary)]">
                   {[
-                     { key: 'show_copy_btn', zh: '复制', en: 'Copy' },
-                     { key: 'show_star_btn', zh: '收藏', en: 'Star' },
-                     { key: 'show_shield_btn', zh: '护盾', en: 'Shield' },
-                     { key: 'show_downloads_btn', zh: '下载', en: 'Downloads' },
+                     { key: 'show_star_btn', zh: '收藏星标', en: 'Star', defaultOn: true },
+                     { key: 'show_copy_btn', zh: '复制链接', en: 'Copy URL', defaultOn: false },
+                     { key: 'show_shield_btn', zh: '护盾', en: 'Shield', defaultOn: true },
+                     { key: 'show_downloads_btn', zh: '下载', en: 'Downloads', defaultOn: true },
                   ].map((b) => (
                      <label
                         key={b.key}
@@ -416,199 +362,31 @@ export const StudioSection: React.FC = () => {
                      >
                         <span>{zh ? b.zh : b.en}</span>
                         <Switch
-                           checked={topbar[b.key] !== false}
+                           checked={
+                              b.defaultOn
+                                 ? topbar[b.key] !== false
+                                 : Boolean(topbar[b.key])
+                           }
                            onChange={(v) => patchTopbar({ [b.key]: v })}
                         />
                      </label>
                   ))}
-               </div>
-            </SettingRow>
-
-            <SettingRow
-               label={
-                  zh ? '自定义右侧工具栏排序' : 'Reorder desktop toolbar items'
-               }
-               hint={
-                  zh
-                     ? '上下调整工具栏图标顺序。'
-                     : 'Reorder right-side action buttons.'
-               }
-               alignTop
-            >
-               <div className="w-full max-w-[300px] space-y-1.5">
-                  {toolbarItems.map((item, idx) => (
-                     <div
-                        key={item}
-                        className="flex items-center justify-between rounded-[var(--r-sm)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] px-2.5 py-1 text-[12px]"
+                  {ALL_TOOLBAR_ITEMS.filter((id) =>
+                     ['vault', 'extensions', 'sidepanel', 'split'].includes(id),
+                  ).map((id) => (
+                     <label
+                        key={id}
+                        className="inline-flex items-center gap-1.5"
                      >
-                        <span className="text-[var(--fnx-fg)]">
-                           {TOOLBAR_LABELS[item]
-                              ? zh
-                                 ? TOOLBAR_LABELS[item].zh
-                                 : TOOLBAR_LABELS[item].en
-                              : item}
+                        <span>
+                           {zh ? TOOLBAR_LABELS[id].zh : TOOLBAR_LABELS[id].en}
                         </span>
-                        <div className="flex items-center gap-1">
-                           <button
-                              type="button"
-                              disabled={idx === 0}
-                              onClick={() => moveToolbarItem(idx, -1)}
-                              className="cursor-pointer rounded p-0.5 text-[var(--fnx-muted)] hover:text-[var(--fnx-fg)] disabled:opacity-30"
-                           >
-                              <ArrowUp className="h-3.5 w-3.5" />
-                           </button>
-                           <button
-                              type="button"
-                              disabled={idx === toolbarItems.length - 1}
-                              onClick={() => moveToolbarItem(idx, 1)}
-                              className="cursor-pointer rounded p-0.5 text-[var(--fnx-muted)] hover:text-[var(--fnx-fg)] disabled:opacity-30"
-                           >
-                              <ArrowDown className="h-3.5 w-3.5" />
-                           </button>
-                        </div>
-                     </div>
+                        <Switch
+                           checked={toolbarItems.includes(id)}
+                           onChange={(v) => toggleToolbarItem(id, v)}
+                        />
+                     </label>
                   ))}
-                  <Button
-                     size="sm"
-                     variant="ghost"
-                     onClick={() =>
-                        patchTopbar({ toolbar_items: DEFAULT_TOOLBAR_ITEMS })
-                     }
-                  >
-                     <RotateCcw className="h-3 w-3" />
-                     {zh ? '恢复默认排序' : 'Reset order'}
-                  </Button>
-               </div>
-            </SettingRow>
-         </SettingCard>
-
-         {/* Tabs & Mobile Dock */}
-         <GroupLabel>
-            {zh ? '标签几何与移动端底栏' : 'Tabs & Mobile Dock'}
-         </GroupLabel>
-         <SettingCard>
-            <SettingRow
-               label={
-                  zh
-                     ? '标签页尺寸 (高度 · 宽度 · 圆角 · 间距)'
-                     : 'Tab geometry (height · width · radius · gap)'
-               }
-               hint={
-                  zh
-                     ? '精细控制标签页外观比例。'
-                     : 'Fine-tune tab dimensions and rounding.'
-               }
-            >
-               <div className="flex flex-wrap justify-end gap-1.5">
-                  <Input
-                     value={String(tabs.height || '32px')}
-                     onChange={(e) => patchTabs({ height: e.target.value })}
-                     className="h-8 w-20 font-mono text-[12px]"
-                     title="Height"
-                  />
-                  <Input
-                     value={String(tabs.width || '204px')}
-                     onChange={(e) => patchTabs({ width: e.target.value })}
-                     className="h-8 w-20 font-mono text-[12px]"
-                     title="Width"
-                  />
-                  <Input
-                     value={String(tabs.border_radius || '8px')}
-                     onChange={(e) =>
-                        patchTabs({ border_radius: e.target.value })
-                     }
-                     className="h-8 w-20 font-mono text-[12px]"
-                     title="Radius"
-                  />
-                  <Input
-                     value={String(tabs.gap || '4px')}
-                     onChange={(e) => patchTabs({ gap: e.target.value })}
-                     className="h-8 w-20 font-mono text-[12px]"
-                     title="Gap"
-                  />
-               </div>
-            </SettingRow>
-
-            <SettingRow
-               label={
-                  zh
-                     ? '标签指示点 & 设置页宽屏布局'
-                     : 'Tab indicator dot & full-width settings'
-               }
-               hint={
-                  zh
-                     ? '显示站点状态指示点，或让设置页展开至全宽。'
-                     : 'Toggle tab dot badge and full-width settings workspace.'
-               }
-            >
-               <div className="flex items-center gap-4 text-[12px] text-[var(--fnx-secondary)]">
-                  <label className="inline-flex items-center gap-1.5">
-                     <span>{zh ? '标签徽标' : 'Tab dot'}</span>
-                     <Switch
-                        checked={tabs.show_indicator_dot !== false}
-                        onChange={(v) => patchTabs({ show_indicator_dot: v })}
-                     />
-                  </label>
-                  <label className="inline-flex items-center gap-1.5">
-                     <span>{zh ? '宽屏设置' : 'Full width'}</span>
-                     <Switch
-                        checked={Boolean(sp.full_width)}
-                        onChange={(v) =>
-                           updateStyles((p) => ({
-                              ...p,
-                              settings_page: {
-                                 ...(p.settings_page ?? {}),
-                                 full_width: v,
-                              },
-                           }))
-                        }
-                     />
-                  </label>
-               </div>
-            </SettingRow>
-
-            <SettingRow
-               label={
-                  zh
-                     ? '移动端导航栏位置与高度'
-                     : 'Mobile dock position & height'
-               }
-               hint={
-                  zh
-                     ? '用于 Android 端底部或顶部工具栏配置。'
-                     : 'Controls mobile dock placement and bar height.'
-               }
-            >
-               <div className="flex items-center gap-2">
-                  <Select
-                     value={String(mobileBar.position || 'bottom')}
-                     onChange={(e) =>
-                        updateStyles((p) => ({
-                           ...p,
-                           mobile_bar: {
-                              ...(p.mobile_bar ?? {}),
-                              position: e.target.value,
-                           },
-                        }))
-                     }
-                     className="w-28"
-                  >
-                     <option value="bottom">{zh ? '底部' : 'Bottom'}</option>
-                     <option value="top">{zh ? '顶部' : 'Top'}</option>
-                  </Select>
-                  <Input
-                     value={String(mobileBar.height || '54px')}
-                     onChange={(e) =>
-                        updateStyles((p) => ({
-                           ...p,
-                           mobile_bar: {
-                              ...(p.mobile_bar ?? {}),
-                              height: e.target.value,
-                           },
-                        }))
-                     }
-                     className="h-8 w-20 font-mono text-[12px]"
-                  />
                </div>
             </SettingRow>
          </SettingCard>
@@ -692,53 +470,13 @@ export const StudioSection: React.FC = () => {
             </SettingRow>
          </SettingCard>
 
-         {/* Global Design Tokens */}
+         {/* Visual Style Tokens */}
          <GroupLabel>
             {zh
-               ? '全局设计令牌 (字体 · 圆角 · 毛玻璃 · 窗口控件)'
-               : 'Global UI Design Tokens'}
+               ? '圆角、毛玻璃与窗口材质'
+               : 'Radius, Glass Blur & Window Backdrop'}
          </GroupLabel>
          <SettingCard>
-            <SettingRow
-               label={zh ? '浏览器界面字体家族' : 'Browser UI font families'}
-               hint={
-                  zh
-                     ? '留空使用内置 Inter / JetBrains Mono；可点击打开 fonts/ 放入本地字体。'
-                     : 'Leave blank for built-in Inter / JetBrains Mono, or drop fonts in fonts/.'
-               }
-               alignTop
-            >
-               <div className="flex w-full max-w-[380px] flex-col gap-2">
-                  <div className="flex gap-1.5">
-                     <Input
-                        value={tokens.font_sans || ''}
-                        onChange={(e) =>
-                           patchTokens({ font_sans: e.target.value })
-                        }
-                        placeholder="UI Sans font-family"
-                        className="h-8 flex-1 font-mono text-[12px]"
-                     />
-                     {!isMobile && (
-                        <Button
-                           size="sm"
-                           onClick={() => sendIpc({ type: 'OPEN_FONTS_DIR' })}
-                        >
-                           <FolderOpen className="h-3.5 w-3.5" />
-                           fonts/
-                        </Button>
-                     )}
-                  </div>
-                  <Input
-                     value={tokens.font_mono || ''}
-                     onChange={(e) =>
-                        patchTokens({ font_mono: e.target.value })
-                     }
-                     placeholder="UI Mono font-family"
-                     className="h-8 font-mono text-[12px]"
-                  />
-               </div>
-            </SettingRow>
-
             <SettingRow
                label={
                   zh
@@ -865,198 +603,533 @@ export const StudioSection: React.FC = () => {
                   </Select>
                </div>
             </SettingRow>
-
-            <SettingRow
-               label={
-                  zh
-                     ? '品牌名称、图标风格与滚动条'
-                     : 'Brand name, icon stroke & scrollbar'
-               }
-               hint={
-                  zh
-                     ? '自定义起始页与窗口标题显示的品牌名称。'
-                     : 'Custom brand label, icon weight, and scrollbar style.'
-               }
-            >
-               <div className="flex flex-wrap justify-end gap-1.5">
-                  <Input
-                     value={tokens.brand_name || ''}
-                     onChange={(e) =>
-                        patchTokens({ brand_name: e.target.value })
-                     }
-                     placeholder="Fynexo"
-                     className="h-8 w-28 text-[12px]"
-                  />
-                  <Select
-                     value={tokens.icon_style || 'regular'}
-                     onChange={(e) =>
-                        patchTokens({ icon_style: e.target.value })
-                     }
-                     className="w-24"
-                  >
-                     <option value="thin">Thin</option>
-                     <option value="regular">Regular</option>
-                     <option value="bold">Bold</option>
-                     <option value="rounded">Rounded</option>
-                  </Select>
-                  <Select
-                     value={tokens.scrollbar_style || 'default'}
-                     onChange={(e) =>
-                        patchTokens({ scrollbar_style: e.target.value })
-                     }
-                     className="w-24"
-                  >
-                     <option value="default">{zh ? '默认' : 'Default'}</option>
-                     <option value="thin">{zh ? '细滚动条' : 'Thin'}</option>
-                     <option value="hidden">{zh ? '隐藏' : 'Hidden'}</option>
-                  </Select>
-               </div>
-            </SettingRow>
-
-            <SettingRow
-               label={
-                  zh
-                     ? '阅读模式排版与纸张主题'
-                     : 'Reader Mode typography & paper theme'
-               }
-               hint={
-                  zh
-                     ? '自定义阅读模式的背景纸张与字号。'
-                     : 'Default paper theme and font family for Reader Mode.'
-               }
-            >
-               <div className="flex flex-wrap justify-end gap-1.5">
-                  <Select
-                     value={
-                        String(reader.theme || 'auto') === 'light'
-                           ? 'paper'
-                           : String(reader.theme || 'auto')
-                     }
-                     onChange={(e) => patchReader({ theme: e.target.value })}
-                     className="w-28"
-                  >
-                     <option value="auto">{zh ? '自动' : 'Auto'}</option>
-                     <option value="paper">{zh ? '亮白纸' : 'Paper'}</option>
-                     <option value="sepia">{zh ? '护眼羊皮' : 'Sepia'}</option>
-                     <option value="dark">{zh ? '深色夜读' : 'Dark'}</option>
-                  </Select>
-                  <Select
-                     value={String(reader.font_family || 'sans')}
-                     onChange={(e) =>
-                        patchReader({ font_family: e.target.value })
-                     }
-                     className="w-28"
-                  >
-                     <option value="sans">Sans</option>
-                     <option value="serif">Serif</option>
-                     <option value="mono">Mono</option>
-                  </Select>
-               </div>
-            </SettingRow>
          </SettingCard>
 
-         {/* Full CSS Studio */}
-         <GroupLabel>
-            {zh
-               ? '完全自由 CSS 工作室 (userChrome.css & pages_css)'
-               : 'Full CSS Studio (Unrestricted CSS)'}
-         </GroupLabel>
-         <div className="space-y-3 rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-4">
-            <p className="text-[12px] text-[var(--fnx-muted)]">
-               {zh
-                  ? '此处 CSS 注入在无层级样式表末尾，天然覆盖 Tailwind 样式，无需滥用 !important；可针对 [data-fnx="..."] 语义区域精确调整。'
-                  : 'Injected as unlayered CSS so your rules cleanly override Tailwind utilities without !important. Target stable [data-fnx="..."] hooks.'}
-            </p>
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-               <div>
-                  <label className="mb-1 block text-[12px] font-medium text-[var(--fnx-secondary)]">
-                     {zh
-                        ? '浏览器外壳 CSS (tokens.chrome_css)'
-                        : 'Browser Chrome CSS (tokens.chrome_css)'}
-                  </label>
-                  <textarea
-                     rows={6}
-                     value={chromeCss}
-                     onChange={(e) => setChromeCss(e.target.value)}
-                     placeholder="/* userChrome.css — e.g. #__fynexo_topbar__ { ... } */"
-                     className="w-full rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] p-2.5 font-mono text-[12px] text-[var(--fnx-fg)] outline-none focus:border-(--fnx-accent)"
-                  />
-               </div>
-               <div>
-                  <label className="mb-1 block text-[12px] font-medium text-[var(--fnx-secondary)]">
-                     {zh
-                        ? '所有内置页面 CSS (tokens.pages_css)'
-                        : 'Internal Pages CSS (tokens.pages_css)'}
-                  </label>
-                  <textarea
-                     rows={6}
-                     value={pagesCss}
-                     onChange={(e) => setPagesCss(e.target.value)}
-                     placeholder="/* Applied to NewTab, Settings, Bookmarks, History, Downloads */"
-                     className="w-full rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] p-2.5 font-mono text-[12px] text-[var(--fnx-fg)] outline-none focus:border-(--fnx-accent)"
-                  />
-               </div>
-            </div>
-            <div className="flex justify-end gap-2">
-               <Button
-                  size="sm"
-                  onClick={() => {
-                     setChromeCss('');
-                     setPagesCss('');
-                     patchTokens(
-                        { chrome_css: '', pages_css: '' },
-                        zh ? '已清空自定义 CSS' : 'Cleared custom CSS',
-                     );
-                  }}
-               >
-                  {zh ? '清空 CSS' : 'Clear CSS'}
-               </Button>
-               <Button
-                  size="sm"
-                  variant="primary"
-                  onClick={() =>
-                     patchTokens(
-                        { chrome_css: chromeCss, pages_css: pagesCss },
-                        zh
-                           ? '已应用并保存自定义 CSS'
-                           : 'Applied & saved custom CSS',
-                     )
+         {/* Collapsible Fine Geometry & Typography */}
+         <DisclosureSection
+            title={
+               zh
+                  ? '精细尺寸、排序与排版细节'
+                  : 'Fine Geometry, Toolbar Order & Typography'
+            }
+            desc={
+               zh
+                  ? '调整像素尺寸、地址栏样式、工具栏排序、自定义字体、阅读模式纸张和移动端底栏。'
+                  : 'Pixel dimensions, address bar style, toolbar ordering, UI fonts, reader paper, and mobile dock.'
+            }
+         >
+            <SettingCard>
+               <SettingRow
+                  label={
+                     zh
+                        ? '顶栏 / 标题栏 / 侧边栏尺寸'
+                        : 'Topbar, titlebar & sidebar dimensions'
+                  }
+                  hint={
+                     zh
+                        ? '自定义 CSS 长度值（如 42px、216px）。'
+                        : 'Custom CSS lengths (e.g. 42px, 216px).'
                   }
                >
-                  <Save className="h-3.5 w-3.5" />
-                  {zh ? '应用 CSS' : 'Apply CSS'}
-               </Button>
-            </div>
-         </div>
+                  <div className="flex flex-wrap justify-end gap-1.5">
+                     <Input
+                        value={String(topbar.height || '42px')}
+                        onChange={(e) =>
+                           patchTopbar({ height: e.target.value })
+                        }
+                        className="h-8 w-20 font-mono text-[12px]"
+                        title="Topbar height"
+                     />
+                     <Input
+                        value={String(topbar.titlebar_height || '44px')}
+                        onChange={(e) =>
+                           patchTopbar({ titlebar_height: e.target.value })
+                        }
+                        className="h-8 w-20 font-mono text-[12px]"
+                        title="Titlebar height"
+                     />
+                     <Input
+                        value={String(topbar.vertical_width || '216px')}
+                        onChange={(e) =>
+                           patchTopbar({ vertical_width: e.target.value })
+                        }
+                        className="h-8 w-20 font-mono text-[12px]"
+                        title="Vertical sidebar width"
+                     />
+                  </div>
+               </SettingRow>
 
-         {/* Raw JSON Editor */}
-         <GroupLabel>
-            {zh ? '原始 styles.json 编辑器' : 'Raw styles.json Editor'}
-         </GroupLabel>
-         <div className="space-y-2.5 rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-4">
-            <textarea
-               rows={10}
-               value={rawJson}
-               onChange={(e) => setRawJson(e.target.value)}
-               spellCheck={false}
-               className="w-full rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] p-2.5 font-mono text-[11.5px] leading-relaxed text-[var(--fnx-fg)] outline-none focus:border-(--fnx-accent)"
-            />
-            {jsonError && (
-               <div className="text-[12px] text-[#f87171]">{jsonError}</div>
-            )}
-            <div className="flex justify-end gap-2">
-               <Button
-                  size="sm"
-                  onClick={() => setRawJson(JSON.stringify(styles, null, 2))}
+               <SettingRow
+                  label={
+                     zh
+                        ? '地址栏形态、对齐与宽度'
+                        : 'Address bar style, alignment & width'
+                  }
+                  hint={
+                     zh
+                        ? '内联展开或居中胶囊样式。'
+                        : 'Inline or pill mode, alignment, and max width.'
+                  }
                >
-                  {zh ? '还原编辑器' : 'Revert'}
-               </Button>
-               <Button size="sm" variant="primary" onClick={applyRawJson}>
-                  <Save className="h-3.5 w-3.5" />
-                  {zh ? '应用并保存 JSON' : 'Apply & save'}
-               </Button>
+                  <div className="flex flex-wrap justify-end gap-1.5">
+                     <Select
+                        value={String(addr.mode || 'inline')}
+                        onChange={(e) => patchAddr({ mode: e.target.value })}
+                        className="w-28"
+                     >
+                        <option value="inline">{zh ? '内联' : 'Inline'}</option>
+                        <option value="pill">
+                           {zh ? '居中胶囊' : 'Pill'}
+                        </option>
+                     </Select>
+                     <Select
+                        value={String(addr.position || 'center')}
+                        onChange={(e) =>
+                           patchAddr({ position: e.target.value })
+                        }
+                        className="w-24"
+                     >
+                        <option value="left">{zh ? '居左' : 'Left'}</option>
+                        <option value="center">{zh ? '居中' : 'Center'}</option>
+                     </Select>
+                     <Input
+                        value={String(addr.width || '100%')}
+                        onChange={(e) => patchAddr({ width: e.target.value })}
+                        className="h-8 w-24 font-mono text-[12px]"
+                     />
+                  </div>
+               </SettingRow>
+
+               <SettingRow
+                  label={
+                     zh ? '自定义右侧工具栏排序' : 'Reorder desktop toolbar items'
+                  }
+                  hint={
+                     zh
+                        ? '上下调整已启用工具栏图标的顺序。'
+                        : 'Reorder enabled right-side action buttons.'
+                  }
+                  alignTop
+               >
+                  <div className="w-full max-w-[300px] space-y-1.5">
+                     {toolbarItems.map((item, idx) => (
+                        <div
+                           key={item}
+                           className="flex items-center justify-between rounded-[var(--r-sm)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] px-2.5 py-1 text-[12px]"
+                        >
+                           <span className="text-[var(--fnx-fg)]">
+                              {TOOLBAR_LABELS[item]
+                                 ? zh
+                                    ? TOOLBAR_LABELS[item].zh
+                                    : TOOLBAR_LABELS[item].en
+                                 : item}
+                           </span>
+                           <div className="flex items-center gap-1">
+                              <button
+                                 type="button"
+                                 disabled={idx === 0}
+                                 onClick={() => moveToolbarItem(idx, -1)}
+                                 className="cursor-pointer rounded p-0.5 text-[var(--fnx-muted)] hover:text-[var(--fnx-fg)] disabled:opacity-30"
+                              >
+                                 <ArrowUp className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                 type="button"
+                                 disabled={idx === toolbarItems.length - 1}
+                                 onClick={() => moveToolbarItem(idx, 1)}
+                                 className="cursor-pointer rounded p-0.5 text-[var(--fnx-muted)] hover:text-[var(--fnx-fg)] disabled:opacity-30"
+                              >
+                                 <ArrowDown className="h-3.5 w-3.5" />
+                              </button>
+                           </div>
+                        </div>
+                     ))}
+                     <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                           patchTopbar({ toolbar_items: DEFAULT_TOOLBAR_ITEMS })
+                        }
+                     >
+                        <RotateCcw className="h-3 w-3" />
+                        {zh ? '恢复默认简洁配置' : 'Reset to clean default'}
+                     </Button>
+                  </div>
+               </SettingRow>
+
+               <SettingRow
+                  label={
+                     zh
+                        ? '标签页尺寸 (高度 · 宽度 · 圆角 · 间距)'
+                        : 'Tab geometry (height · width · radius · gap)'
+                  }
+                  hint={
+                     zh
+                        ? '精细控制标签页外观比例。'
+                        : 'Fine-tune tab dimensions and rounding.'
+                  }
+               >
+                  <div className="flex flex-wrap justify-end gap-1.5">
+                     <Input
+                        value={String(tabs.height || '32px')}
+                        onChange={(e) => patchTabs({ height: e.target.value })}
+                        className="h-8 w-20 font-mono text-[12px]"
+                        title="Height"
+                     />
+                     <Input
+                        value={String(tabs.width || '204px')}
+                        onChange={(e) => patchTabs({ width: e.target.value })}
+                        className="h-8 w-20 font-mono text-[12px]"
+                        title="Width"
+                     />
+                     <Input
+                        value={String(tabs.border_radius || '8px')}
+                        onChange={(e) =>
+                           patchTabs({ border_radius: e.target.value })
+                        }
+                        className="h-8 w-20 font-mono text-[12px]"
+                        title="Radius"
+                     />
+                     <Input
+                        value={String(tabs.gap || '4px')}
+                        onChange={(e) => patchTabs({ gap: e.target.value })}
+                        className="h-8 w-20 font-mono text-[12px]"
+                        title="Gap"
+                     />
+                  </div>
+               </SettingRow>
+
+               <SettingRow
+                  label={
+                     zh
+                        ? '标签指示点 & 设置页宽屏布局'
+                        : 'Tab indicator dot & full-width settings'
+                  }
+                  hint={
+                     zh
+                        ? '显示站点状态指示点，或让设置页展开至全宽。'
+                        : 'Toggle tab dot badge and full-width settings workspace.'
+                  }
+               >
+                  <div className="flex items-center gap-4 text-[12px] text-[var(--fnx-secondary)]">
+                     <label className="inline-flex items-center gap-1.5">
+                        <span>{zh ? '标签徽标' : 'Tab dot'}</span>
+                        <Switch
+                           checked={tabs.show_indicator_dot !== false}
+                           onChange={(v) =>
+                              patchTabs({ show_indicator_dot: v })
+                           }
+                        />
+                     </label>
+                     <label className="inline-flex items-center gap-1.5">
+                        <span>{zh ? '宽屏设置' : 'Full width'}</span>
+                        <Switch
+                           checked={Boolean(sp.full_width)}
+                           onChange={(v) =>
+                              updateStyles((p) => ({
+                                 ...p,
+                                 settings_page: {
+                                    ...(p.settings_page ?? {}),
+                                    full_width: v,
+                                 },
+                              }))
+                           }
+                        />
+                     </label>
+                  </div>
+               </SettingRow>
+
+               <SettingRow
+                  label={
+                     zh
+                        ? '移动端导航栏位置与高度'
+                        : 'Mobile dock position & height'
+                  }
+                  hint={
+                     zh
+                        ? '用于 Android 端底部或顶部工具栏配置。'
+                        : 'Controls mobile dock placement and bar height.'
+                  }
+               >
+                  <div className="flex items-center gap-2">
+                     <Select
+                        value={String(mobileBar.position || 'bottom')}
+                        onChange={(e) =>
+                           updateStyles((p) => ({
+                              ...p,
+                              mobile_bar: {
+                                 ...(p.mobile_bar ?? {}),
+                                 position: e.target.value,
+                              },
+                           }))
+                        }
+                        className="w-28"
+                     >
+                        <option value="bottom">{zh ? '底部' : 'Bottom'}</option>
+                        <option value="top">{zh ? '顶部' : 'Top'}</option>
+                     </Select>
+                     <Input
+                        value={String(mobileBar.height || '54px')}
+                        onChange={(e) =>
+                           updateStyles((p) => ({
+                              ...p,
+                              mobile_bar: {
+                                 ...(p.mobile_bar ?? {}),
+                                 height: e.target.value,
+                              },
+                           }))
+                        }
+                        className="h-8 w-20 font-mono text-[12px]"
+                     />
+                  </div>
+               </SettingRow>
+
+               <SettingRow
+                  label={zh ? '浏览器界面字体家族' : 'Browser UI font families'}
+                  hint={
+                     zh
+                        ? '留空使用内置 Inter / JetBrains Mono；可点击打开 fonts/ 放入本地字体。'
+                        : 'Leave blank for built-in Inter / JetBrains Mono, or drop fonts in fonts/.'
+                  }
+                  alignTop
+               >
+                  <div className="flex w-full max-w-[380px] flex-col gap-2">
+                     <div className="flex gap-1.5">
+                        <Input
+                           value={tokens.font_sans || ''}
+                           onChange={(e) =>
+                              patchTokens({ font_sans: e.target.value })
+                           }
+                           placeholder="UI Sans font-family"
+                           className="h-8 flex-1 font-mono text-[12px]"
+                        />
+                        {!isMobile && (
+                           <Button
+                              size="sm"
+                              onClick={() =>
+                                 sendIpc({ type: 'OPEN_FONTS_DIR' })
+                              }
+                           >
+                              <FolderOpen className="h-3.5 w-3.5" />
+                              fonts/
+                           </Button>
+                        )}
+                     </div>
+                     <Input
+                        value={tokens.font_mono || ''}
+                        onChange={(e) =>
+                           patchTokens({ font_mono: e.target.value })
+                        }
+                        placeholder="UI Mono font-family"
+                        className="h-8 font-mono text-[12px]"
+                     />
+                  </div>
+               </SettingRow>
+
+               <SettingRow
+                  label={
+                     zh
+                        ? '品牌名称、图标风格与滚动条'
+                        : 'Brand name, icon stroke & scrollbar'
+                  }
+                  hint={
+                     zh
+                        ? '自定义起始页与窗口标题显示的品牌名称。'
+                        : 'Custom brand label, icon weight, and scrollbar style.'
+                  }
+               >
+                  <div className="flex flex-wrap justify-end gap-1.5">
+                     <Input
+                        value={tokens.brand_name || ''}
+                        onChange={(e) =>
+                           patchTokens({ brand_name: e.target.value })
+                        }
+                        placeholder="Fynexo"
+                        className="h-8 w-28 text-[12px]"
+                     />
+                     <Select
+                        value={tokens.icon_style || 'regular'}
+                        onChange={(e) =>
+                           patchTokens({ icon_style: e.target.value })
+                        }
+                        className="w-24"
+                     >
+                        <option value="thin">Thin</option>
+                        <option value="regular">Regular</option>
+                        <option value="bold">Bold</option>
+                        <option value="rounded">Rounded</option>
+                     </Select>
+                     <Select
+                        value={tokens.scrollbar_style || 'default'}
+                        onChange={(e) =>
+                           patchTokens({ scrollbar_style: e.target.value })
+                        }
+                        className="w-24"
+                     >
+                        <option value="default">{zh ? '默认' : 'Default'}</option>
+                        <option value="thin">{zh ? '细滚动条' : 'Thin'}</option>
+                        <option value="hidden">{zh ? '隐藏' : 'Hidden'}</option>
+                     </Select>
+                  </div>
+               </SettingRow>
+
+               <SettingRow
+                  label={
+                     zh
+                        ? '阅读模式排版与纸张主题'
+                        : 'Reader Mode typography & paper theme'
+                  }
+                  hint={
+                     zh
+                        ? '自定义阅读模式的背景纸张与字号。'
+                        : 'Default paper theme and font family for Reader Mode.'
+                  }
+               >
+                  <div className="flex flex-wrap justify-end gap-1.5">
+                     <Select
+                        value={
+                           String(reader.theme || 'auto') === 'light'
+                              ? 'paper'
+                              : String(reader.theme || 'auto')
+                        }
+                        onChange={(e) => patchReader({ theme: e.target.value })}
+                        className="w-28"
+                     >
+                        <option value="auto">{zh ? '自动' : 'Auto'}</option>
+                        <option value="paper">{zh ? '亮白纸' : 'Paper'}</option>
+                        <option value="sepia">
+                           {zh ? '护眼羊皮' : 'Sepia'}
+                        </option>
+                        <option value="dark">
+                           {zh ? '深色夜读' : 'Dark'}
+                        </option>
+                     </Select>
+                     <Select
+                        value={String(reader.font_family || 'sans')}
+                        onChange={(e) =>
+                           patchReader({ font_family: e.target.value })
+                        }
+                        className="w-28"
+                     >
+                        <option value="sans">Sans</option>
+                        <option value="serif">Serif</option>
+                        <option value="mono">Mono</option>
+                     </Select>
+                  </div>
+               </SettingRow>
+            </SettingCard>
+         </DisclosureSection>
+
+         {/* Collapsible Developer CSS & JSON Studio */}
+         <DisclosureSection
+            title={
+               zh
+                  ? '开发者自定义样式 (userChrome.css · pages_css · JSON)'
+                  : 'Developer CSS & Raw JSON Studio'
+            }
+            desc={
+               zh
+                  ? '无限制覆写浏览器外壳与内置页面样式，或直接编辑原始 styles.json。'
+                  : 'Write unrestricted custom CSS for browser chrome & internal pages, or edit raw styles.json.'
+            }
+            badge={hasCustomCss ? (zh ? '已启用 CSS' : 'CSS Active') : undefined}
+         >
+            <div className="space-y-3 rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-4">
+               <p className="text-[12px] text-[var(--fnx-muted)]">
+                  {zh
+                     ? '此处 CSS 注入在无层级样式表末尾，天然覆盖 Tailwind 样式，无需滥用 !important；可针对 [data-fnx="..."] 语义区域精确调整。'
+                     : 'Injected as unlayered CSS so your rules cleanly override Tailwind utilities without !important. Target stable [data-fnx="..."] hooks.'}
+               </p>
+               <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                  <div>
+                     <label className="mb-1 block text-[12px] font-medium text-[var(--fnx-secondary)]">
+                        {zh
+                           ? '浏览器外壳 CSS (tokens.chrome_css)'
+                           : 'Browser Chrome CSS (tokens.chrome_css)'}
+                     </label>
+                     <textarea
+                        rows={6}
+                        value={chromeCss}
+                        onChange={(e) => setChromeCss(e.target.value)}
+                        placeholder="/* userChrome.css — e.g. #__fynexo_topbar__ { ... } */"
+                        className="w-full rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] p-2.5 font-mono text-[12px] text-[var(--fnx-fg)] outline-none focus:border-(--fnx-accent)"
+                     />
+                  </div>
+                  <div>
+                     <label className="mb-1 block text-[12px] font-medium text-[var(--fnx-secondary)]">
+                        {zh
+                           ? '所有内置页面 CSS (tokens.pages_css)'
+                           : 'Internal Pages CSS (tokens.pages_css)'}
+                     </label>
+                     <textarea
+                        rows={6}
+                        value={pagesCss}
+                        onChange={(e) => setPagesCss(e.target.value)}
+                        placeholder="/* Applied to NewTab, Settings, Bookmarks, History, Downloads */"
+                        className="w-full rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] p-2.5 font-mono text-[12px] text-[var(--fnx-fg)] outline-none focus:border-(--fnx-accent)"
+                     />
+                  </div>
+               </div>
+               <div className="flex justify-end gap-2">
+                  <Button
+                     size="sm"
+                     onClick={() => {
+                        setChromeCss('');
+                        setPagesCss('');
+                        patchTokens(
+                           { chrome_css: '', pages_css: '' },
+                           zh ? '已清空自定义 CSS' : 'Cleared custom CSS',
+                        );
+                     }}
+                  >
+                     {zh ? '清空 CSS' : 'Clear CSS'}
+                  </Button>
+                  <Button
+                     size="sm"
+                     variant="primary"
+                     onClick={() =>
+                        patchTokens(
+                           { chrome_css: chromeCss, pages_css: pagesCss },
+                           zh
+                              ? '已应用并保存自定义 CSS'
+                              : 'Applied & saved custom CSS',
+                        )
+                     }
+                  >
+                     <Save className="h-3.5 w-3.5" />
+                     {zh ? '应用 CSS' : 'Apply CSS'}
+                  </Button>
+               </div>
             </div>
-         </div>
+
+            <div className="space-y-2.5 rounded-(--r-lg) border border-[var(--fnx-border)] bg-[var(--fnx-panel)] p-4">
+               <div className="text-[12.5px] font-medium text-[var(--fnx-secondary)]">
+                  {zh ? '原始 styles.json 编辑器' : 'Raw styles.json Editor'}
+               </div>
+               <textarea
+                  rows={10}
+                  value={rawJson}
+                  onChange={(e) => setRawJson(e.target.value)}
+                  spellCheck={false}
+                  className="w-full rounded-[var(--r-md)] border border-[var(--fnx-border)] bg-[var(--fnx-surface)] p-2.5 font-mono text-[11.5px] leading-relaxed text-[var(--fnx-fg)] outline-none focus:border-(--fnx-accent)"
+               />
+               {jsonError && (
+                  <div className="text-[12px] text-[#f87171]">{jsonError}</div>
+               )}
+               <div className="flex justify-end gap-2">
+                  <Button
+                     size="sm"
+                     onClick={() => setRawJson(JSON.stringify(styles, null, 2))}
+                  >
+                     {zh ? '还原编辑器' : 'Revert'}
+                  </Button>
+                  <Button size="sm" variant="primary" onClick={applyRawJson}>
+                     <Save className="h-3.5 w-3.5" />
+                     {zh ? '应用并保存 JSON' : 'Apply & save'}
+                  </Button>
+               </div>
+            </div>
+         </DisclosureSection>
       </div>
    );
 };
