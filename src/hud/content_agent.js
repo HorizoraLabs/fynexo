@@ -936,7 +936,7 @@
    }
 
    function applyPageRules(forceDarkRefresh) {
-      const parent = document.head || document.documentElement || document.body;
+      const parent = document.documentElement || document.head || document.body;
       if (!parent) return;
       if (!pageRulesEl || !pageRulesEl.isConnected) {
          pageRulesEl = document.getElementById('__fynexo_page_rules__');
@@ -952,14 +952,17 @@
       }
       const host = String((window.location && window.location.hostname) || '').toLowerCase();
       const isLocalDev = isLocalDevHost(host);
+      const isAuthSensitive = typeof __fnxIsSensitiveAuthOrigin === 'function' && __fnxIsSensitiveAuthOrigin();
       const siteOv = getCurrentSiteOverride();
       const siteDm = siteOv && siteOv.dark_mode ? String(siteOv.dark_mode).toLowerCase() : 'auto';
       const wantForceDark =
-         siteDm === 'on'
-            ? true
-            : siteDm === 'off' || (isLocalDev && siteDm === 'auto')
-              ? false
-              : !!config.force_dark;
+         isAuthSensitive
+            ? false
+            : siteDm === 'on'
+              ? true
+              : siteDm === 'off' || (isLocalDev && siteDm === 'auto')
+                ? false
+                : !!config.force_dark;
 
       const chunks = [];
       chunks.push('::highlight(fynexo-find){background:rgba(124,134,255,0.36);color:inherit;}');
@@ -987,7 +990,7 @@
          );
       }
       syncForceDarkMediaObserver(applyDarkFilter);
-      if (config.adblock !== false && !isLocalDev && !isCurrentHostWhitelisted()) {
+      if (config.adblock !== false && !isLocalDev && !isAuthSensitive && !isCurrentHostWhitelisted()) {
          chunks.push(
             'ins.adsbygoogle,[id^="div-gpt-ad"],[id^="google_ads_iframe"],iframe[src*="doubleclick.net"],iframe[src*="googlesyndication.com"],.taboola-placeholder,.OUTBRAIN,ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,ytd-banner-promo-renderer,ytd-statement-banner-renderer,#player-ads,#masthead-ad,[data-ad-slot]{display:none!important;}',
          );
@@ -2388,6 +2391,7 @@
                window.history[m] = function () {
                   const r = orig.apply(this, arguments);
                   setTimeout(() => {
+                     applyPageRules(true);
                      applySiteRules();
                      reportTitleAndUrl(false);
                   }, 40);
@@ -2398,6 +2402,7 @@
       });
       window.addEventListener('popstate', () => {
          setTimeout(() => {
+            applyPageRules(true);
             applySiteRules();
             reportTitleAndUrl(false);
          }, 40);
@@ -2912,7 +2917,7 @@
       if (Array.isArray(rtPayload.adblock_whitelist)) adblockWhitelist = rtPayload.adblock_whitelist;
       if (Array.isArray(rtPayload.popup_allowed)) popupAllowedDomains = rtPayload.popup_allowed;
       syncShadowThemeVars();
-      applyPageRules();
+      applyPageRules(true);
       applySiteRules();
       syncSiteMediaRate();
       syncExtensions();
@@ -2936,7 +2941,7 @@
       if (newCfg) {
          rawBaseConfig = Object.assign({}, DEFAULT_CONTENT_CONFIG, rawBaseConfig, newCfg);
          recomputeEffectiveConfig();
-         applyPageRules();
+         applyPageRules(true);
          applySiteRules();
          syncExtensions();
          reportContentPageMetaRef(false);

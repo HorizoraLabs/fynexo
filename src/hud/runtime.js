@@ -23679,6 +23679,7 @@
          () => {
             domReadyForPaint = true;
             ensureMounted();
+            applyPageRules(true);
             maybeSchedulePaintReady(false);
             setTimeout(() => maybeSchedulePaintReady(true), 250);
          },

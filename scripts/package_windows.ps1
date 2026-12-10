@@ -17,6 +17,18 @@ try {
     Write-Host "[Fynexo] Packaging version v$Version..."
 
     if (-not $SkipBuild) {
+        Write-Host "[Fynexo] Building React UI bundles..."
+        if (-not (Test-Path (Join-Path $Root "ui\node_modules"))) {
+            pnpm --dir ui install --frozen-lockfile
+            if ($LASTEXITCODE -ne 0) { throw "pnpm install failed with exit code $LASTEXITCODE" }
+        }
+        pnpm --dir ui typecheck
+        if ($LASTEXITCODE -ne 0) { throw "pnpm typecheck failed with exit code $LASTEXITCODE" }
+        pnpm --dir ui build
+        if ($LASTEXITCODE -ne 0) { throw "pnpm build failed with exit code $LASTEXITCODE" }
+        node scripts/verify_frontend.js
+        if ($LASTEXITCODE -ne 0) { throw "verify_frontend.js failed with exit code $LASTEXITCODE" }
+
         Write-Host "[Fynexo] Running cargo build --release..."
         cargo build --release
         if ($LASTEXITCODE -ne 0) {

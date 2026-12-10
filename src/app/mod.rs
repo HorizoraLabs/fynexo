@@ -1144,6 +1144,15 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                 &bw.hud_webview,
                                 sync_prefer_dark,
                             );
+                            let tab_bg = if sync_prefer_dark {
+                                (12, 13, 17, 255)
+                            } else {
+                                (245, 245, 247, 255)
+                            };
+                            for wv in bw.pool.all_webviews() {
+                                crate::adblock::apply_windows_color_scheme(wv, sync_prefer_dark);
+                                let _ = wv.set_background_color(tab_bg);
+                            }
                             bw.last_backdrop_sig = Some(sig);
                         }
                     }
@@ -3805,7 +3814,18 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                 tm.set_filter_nsfw_session(filter_nsfw_session);
                             }
                             #[cfg(target_os = "windows")]
-                            adblock::apply_windows_color_scheme(&b.hud_webview, focus_prefer_dark);
+                            {
+                                adblock::apply_windows_color_scheme(&b.hud_webview, focus_prefer_dark);
+                                let tab_bg = if focus_prefer_dark {
+                                    (12, 13, 17, 255)
+                                } else {
+                                    (245, 245, 247, 255)
+                                };
+                                for wv in b.pool.all_webviews() {
+                                    adblock::apply_windows_color_scheme(wv, focus_prefer_dark);
+                                    let _ = wv.set_background_color(tab_bg);
+                                }
+                            }
                             let (hud_json_res, page_json_res, zoom_f) = {
                                 let st = state_for_event.lock_safe();
                                 #[cfg(target_os = "windows")]

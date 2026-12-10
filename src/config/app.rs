@@ -1191,10 +1191,12 @@ mod tests {
 
     #[test]
     fn custom_gestures_selection_actions_and_command_chains_roundtrip() {
-        let mut cfg = AppConfig::default();
-        cfg.theme_schedule_mode = "schedule".to_string();
-        cfg.theme_day_start = 8;
-        cfg.theme_night_start = 20;
+        let mut cfg = AppConfig {
+            theme_schedule_mode: "schedule".to_string(),
+            theme_day_start: 8,
+            theme_night_start: 20,
+            ..Default::default()
+        };
         cfg.gesture_bindings
             .insert("DR".to_string(), "boss_key".to_string());
         cfg.selection_actions.push(SelectionActionItem {

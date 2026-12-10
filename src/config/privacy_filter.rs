@@ -956,12 +956,14 @@ mod tests {
 
     #[test]
     fn custom_private_domains_work_even_when_nsfw_toggle_disabled() {
-        let mut cfg = AppConfig::default();
-        cfg.filter_nsfw_history = false;
-        cfg.private_history_domains = vec![
-            "https://www.MyPrivateForum.org/path".to_string(),
-            "*.bank.example.com".to_string(),
-        ];
+        let cfg = AppConfig {
+            filter_nsfw_history: false,
+            private_history_domains: vec![
+                "https://www.MyPrivateForum.org/path".to_string(),
+                "*.bank.example.com".to_string(),
+            ],
+            ..Default::default()
+        };
         // Automatic 18+ filter is off
         assert!(!should_skip_history("https://www.pornhub.com/", "", true, &cfg));
         // Explicit user private domains are still protected

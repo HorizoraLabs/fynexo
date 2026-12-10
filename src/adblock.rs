@@ -594,27 +594,33 @@ impl AdblockConfig {
                 .retain(|s| !s.id.trim().is_empty() && s.url.trim().starts_with("https://"));
             for s in &mut self.subscriptions {
                 s.kind = normalize_subscription_kind(&s.kind).to_string();
-                if s.builtin {
-                    match s.id.as_str() {
-                        "easylist_china" => {
-                            s.name = "EasyList China".to_string();
-                        }
-                        "hagezi_gambling" => {
-                            s.name = "HaGeZi Gambling Blocklist".to_string();
-                            if s.url.contains("cdn.jsdelivr.net/gh/hagezi/") {
-                                s.url = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/gambling.mini.txt".to_string();
-                                s.last_error.clear();
-                            }
-                        }
-                        "hagezi_nsfw" => {
-                            s.name = "HaGeZi NSFW / 18+ Blocklist".to_string();
-                            if s.url.contains("cdn.jsdelivr.net/gh/hagezi/") {
-                                s.url = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/nsfw.txt".to_string();
-                                s.last_error.clear();
-                            }
-                        }
-                        _ => {}
+                match s.id.as_str() {
+                    "peter_lowe" | "easylist" | "easyprivacy" => {
+                        s.builtin = true;
                     }
+                    "easylist_china" => {
+                        s.builtin = true;
+                        s.name = "EasyList China".to_string();
+                    }
+                    "hagezi_gambling" => {
+                        s.builtin = true;
+                        s.name = "HaGeZi Gambling Blocklist".to_string();
+                        if s.url.contains("cdn.jsdelivr.net/gh/hagezi/") {
+                            s.url = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/gambling.mini.txt".to_string();
+                            s.last_error.clear();
+                            s.last_updated = 0;
+                        }
+                    }
+                    "hagezi_nsfw" => {
+                        s.builtin = true;
+                        s.name = "HaGeZi NSFW / 18+ Blocklist".to_string();
+                        if s.url.contains("cdn.jsdelivr.net/gh/hagezi/") {
+                            s.url = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/nsfw.txt".to_string();
+                            s.last_error.clear();
+                            s.last_updated = 0;
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
@@ -670,7 +676,14 @@ impl AdblockConfig {
         if p.exists() {
             if let Ok(raw) = fs::read_to_string(&p) {
                 if let Ok(mut cfg) = serde_json::from_str::<AdblockConfig>(&raw) {
+                    let had_legacy_jsdelivr = cfg
+                        .subscriptions
+                        .iter()
+                        .any(|s| s.url.contains("cdn.jsdelivr.net/gh/hagezi/"));
                     cfg.sanitize();
+                    if had_legacy_jsdelivr {
+                        cfg.save();
+                    }
                     return cfg;
                 }
             }
@@ -718,8 +731,10 @@ pub struct BlockedHostItem {
     pub reason: String,
 }
 
+type PageBlockedMap = HashMap<String, (u64, Vec<BlockedHostItem>)>;
+
 static PAGE_BLOCKED_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-static PAGE_BLOCKED_HOSTS: LazyLock<RwLock<HashMap<String, (u64, Vec<BlockedHostItem>)>>> =
+static PAGE_BLOCKED_HOSTS: LazyLock<RwLock<PageBlockedMap>> =
     LazyLock::new(|| RwLock::new(HashMap::new()));
 
 /// Records a blocked subresource host against the active tab's page host so the Shield popover
@@ -1055,9 +1070,10 @@ fn compile_user_cosmetic(
     (by_host, global)
 }
 
-static SUBSCRIPTION_CACHE: LazyLock<
-    std::sync::Mutex<(Vec<(String, String, u64)>, Arc<CompiledSubscriptions>)>,
-> = LazyLock::new(|| std::sync::Mutex::new((Vec::new(), Arc::new(CompiledSubscriptions::default()))));
+type SubscriptionCacheEntry = (Vec<(String, String, u64)>, Arc<CompiledSubscriptions>);
+
+static SUBSCRIPTION_CACHE: LazyLock<std::sync::Mutex<SubscriptionCacheEntry>> =
+    LazyLock::new(|| std::sync::Mutex::new((Vec::new(), Arc::new(CompiledSubscriptions::default()))));
 
 fn load_or_reuse_subscriptions(cfg: &AdblockConfig) -> Arc<CompiledSubscriptions> {
     let mut sig: Vec<(String, String, u64)> = Vec::new();
@@ -1317,7 +1333,8 @@ pub fn spawn_update_subscriptions(
         std::thread::spawn(move || {
             let mut updated_count = 0usize;
             let mut total_rules = 0usize;
-            let mut results: Vec<(String, Result<(usize, usize), String>)> = Vec::new();
+            type SubFetchResult = (String, Result<(usize, usize), String>);
+            let mut results: Vec<SubFetchResult> = Vec::new();
             for sub in subs_to_fetch {
                 match crate::app::sync::https_get_bytes(&sub.url, 8 * 1024 * 1024) {
                     Ok(bytes) => {
@@ -2985,8 +3002,10 @@ news.example.com##div{background:url(evil)}
     fn allowlist_first_blocks_unknown_third_party_but_allows_same_site_cdn_and_whitelist() {
         set_enabled(true);
         set_strict_third_party_enabled(true);
-        let mut cfg = AdblockConfig::default();
-        cfg.whitelisted_domains = vec!["trusted-blog.example".to_string()];
+        let cfg = AdblockConfig {
+            whitelisted_domains: vec!["trusted-blog.example".to_string()],
+            ..Default::default()
+        };
         sync_dynamic_lists(&cfg);
 
         // Unknown rotating 3rd-party ad script -> BLOCKED by default!
@@ -3067,8 +3086,10 @@ not a domain line
 
     #[test]
     fn sync_policy_from_config_updates_clean_urls_atomic() {
-        let mut cfg = crate::config::AppConfig::default();
-        cfg.clean_urls = false;
+        let mut cfg = crate::config::AppConfig {
+            clean_urls: false,
+            ..Default::default()
+        };
         sync_policy_from_config(&cfg);
         assert!(!is_clean_urls_enabled());
 

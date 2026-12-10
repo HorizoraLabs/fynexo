@@ -41,7 +41,7 @@ function Test-UiNeedsBuild {
             if ($null -ne $newer) { return $true }
         }
     }
-    foreach ($f in @("ui\package.json", "ui\vite.config.ts", "ui\tsconfig.json")) {
+    foreach ($f in @("ui\package.json", "ui\pnpm-lock.yaml", "ui\vite.config.ts", "ui\tsconfig.json", "ui\scripts\build-all.mjs")) {
         $fp = Join-Path $RepoRoot $f
         if ((Test-Path $fp) -and ((Get-Item $fp).LastWriteTimeUtc -gt $oldestDist)) { return $true }
     }

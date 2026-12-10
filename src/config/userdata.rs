@@ -1122,7 +1122,7 @@ impl UserData {
             }
         }
         if changed > 0 {
-            self.history.sort_by(|a, b| b.visited_at.cmp(&a.visited_at));
+            self.history.sort_by_key(|a| std::cmp::Reverse(a.visited_at));
             if self.history.len() > 500 {
                 self.history.truncate(500);
             }
@@ -1160,7 +1160,7 @@ impl UserData {
             }
         }
         if changed {
-            self.shared_tabs.sort_by(|a, b| b.sent_at.cmp(&a.sent_at));
+            self.shared_tabs.sort_by_key(|a| std::cmp::Reverse(a.sent_at));
             if self.shared_tabs.len() > 30 {
                 self.shared_tabs.truncate(30);
             }
@@ -1310,7 +1310,7 @@ impl UserData {
             }
         }
         if changed > 0 {
-            self.reading_list.sort_by(|a, b| b.added_at.cmp(&a.added_at));
+            self.reading_list.sort_by_key(|a| std::cmp::Reverse(a.added_at));
             if self.reading_list.len() > 300 {
                 self.reading_list.truncate(300);
             }
@@ -1440,8 +1440,10 @@ mod tests {
         ud.record_visit("Private Forum", "https://secret.example.org/post");
         ud.record_search("rust serde");
         ud.record_search("pornhub hd");
-        let mut cfg = super::super::app::AppConfig::default();
-        cfg.private_history_domains = vec!["secret.example.org".to_string()];
+        let cfg = super::super::app::AppConfig {
+            private_history_domains: vec!["secret.example.org".to_string()],
+            ..Default::default()
+        };
         let purged = ud.purge_filtered_history(&cfg);
         assert_eq!(purged, 3);
         assert_eq!(ud.history.len(), 1);

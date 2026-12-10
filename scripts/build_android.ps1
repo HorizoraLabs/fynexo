@@ -62,9 +62,17 @@ if (-not $env:JAVA_HOME) {
     }
 }
 
-Write-Host "[1/3] Running frontend verification..." -ForegroundColor Cyan
+Write-Host "[1/3] Building & verifying React UI..." -ForegroundColor Cyan
 Push-Location $RepoRoot
 try {
+    if (-not (Test-Path (Join-Path $RepoRoot "ui\node_modules"))) {
+        pnpm --dir ui install --frozen-lockfile
+        if ($LASTEXITCODE -ne 0) { throw "pnpm install failed." }
+    }
+    pnpm --dir ui typecheck
+    if ($LASTEXITCODE -ne 0) { throw "React UI typecheck failed." }
+    pnpm --dir ui build
+    if ($LASTEXITCODE -ne 0) { throw "React UI build failed." }
     node scripts/verify_frontend.js
     if ($LASTEXITCODE -ne 0) { throw "Frontend verification failed." }
 } finally {

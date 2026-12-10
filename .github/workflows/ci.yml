@@ -16,9 +16,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+          cache: 'pnpm'
+          cache-dependency-path: ui/pnpm-lock.yaml
+
+      - name: Install and typecheck React UI
+        run: |
+          pnpm --dir ui install --frozen-lockfile
+          pnpm --dir ui typecheck
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -36,7 +47,7 @@ jobs:
         run: node scripts/verify_frontend.js
 
       - name: Run Rust unit tests
-        run: cargo test --locked
+        run: cargo test --locked -- --test-threads=1
 
       - name: Check Android Rust library compilation
         run: cargo check --lib --target aarch64-linux-android --locked
@@ -50,9 +61,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+          cache: 'pnpm'
+          cache-dependency-path: ui/pnpm-lock.yaml
+
+      - name: Install and typecheck React UI
+        run: |
+          pnpm --dir ui install --frozen-lockfile
+          pnpm --dir ui typecheck
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -64,7 +86,7 @@ jobs:
         run: node scripts/verify_frontend.js
 
       - name: Run Rust unit tests
-        run: cargo test --locked
+        run: cargo test --locked -- --test-threads=1
 
       - name: Run Clippy with warnings denied
         run: cargo clippy --all-targets --locked -- -D warnings

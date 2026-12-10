@@ -224,6 +224,7 @@ fn minify_js_safe(src: &str) -> String {
         Code,
         SingleQuote,
         DoubleQuote,
+        Regex,
         BlockComment,
         Template,
     }
@@ -254,6 +255,8 @@ fn minify_js_safe(src: &str) -> String {
         let chars: Vec<char> = line_to_scan.chars().collect();
         let mut i = 0;
         let mut emit_line = String::with_capacity(line_to_scan.len());
+        let mut prev_sig = '\n';
+        let mut regex_in_class = false;
 
         while i < chars.len() {
             let c = chars[i];
@@ -262,21 +265,37 @@ fn minify_js_safe(src: &str) -> String {
                     if c == '\'' {
                         mode = Mode::SingleQuote;
                         emit_line.push(c);
+                        prev_sig = c;
                     } else if c == '"' {
                         mode = Mode::DoubleQuote;
                         emit_line.push(c);
+                        prev_sig = c;
                     } else if c == '`' {
                         mode = Mode::Template;
                         emit_line.push(c);
+                        prev_sig = c;
                     } else if c == '/' && i + 1 < chars.len() && chars[i + 1] == '*' && i == 0 {
                         mode = Mode::BlockComment;
                         i += 2;
                         continue;
+                    } else if c == '/'
+                        && !(i + 1 < chars.len() && (chars[i + 1] == '/' || chars[i + 1] == '*'))
+                        && matches!(
+                            prev_sig,
+                            '\n' | '(' | '[' | '{' | ',' | ';' | ':' | '=' | '!' | '?' | '&'
+                                | '|' | '^' | '+' | '-' | '*' | '%' | '<' | '>' | '~'
+                        )
+                    {
+                        mode = Mode::Regex;
+                        regex_in_class = false;
+                        emit_line.push(c);
+                        prev_sig = c;
                     } else if c == '{' {
                         if let Some(top) = tpl_brace_stack.last_mut() {
                             *top += 1;
                         }
                         emit_line.push(c);
+                        prev_sig = c;
                     } else if c == '}' {
                         if let Some(top) = tpl_brace_stack.last_mut() {
                             if *top == 0 {
@@ -287,8 +306,12 @@ fn minify_js_safe(src: &str) -> String {
                             }
                         }
                         emit_line.push(c);
+                        prev_sig = c;
                     } else {
                         emit_line.push(c);
+                        if !c.is_whitespace() {
+                            prev_sig = c;
+                        }
                     }
                     i += 1;
                 }
@@ -299,6 +322,7 @@ fn minify_js_safe(src: &str) -> String {
                         emit_line.push(chars[i]);
                     } else if c == '\'' {
                         mode = Mode::Code;
+                        prev_sig = '\'';
                     }
                     i += 1;
                 }
@@ -309,6 +333,22 @@ fn minify_js_safe(src: &str) -> String {
                         emit_line.push(chars[i]);
                     } else if c == '"' {
                         mode = Mode::Code;
+                        prev_sig = '"';
+                    }
+                    i += 1;
+                }
+                Mode::Regex => {
+                    emit_line.push(c);
+                    if c == '\\' && i + 1 < chars.len() {
+                        i += 1;
+                        emit_line.push(chars[i]);
+                    } else if c == '[' {
+                        regex_in_class = true;
+                    } else if c == ']' {
+                        regex_in_class = false;
+                    } else if c == '/' && !regex_in_class {
+                        mode = Mode::Code;
+                        prev_sig = '/';
                     }
                     i += 1;
                 }
@@ -327,20 +367,24 @@ fn minify_js_safe(src: &str) -> String {
                         emit_line.push(chars[i]);
                     } else if c == '`' {
                         mode = Mode::Code;
+                        prev_sig = '`';
                     } else if c == '$' && i + 1 < chars.len() && chars[i + 1] == '{' {
                         i += 1;
                         emit_line.push('{');
                         tpl_brace_stack.push(0);
                         mode = Mode::Code;
+                        prev_sig = '{';
                     }
                     i += 1;
                 }
             }
         }
 
-        // JS single/double quoted strings cannot span lines unless ending with `\`;
-        // resetting here prevents regex literals containing quotes (e.g. /'/g) from leaking mode.
-        if (mode == Mode::SingleQuote || mode == Mode::DoubleQuote) && !emit_line.ends_with('\\') {
+        // JS single/double quoted strings and regex literals cannot span lines (unless strings end with `\`).
+        if mode == Mode::Regex
+            || ((mode == Mode::SingleQuote || mode == Mode::DoubleQuote)
+                && !emit_line.ends_with('\\'))
+        {
             mode = Mode::Code;
         }
 

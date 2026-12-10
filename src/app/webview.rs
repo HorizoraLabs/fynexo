@@ -1146,8 +1146,14 @@ pub fn build_extension_popup_webview(
         )
     };
 
+    let ext_prefer_dark = app_state.lock_safe().prefers_dark_color_scheme();
+    let ext_bg = if ext_prefer_dark {
+        (24, 24, 27, 255)
+    } else {
+        (245, 245, 247, 255)
+    };
     let mut builder = WebViewBuilder::new_with_web_context(web_context)
-        .with_background_color((24, 24, 27, 255))
+        .with_background_color(ext_bg)
         .with_visible(true)
         .with_incognito(incognito);
 
@@ -1160,7 +1166,12 @@ pub fn build_extension_popup_webview(
         let args = windows_browser_args(boot_hw_accel, &boot_proxy_mode, &boot_proxy_server, boot_parallel_downloads);
         builder = builder
             .with_additional_browser_args(&args)
-            .with_browser_extensions_enabled(boot_chrome_ext);
+            .with_browser_extensions_enabled(boot_chrome_ext)
+            .with_theme(if ext_prefer_dark {
+                wry::Theme::Dark
+            } else {
+                wry::Theme::Light
+            });
     }
 
     let proxy_for_nw = event_proxy.clone();
@@ -1684,9 +1695,11 @@ mod tests {
         adblock::set_enabled(true);
         adblock::set_popup_blocker_enabled(true);
         adblock::set_content_filter_mode("moderate");
-        let mut cfg = adblock::AdblockConfig::default();
-        cfg.popup_allowed_domains = vec!["trusted-portal.example".to_string()];
-        cfg.site_blacklist = vec!["evil-blacklisted.example".to_string()];
+        let cfg = adblock::AdblockConfig {
+            popup_allowed_domains: vec!["trusted-portal.example".to_string()],
+            site_blacklist: vec!["evil-blacklisted.example".to_string()],
+            ..Default::default()
+        };
         adblock::sync_dynamic_lists(&cfg);
 
         // about:blank popunder trick from untrusted site -> BlockPopup

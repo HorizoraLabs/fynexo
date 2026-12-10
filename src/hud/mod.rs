@@ -29,7 +29,9 @@ fn baked_react_hud_parts() -> &'static (String, String) {
 /// with authenticated IPC/bridge tokens and live boot payload spliced once.
 pub fn hud_react_html_from_json(boot_json: &str) -> String {
     let safe_json = boot_json
-        .replace("</", "<\\/")
+        .replace('<', "\\u003c")
+        .replace('>', "\\u003e")
+        .replace('&', "\\u0026")
         .replace('\u{2028}', "\\u2028")
         .replace('\u{2029}', "\\u2029");
     let (prefix, suffix) = baked_react_hud_parts();

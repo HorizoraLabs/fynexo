@@ -98,7 +98,7 @@ fn sha256(data: &[u8]) -> [u8; 32] {
     msg.extend_from_slice(&bit_len.to_be_bytes());
 
     let mut w = [0u32; 64];
-    for chunk in msg.chunks_exact(64) {
+    for chunk in msg.as_chunks::<64>().0 {
         for i in 0..16 {
             w[i] = u32::from_be_bytes([
                 chunk[i * 4],
@@ -213,7 +213,7 @@ fn encode_hex(bytes: &[u8]) -> String {
 
 fn decode_hex(s: &str) -> Option<Vec<u8>> {
     let s = s.trim();
-    if s.len() % 2 != 0 {
+    if !s.len().is_multiple_of(2) {
         return None;
     }
     let mut out = Vec::with_capacity(s.len() / 2);
@@ -337,11 +337,11 @@ fn b64_decode(input: &str) -> Result<Vec<u8>, String> {
         .bytes()
         .filter(|b| !b.is_ascii_whitespace())
         .collect();
-    if clean.len() % 4 != 0 {
+    if !clean.len().is_multiple_of(4) {
         return Err("Invalid base64 length".to_string());
     }
     let mut out = Vec::with_capacity((clean.len() / 4) * 3);
-    for chunk in clean.chunks_exact(4) {
+    for chunk in clean.as_chunks::<4>().0 {
         let a = val(chunk[0]).ok_or_else(|| "Invalid base64 char".to_string())?;
         let b = val(chunk[1]).ok_or_else(|| "Invalid base64 char".to_string())?;
         out.push((a << 2) | (b >> 4));
@@ -894,7 +894,7 @@ impl PasswordVault {
             mac_b64: b64_encode(&mac),
         };
         let json = serde_json::to_string_pretty(&env).map_err(|e| e.to_string())?;
-        crate::util::atomic_write(&Self::vault_path(), json.as_bytes())
+        crate::util::atomic_write(Self::vault_path(), json.as_bytes())
             .map_err(|e| e.to_string())
     }
 
@@ -1297,7 +1297,7 @@ impl PasswordVault {
             }
         }
         if changed > 0 {
-            self.entries.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+            self.entries.sort_by_key(|a| std::cmp::Reverse(a.updated_at));
             let _ = self.save();
         }
         changed

@@ -33,11 +33,15 @@ function isPageAlreadyDark(forceRefresh) {
       const docEl = document.documentElement;
       const hasDarkHintAttr = (el) => {
          if (!el || !el.getAttribute) return false;
-         if (el.hasAttribute && el.hasAttribute('dark')) return true;
+         if (el.hasAttribute && el.hasAttribute('dark')) {
+            const dv = String(el.getAttribute('dark') || '').trim().toLowerCase();
+            if (dv !== 'false' && dv !== '0' && dv !== 'off' && dv !== 'no') return true;
+         }
          const attrs = ['data-theme', 'data-color-mode', 'data-bs-theme', 'data-color-scheme', 'theme'];
          for (let i = 0; i < attrs.length; i++) {
             const val = String(el.getAttribute(attrs[i]) || '').trim().toLowerCase();
             if (!val) continue;
+            if (val.includes('light') && val.includes('dark')) continue;
             if (val.includes('dark') || val.includes('night') || val === 'dim' || val === 'black') {
                return true;
             }
@@ -64,9 +68,10 @@ function isPageAlreadyDark(forceRefresh) {
       }
 
       const meta = document.querySelector('meta[name="color-scheme"]');
+      let metaDualScheme = false;
       if (meta) {
          const c = (meta.getAttribute('content') || '').toLowerCase();
-         if ((c.includes('dark') && !c.includes('light')) || (c.includes('dark') && envPrefersDark)) {
+         if (c.includes('dark') && !c.includes('light')) {
             if (isComplete) {
                _fnxDarkCacheHref = curHref;
                _fnxDarkCacheVal = true;
@@ -74,21 +79,56 @@ function isPageAlreadyDark(forceRefresh) {
             }
             return true;
          }
+         if (c.includes('dark') && c.includes('light')) {
+            metaDualScheme = true;
+         }
       }
 
       const pr = document.getElementById('__fynexo_page_rules__');
       const needsDisable =
          !!pr && !pr.disabled && typeof pr.textContent === 'string' && pr.textContent.indexOf('invert(') !== -1;
-      if (needsDisable) pr.disabled = true;
 
       const parseLum = (colorStr, requireOpaque) => {
-         const m = String(colorStr || '').match(
-            /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/i,
+         const s = String(colorStr || '').trim().toLowerCase();
+         if (!s || s === 'transparent') return null;
+         const rgb = s.match(
+            /^rgba?\(\s*([\d.]+)(%?)\s*[,\s]\s*([\d.]+)(%?)\s*[,\s]\s*([\d.]+)(%?)(?:\s*[,/]\s*([\d.]+)(%?))?\s*\)$/,
          );
-         if (!m) return null;
-         const a = m[4] !== undefined ? parseFloat(m[4]) : 1;
-         if (requireOpaque && a < 0.12) return null;
-         return 0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3]);
+         if (rgb) {
+            let a = rgb[7] !== undefined ? parseFloat(rgb[7]) : 1;
+            if (rgb[8] === '%') a /= 100;
+            if (requireOpaque && a < 0.12) return null;
+            const r = rgb[2] === '%' ? parseFloat(rgb[1]) * 2.55 : parseFloat(rgb[1]);
+            const g = rgb[4] === '%' ? parseFloat(rgb[3]) * 2.55 : parseFloat(rgb[3]);
+            const b = rgb[6] === '%' ? parseFloat(rgb[5]) * 2.55 : parseFloat(rgb[5]);
+            return 0.299 * r + 0.587 * g + 0.114 * b;
+         }
+         const srgb = s.match(
+            /^color\(\s*srgb(?:-linear)?\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+)(%?))?\s*\)$/,
+         );
+         if (srgb) {
+            let a = srgb[4] !== undefined ? parseFloat(srgb[4]) : 1;
+            if (srgb[5] === '%') a /= 100;
+            if (requireOpaque && a < 0.12) return null;
+            return (0.299 * parseFloat(srgb[1]) + 0.587 * parseFloat(srgb[2]) + 0.114 * parseFloat(srgb[3])) * 255;
+         }
+         const ok = s.match(/^okl(?:ch|ab)\(\s*([\d.]+)(%?)\s+[^/)]*(?:\/\s*([\d.]+)(%?))?\s*\)$/);
+         if (ok) {
+            let a = ok[3] !== undefined ? parseFloat(ok[3]) : 1;
+            if (ok[4] === '%') a /= 100;
+            if (requireOpaque && a < 0.12) return null;
+            const L = ok[2] === '%' ? parseFloat(ok[1]) / 100 : parseFloat(ok[1]);
+            return Math.max(0, Math.min(1, L)) * 255;
+         }
+         const lab = s.match(/^l(?:ab|ch)\(\s*([\d.]+)(%?)\s+[^/)]*(?:\/\s*([\d.]+)(%?))?\s*\)$/);
+         if (lab) {
+            let a = lab[3] !== undefined ? parseFloat(lab[3]) : 1;
+            if (lab[4] === '%') a /= 100;
+            if (requireOpaque && a < 0.12) return null;
+            const L = parseFloat(lab[1]) / 100;
+            return Math.max(0, Math.min(1, L)) * 255;
+         }
+         return null;
       };
       const checkElBg = (el) => {
          if (!el || !window.getComputedStyle) return null;
@@ -97,42 +137,48 @@ function isPageAlreadyDark(forceRefresh) {
 
       let dark = false;
       let sawOpaqueBg = false;
-      if (window.getComputedStyle && docEl) {
-         const csRoot = String(window.getComputedStyle(docEl).colorScheme || '').toLowerCase();
-         if (
-            csRoot === 'dark' ||
-            (csRoot.includes('dark') && !csRoot.includes('light')) ||
-            (csRoot.includes('dark') && envPrefersDark)
-         ) {
-            dark = true;
-         }
-      }
-      if (!dark) {
-         const candidates = [
-            document.body,
-            docEl,
-            document.querySelector('ytd-app, #app, #root, #__next, main, [role="main"]'),
-         ];
-         for (let i = 0; i < candidates.length; i++) {
-            const lum = checkElBg(candidates[i]);
-            if (lum !== null) {
-               sawOpaqueBg = true;
-               if (lum < 112) {
-                  dark = true;
-               }
-               break;
+      let rootDualScheme = false;
+      if (needsDisable) pr.disabled = true;
+      try {
+         if (window.getComputedStyle && docEl) {
+            const csRoot = String(window.getComputedStyle(docEl).colorScheme || '').toLowerCase();
+            if (csRoot === 'dark' || (csRoot.includes('dark') && !csRoot.includes('light'))) {
+               dark = true;
+            } else if (csRoot.includes('dark') && csRoot.includes('light')) {
+               rootDualScheme = true;
             }
          }
-         if (!dark && !sawOpaqueBg && document.body && window.getComputedStyle) {
-            const fgLum = parseLum(window.getComputedStyle(document.body).color, false);
-            if (fgLum !== null && fgLum > 195) dark = true;
+         if (!dark) {
+            const candidates = [
+               document.body,
+               docEl,
+               document.querySelector('ytd-app, #app, #root, #__next, main, [role="main"]'),
+            ];
+            for (let i = 0; i < candidates.length; i++) {
+               const lum = checkElBg(candidates[i]);
+               if (lum !== null) {
+                  sawOpaqueBg = true;
+                  if (lum < 112) {
+                     dark = true;
+                  }
+                  break;
+               }
+            }
+            if (!dark && !sawOpaqueBg && document.body && window.getComputedStyle) {
+               const fgLum = parseLum(window.getComputedStyle(document.body).color, false);
+               if (fgLum !== null && fgLum > 195) dark = true;
+            }
+            if (!dark && !sawOpaqueBg && envPrefersDark && (metaDualScheme || rootDualScheme)) {
+               dark = true;
+            }
          }
+      } finally {
+         if (needsDisable) pr.disabled = false;
       }
 
-      if (needsDisable) pr.disabled = false;
-      // While the page is still loading and has not painted an opaque background yet,
-      // avoid applying an invert filter prematurely (re-evaluated on DOMContentLoaded / load).
-      if (!dark && !sawOpaqueBg && !isComplete) {
+      // While document is still parsing (before DOMContentLoaded) and has not painted an opaque background,
+      // avoid applying invert prematurely. Once interactive (DOMContentLoaded) or complete, classify immediately.
+      if (!dark && !sawOpaqueBg && readyState === 'loading') {
          return true;
       }
       if (isComplete || dark) {
@@ -265,7 +311,6 @@ function scanForceDarkMediaNodes(roots, depth) {
       try {
          const r = el.getBoundingClientRect();
          if (!r || r.width < 4 || r.height < 4) {
-            if (forceDarkChecked) forceDarkChecked.delete(el);
             return;
          }
          if (r.width >= vw * 0.88 && r.height >= vh * 0.85 && el.children && el.children.length > 3) {
@@ -310,7 +355,6 @@ function syncForceDarkMediaObserver(active) {
    const isHudOnly = typeof IS_HUD_SHELL !== 'undefined' && IS_HUD_SHELL;
    if (isHudOnly) return;
    if (active === forceDarkActive) {
-      if (active && document.body) scanForceDarkMediaNodes([document.body]);
       return;
    }
    forceDarkActive = active;
@@ -343,10 +387,10 @@ function syncForceDarkMediaObserver(active) {
       const pending = new Set();
       forceDarkObs = new MutationObserver((muts) => {
          if (!forceDarkActive) return;
-         for (let i = 0; i < muts.length; i++) {
+         for (let i = 0; i < muts.length && pending.size < 200; i++) {
             const m = muts[i];
             if (m.addedNodes && m.addedNodes.length) {
-               for (let j = 0; j < m.addedNodes.length; j++) {
+               for (let j = 0; j < m.addedNodes.length && pending.size < 200; j++) {
                   const n = m.addedNodes[j];
                   if (n && n.nodeType === 1 && n.id !== '__fynexo_host__') pending.add(n);
                }
@@ -369,32 +413,43 @@ function syncForceDarkMediaObserver(active) {
    }
 }
 if (!(typeof IS_HUD_SHELL !== 'undefined' && IS_HUD_SHELL) && !isInternalAny()) {
-   const recheckForceDark = () => {
+   const recheckForceDark = (rescanMedia) => {
       if (typeof applyPageRules === 'function') {
          applyPageRules(true);
       }
-      if (!forceDarkActive || !document.body) return;
-      if (typeof WeakSet === 'function') forceDarkChecked = new WeakSet();
-      scanForceDarkMediaNodes([document.body]);
+      if (rescanMedia && forceDarkActive && document.body) {
+         if (typeof WeakSet === 'function') forceDarkChecked = new WeakSet();
+         scanForceDarkMediaNodes([document.body]);
+      }
    };
    window.addEventListener('load', () => {
-      recheckForceDark();
-      setTimeout(recheckForceDark, 450);
-   });
+      recheckForceDark(false);
+      setTimeout(() => recheckForceDark(true), 450);
+   }, { once: true });
    if (typeof MutationObserver === 'function' && document.documentElement) {
       let _fnxThemeAttrTimer = null;
+      const onThemeAttrMut = () => {
+         if (!config || !config.force_dark) return;
+         if (_fnxThemeAttrTimer) return;
+         _fnxThemeAttrTimer = setTimeout(() => {
+            _fnxThemeAttrTimer = null;
+            if (typeof applyPageRules === 'function') applyPageRules(true);
+         }, 80);
+      };
+      const attrOpts = {
+         attributes: true,
+         attributeFilter: ['dark', 'class', 'data-theme', 'data-color-mode', 'data-bs-theme', 'data-color-scheme'],
+      };
       try {
-         new MutationObserver(() => {
-            if (!config || !config.force_dark) return;
-            if (_fnxThemeAttrTimer) return;
-            _fnxThemeAttrTimer = setTimeout(() => {
-               _fnxThemeAttrTimer = null;
-               if (typeof applyPageRules === 'function') applyPageRules(true);
-            }, 80);
-         }).observe(document.documentElement, {
-            attributes: true,
-            attributeFilter: ['dark', 'class', 'data-theme', 'data-color-mode', 'data-bs-theme', 'data-color-scheme'],
-         });
+         const mo = new MutationObserver(onThemeAttrMut);
+         mo.observe(document.documentElement, attrOpts);
+         const observeBody = () => {
+            if (document.body) {
+               try { mo.observe(document.body, attrOpts); } catch (_) {}
+            }
+         };
+         if (document.body) observeBody();
+         else document.addEventListener('DOMContentLoaded', observeBody, { once: true });
       } catch (_) {}
    }
 }
