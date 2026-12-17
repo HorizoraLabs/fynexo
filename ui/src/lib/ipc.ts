@@ -1,4 +1,5 @@
 import type { AppConfig, BootPayload, SearchEngineItem, BangItem } from './types';
+import { translate } from '@/lib/i18n';
 
 export const DEFAULT_ENGINES: SearchEngineItem[] = [
   { id: 'google', name: 'Google', url: 'https://www.google.com/search?q={query}' },
@@ -21,7 +22,15 @@ export function getBootPayload(): BootPayload {
 }
 
 export function getPlatform(): 'desktop' | 'mobile' {
-  return window.__FNX_PLATFORM__ === 'mobile' ? 'mobile' : 'desktop';
+  if (window.__FNX_PLATFORM__ === 'mobile') return 'mobile';
+  try {
+    if (document.documentElement?.getAttribute('data-fnx-platform') === 'mobile') {
+      return 'mobile';
+    }
+  } catch {
+    // ignore
+  }
+  return 'desktop';
 }
 
 export function sendIpc(data: Record<string, unknown>): void {
@@ -68,10 +77,52 @@ export function normalizeUrlInput(raw: string): string {
   return `https://${s}`;
 }
 
+export function isLocalDevHost(rawHost?: string): boolean {
+  const h = String(rawHost || '').trim().toLowerCase();
+  if (!h || h === 'fynexo.localhost') return false;
+  if (
+    h === 'localhost' ||
+    h === '0.0.0.0' ||
+    h === '::1' ||
+    h === '[::1]' ||
+    h.endsWith('.localhost') ||
+    h.endsWith('.local') ||
+    h.endsWith('.test')
+  ) {
+    return true;
+  }
+  return (
+    /^127\.\d+\.\d+\.\d+$/.test(h) ||
+    /^10\.\d+\.\d+\.\d+$/.test(h) ||
+    /^192\.168\.\d+\.\d+$/.test(h) ||
+    /^172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+$/.test(h)
+  );
+}
+
 export function formatHost(u?: string): string {
   if (!u) return '';
   try {
     return new URL(u).hostname.replace(/^www\./, '') || u;
+  } catch {
+    return u;
+  }
+}
+
+export function formatDisplayAddress(u?: string): string {
+  if (!u) return '';
+  try {
+    const parsed = new URL(u);
+    const host = parsed.hostname;
+    if (isLocalDevHost(host)) {
+      const prefix = parsed.protocol === 'https:' ? 'https://' : '';
+      const hostPort = parsed.port ? `${host}:${parsed.port}` : host;
+      const tail =
+        parsed.pathname === '/' && !parsed.search && !parsed.hash
+          ? ''
+          : `${parsed.pathname}${parsed.search}${parsed.hash}`;
+      return `${prefix}${hostPort}${tail}`;
+    }
+    return host.replace(/^www\./, '') || u;
   } catch {
     return u;
   }
@@ -95,14 +146,14 @@ export function formatSpeed(bps?: number): string {
 export function formatTimeAgo(tsSec?: number, zh = false): string {
   if (!tsSec || tsSec <= 0) return '';
   const diff = Math.max(0, Math.floor(Date.now() / 1000) - tsSec);
-  if (diff < 60) return zh ? '刚刚' : 'Just now';
+  if (diff < 60) return translate(zh, 'common.ipc.just_now');
   if (diff < 3600) {
     const m = Math.floor(diff / 60);
-    return zh ? `${m} 分钟前` : `${m}m ago`;
+    return translate(zh, 'common.ipc.m_ago', { v0: m });
   }
   if (diff < 86400) {
     const h = Math.floor(diff / 3600);
-    return zh ? `${h} 小时前` : `${h}h ago`;
+    return translate(zh, 'common.ipc.h_ago', { v0: h });
   }
   const d = new Date(tsSec * 1000);
   return d.toLocaleDateString(zh ? 'zh-CN' : 'en-US', { month: 'short', day: 'numeric' });

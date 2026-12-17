@@ -212,6 +212,25 @@ export interface VaultEntry {
   updated_at?: number;
 }
 
+export interface AutofillProfile {
+  id: string;
+  label: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  address: string;
+  city: string;
+  postal_code: string;
+  country: string;
+  updated_at?: number;
+}
+
+export interface ProcessMemoryItem {
+  pid: number;
+  kind: string;
+  mb: number;
+}
+
 export interface ChromeExtensionItem {
   id: string;
   name: string;
@@ -243,6 +262,11 @@ export interface PerfTelemetry {
   host_mb?: number;
   webview_mb?: number;
   commit_mb?: number;
+  browser_mb?: number;
+  renderer_mb?: number;
+  gpu_mb?: number;
+  utility_mb?: number;
+  processes?: ProcessMemoryItem[];
   host_ram_mb?: number;
   webview_ram_mb?: number;
   total_ram_mb?: number;
@@ -278,6 +302,8 @@ export interface AppConfig {
   https_first?: boolean;
   allow_page_eval?: boolean;
   devtools_mode?: string;
+  devtools_dock_side?: string;
+  devtools_size_ratio?: number;
   language?: string;
   default_zoom?: number;
   user_agent_mode?: string;
@@ -404,7 +430,7 @@ declare global {
     __fynexo_request_biometric__?: (purpose: string, onSuccess: () => void) => void;
     __fynexo_on_settings_runtime__?: (payload: BootPayload) => void;
     __fynexo_on_settings_perf__?: (data: PerfTelemetry) => void;
-    __fynexo_on_vault_list__?: (entries: VaultEntry[], neverHosts?: string[]) => void;
+    __fynexo_on_vault_list__?: (entries: VaultEntry[], neverHosts?: string[], profiles?: AutofillProfile[]) => void;
     __fynexo_on_vault_generated__?: (password: string) => void;
     __fynexo_on_update_check__?: (res: {
       status?: string;

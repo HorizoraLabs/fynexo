@@ -12,6 +12,7 @@ import {
 import { Button } from '@/components/Primitives';
 import { SiteEmblem } from '@/components/SiteEmblem';
 import { hudIpc, useHud } from '../HudContext';
+import { translate } from '@/lib/i18n';
 
 export const SidePanel: React.FC<{
    topOffset: number;
@@ -58,29 +59,29 @@ export const SidePanel: React.FC<{
       {
          id: 'notes',
          icon: <NotebookPen className="h-3.5 w-3.5" />,
-         label: zh ? '笔记' : 'Notes',
+         label: translate(zh, 'hud.side.notes'),
       },
       {
          id: 'reading',
          icon: <BookOpen className="h-3.5 w-3.5" />,
-         label: zh ? '稍后读' : 'Reading',
+         label: translate(zh, 'hud.side.reading'),
       },
       {
          id: 'bookmarks',
          icon: <Bookmark className="h-3.5 w-3.5" />,
-         label: zh ? '书签' : 'Bookmarks',
+         label: translate(zh, 'hud.side.bookmarks'),
       },
       {
          id: 'history',
          icon: <History className="h-3.5 w-3.5" />,
-         label: zh ? '历史' : 'History',
+         label: translate(zh, 'hud.side.history'),
       },
    ];
    if (webPanels.length > 0) {
       tabs.push({
          id: 'web',
          icon: <Globe className="h-3.5 w-3.5" />,
-         label: zh ? '网页' : 'Web',
+         label: translate(zh, 'hud.side.web'),
       });
    }
 
@@ -95,8 +96,8 @@ export const SidePanel: React.FC<{
          }}
          className={`fixed z-30 flex w-[320px] flex-col bg-(--fnx-panel) text-(--fnx-fg) ${
             isLeft
-               ? 'border-r border-(--fnx-border)'
-               : 'border-l border-(--fnx-border)'
+               ? 'fnx-anim-slide-left border-r border-(--fnx-border)'
+               : 'fnx-anim-slide-right border-l border-(--fnx-border)'
          }`}
       >
          {/* Header tabs */}
@@ -109,8 +110,8 @@ export const SidePanel: React.FC<{
                      onClick={() => setSidePanelTab(t.id)}
                      className={`inline-flex cursor-pointer items-center gap-1 rounded-(--r-md) px-2 py-1 text-[11.5px] font-medium transition-colors ${
                         sidePanelTab === t.id
-                           ? 'bg-[var(--fnx-accent-bg)] text-(--fnx-accent)'
-                           : 'text-(--fnx-secondary) hover:bg-[var(--fnx-hover)] hover:text-(--fnx-fg)'
+                           ? 'bg-(--fnx-accent-bg) text-(--fnx-accent)'
+                           : 'text-(--fnx-secondary) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)'
                      }`}
                   >
                      {t.icon}
@@ -121,7 +122,7 @@ export const SidePanel: React.FC<{
             <button
                type="button"
                onClick={() => setSidePanelOpen(false)}
-               className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded text-(--fnx-muted) hover:bg-[var(--fnx-hover)] hover:text-(--fnx-fg)"
+               className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
             >
                <X className="h-3.5 w-3.5" />
             </button>
@@ -144,9 +145,7 @@ export const SidePanel: React.FC<{
                      }
                   }}
                   placeholder={
-                     zh
-                        ? '随手记录笔记、链接或待办（自动本地保存）…'
-                        : 'Jot down quick notes (saved locally)...'
+                     translate(zh, 'hud.side.jot_down_quick_notes_saved_locally')
                   }
                   className="flex-1 resize-none bg-transparent p-3 text-[13px] leading-relaxed text-(--fnx-fg) placeholder:text-(--fnx-muted) outline-none select-text"
                />
@@ -165,17 +164,17 @@ export const SidePanel: React.FC<{
                               url: activeTab.url,
                            });
                            showToast(
-                              zh ? '已加入稍后阅读' : 'Added to Reading List',
+                              translate(zh, 'hud.side.added_to_reading_list'),
                            );
                         }}
                      >
                         <Plus className="h-3.5 w-3.5" />
-                        {zh ? '收藏当前页面到稍后读' : 'Add Current Page'}
+                        {translate(zh, 'hud.side.add_current_page')}
                      </Button>
                   )}
                   {readingList.length === 0 ? (
                      <div className="py-8 text-center text-[12px] text-(--fnx-muted)">
-                        {zh ? '稍后阅读列表为空' : 'Reading list is empty'}
+                        {translate(zh, 'hud.side.reading_list_is_empty')}
                      </div>
                   ) : (
                      readingList.map((item) => (
@@ -226,7 +225,7 @@ export const SidePanel: React.FC<{
                         onClick={() =>
                            hudIpc({ type: 'NAVIGATE', url: bm.url })
                         }
-                        className="flex w-full cursor-pointer items-center gap-2 rounded-(--r-md) px-2 py-1.5 text-left hover:bg-[var(--fnx-hover)]"
+                        className="flex w-full cursor-pointer items-center gap-2 rounded-(--r-md) px-2 py-1.5 text-left hover:bg-(--fnx-hover)"
                      >
                         <SiteEmblem url={bm.url} title={bm.title} size="sm" />
                         <div className="min-w-0 flex-1">
@@ -249,7 +248,7 @@ export const SidePanel: React.FC<{
                         key={`${h.url}_${h.visited_at}`}
                         type="button"
                         onClick={() => hudIpc({ type: 'NAVIGATE', url: h.url })}
-                        className="flex w-full cursor-pointer items-center gap-2 rounded-(--r-md) px-2 py-1.5 text-left hover:bg-[var(--fnx-hover)]"
+                        className="flex w-full cursor-pointer items-center gap-2 rounded-(--r-md) px-2 py-1.5 text-left hover:bg-(--fnx-hover)"
                      >
                         <SiteEmblem url={h.url} title={h.title} size="sm" />
                         <div className="min-w-0 flex-1">
@@ -275,8 +274,8 @@ export const SidePanel: React.FC<{
                            onClick={() => setActiveWebPanelUrl(wp.url)}
                            className={`shrink-0 cursor-pointer rounded px-2 py-0.5 text-[11.5px] ${
                               (activeWebPanelUrl || webPanels[0].url) === wp.url
-                                 ? 'bg-[var(--fnx-accent-bg)] text-(--fnx-accent)'
-                                 : 'text-(--fnx-secondary) hover:bg-[var(--fnx-hover)]'
+                                 ? 'bg-(--fnx-accent-bg) text-(--fnx-accent)'
+                                 : 'text-(--fnx-secondary) hover:bg-(--fnx-hover)'
                            }`}
                         >
                            {wp.label}

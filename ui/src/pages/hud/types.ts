@@ -33,10 +33,16 @@ export interface TabItem {
   private_ephemeral?: boolean;
 }
 
+export interface ClosedTabEntry {
+  title: string;
+  url: string;
+}
+
 export interface TabState {
   tabs: TabItem[];
   active_id: number;
   closed_count?: number;
+  closed_tabs?: ClosedTabEntry[];
   groups?: TabGroup[];
 }
 
@@ -128,7 +134,8 @@ export type ActivePopover =
   | 'extensions'
   | 'mode'
   | 'taskmgr'
-  | 'folder';
+  | 'folder'
+  | 'zoom';
 
 export type ActiveModal =
   | null
@@ -145,10 +152,59 @@ export interface TabContextMenuState {
   y: number;
 }
 
+export interface BookmarkContextMenuState {
+  bookmark: BookmarkItem;
+  x: number;
+  y: number;
+}
+
+export interface BookmarkFolderContextMenuState {
+  folder: string;
+  count: number;
+  x: number;
+  y: number;
+}
+
+export interface BookmarkBarContextMenuState {
+  x: number;
+  y: number;
+}
+
+export type BookmarkModalState =
+  | { kind: 'edit'; bookmark: BookmarkItem }
+  | { kind: 'add'; initialFolder?: string }
+  | { kind: 'group'; bookmarks: BookmarkItem[] }
+  | { kind: 'new_folder' }
+  | { kind: 'rename_folder'; folder: string };
+
+export interface PageContextMenuState {
+  tab_id: number;
+  x: number;
+  y: number;
+  kind: 'page' | 'image' | 'selected_text' | 'audio' | 'video' | string;
+  is_editable: boolean;
+  link_uri: string;
+  link_text: string;
+  source_uri: string;
+  selection_text: string;
+  page_uri: string;
+}
+
 export interface HoverTabCardState {
   tab: TabItem;
   x: number;
   y: number;
+  placement: 'right' | 'left' | 'bottom' | 'top';
+}
+
+export interface TabPreviewInfo {
+  tab_id: number;
+  image_data_url?: string | null;
+  ram_mb?: number | null;
+  total_ram_mb?: number | null;
+  live_tabs?: number;
+  tier?: 'active' | 'hot' | 'low' | 'sleeping' | string;
+  suspended?: boolean;
 }
 
 export interface HudRegionRect {
@@ -157,6 +213,20 @@ export interface HudRegionRect {
   w: number;
   h: number;
   r: number;
+}
+
+export interface OtherWindowItem {
+  id: number;
+  tab_count: number;
+  active_title: string;
+  incognito?: boolean;
+}
+
+export interface AutofillProfileSummary {
+  id: string;
+  label: string;
+  full_name: string;
+  email: string;
 }
 
 export interface HudPerfStats extends PerfTelemetry {

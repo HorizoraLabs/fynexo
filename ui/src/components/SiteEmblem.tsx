@@ -42,6 +42,98 @@ function BrandSvg({
    size: number;
 }) {
    if (url.startsWith('fynexo://')) {
+      const route = url
+         .slice('fynexo://'.length)
+         .split(/[?#\/]/)[0]
+         .toLowerCase();
+      if (route === 'settings') {
+         return (
+            <svg
+               width={size}
+               height={size}
+               viewBox="0 0 16 16"
+               fill="none"
+               stroke="var(--fnx-secondary)"
+               strokeWidth="1.35"
+               strokeLinecap="round"
+               strokeLinejoin="round"
+               aria-hidden="true"
+            >
+               <circle cx="8" cy="8" r="2.2" />
+               <path d="M12.9 9.8a1.1 1.1 0 0 0 .22 1.21l.04.04a1.33 1.33 0 1 1-1.88 1.88l-.04-.04a1.1 1.1 0 0 0-1.21-.22 1.1 1.1 0 0 0-.67 1.01v.12a1.33 1.33 0 1 1-2.66 0v-.06a1.1 1.1 0 0 0-.72-1.01 1.1 1.1 0 0 0-1.21.22l-.04.04a1.33 1.33 0 1 1-1.88-1.88l.04-.04a1.1 1.1 0 0 0 .22-1.21 1.1 1.1 0 0 0-1.01-.67h-.12a1.33 1.33 0 1 1 0-2.66h.06a1.1 1.1 0 0 0 1.01-.72 1.1 1.1 0 0 0-.22-1.21l-.04-.04a1.33 1.33 0 1 1 1.88-1.88l.04.04a1.1 1.1 0 0 0 1.21.22h.05a1.1 1.1 0 0 0 .67-1.01v-.12a1.33 1.33 0 1 1 2.66 0v.06a1.1 1.1 0 0 0 .67 1.01 1.1 1.1 0 0 0 1.21-.22l.04-.04a1.33 1.33 0 1 1 1.88 1.88l-.04.04a1.1 1.1 0 0 0-.22 1.21v.05a1.1 1.1 0 0 0 1.01.67h.12a1.33 1.33 0 1 1 0 2.66h-.06a1.1 1.1 0 0 0-1.01.67Z" />
+            </svg>
+         );
+      }
+      if (route === 'bookmarks') {
+         return (
+            <svg
+               width={size}
+               height={size}
+               viewBox="0 0 16 16"
+               fill="none"
+               stroke="var(--fnx-accent)"
+               strokeWidth="1.4"
+               strokeLinecap="round"
+               strokeLinejoin="round"
+               aria-hidden="true"
+            >
+               <path d="M8 2.1l1.82 3.69 4.08.6-2.95 2.87.7 4.06L8 11.4l-3.65 1.92.7-4.06L2.1 6.39l4.08-.6L8 2.1Z" />
+            </svg>
+         );
+      }
+      if (route === 'history') {
+         return (
+            <svg
+               width={size}
+               height={size}
+               viewBox="0 0 16 16"
+               fill="none"
+               stroke="var(--fnx-secondary)"
+               strokeWidth="1.4"
+               strokeLinecap="round"
+               strokeLinejoin="round"
+               aria-hidden="true"
+            >
+               <circle cx="8" cy="8" r="5.6" />
+               <path d="M8 4.8V8l2.2 1.4" />
+            </svg>
+         );
+      }
+      if (route === 'downloads') {
+         return (
+            <svg
+               width={size}
+               height={size}
+               viewBox="0 0 16 16"
+               fill="none"
+               stroke="var(--fnx-secondary)"
+               strokeWidth="1.4"
+               strokeLinecap="round"
+               strokeLinejoin="round"
+               aria-hidden="true"
+            >
+               <path d="M8 2.4v7.2M5.2 7.1L8 9.9l2.8-2.8M2.8 12.6h10.4" />
+            </svg>
+         );
+      }
+      if (route === 'blocked') {
+         return (
+            <svg
+               width={size}
+               height={size}
+               viewBox="0 0 16 16"
+               fill="none"
+               stroke="var(--fnx-danger)"
+               strokeWidth="1.4"
+               strokeLinecap="round"
+               strokeLinejoin="round"
+               aria-hidden="true"
+            >
+               <path d="M8 1.9L2.8 4.1v3.7c0 3.2 2.2 5.4 5.2 6.3 3-.9 5.2-3.1 5.2-6.3V4.1L8 1.9Z" />
+               <path d="M8 5.5v3M8 10.6h.01" />
+            </svg>
+         );
+      }
       return (
          <svg
             width={size}
@@ -224,6 +316,7 @@ export interface SiteEmblemProps {
    incognito?: boolean;
    iconStyle?: 'favicon' | 'monogram' | 'minimal' | string;
    size?: 'sm' | 'md' | 'lg';
+   bare?: boolean;
    className?: string;
 }
 
@@ -233,6 +326,7 @@ export const SiteEmblem: React.FC<SiteEmblemProps> = ({
    incognito = false,
    iconStyle = 'favicon',
    size = 'md',
+   bare = false,
    className = '',
 }) => {
    const parsed = safeParsedUrl(url);
@@ -264,8 +358,10 @@ export const SiteEmblem: React.FC<SiteEmblemProps> = ({
       size === 'lg'
          ? 'w-12 h-12 rounded-(--r-lg) text-[17px]'
          : size === 'sm'
-           ? 'w-7 h-7 rounded-[var(--r-sm)] text-[12px]'
-           : 'w-9 h-9 rounded-[var(--r-md)] text-[14px]';
+           ? bare
+              ? 'w-5 h-5 rounded-(--r-xs) text-[11px]'
+              : 'w-7 h-7 rounded-(--r-sm) text-[12px]'
+           : 'w-9 h-9 rounded-(--r-md) text-[14px]';
    const svgPx = size === 'lg' ? 22 : size === 'sm' ? 14 : 16;
    const imgCls =
       size === 'lg'
@@ -274,10 +370,11 @@ export const SiteEmblem: React.FC<SiteEmblemProps> = ({
            ? 'w-3.5 h-3.5'
            : 'w-4 h-4';
 
-   const surfaceCls =
-      iconStyle === 'minimal'
-         ? 'bg-transparent border border-[var(--fnx-hairline-hover)]'
-         : 'bg-(--fnx-surface) border border-[var(--fnx-hairline)]';
+   const surfaceCls = bare
+      ? 'bg-transparent'
+      : iconStyle === 'minimal'
+        ? 'bg-transparent border border-(--fnx-hairline-hover)'
+        : 'bg-(--fnx-surface) border border-(--fnx-hairline)';
 
    return (
       <span

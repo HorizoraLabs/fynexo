@@ -2,30 +2,36 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
    ArrowLeft,
    ArrowRight,
-   Columns2,
+   ChevronLeft,
+   ChevronRight,
    Copy,
    Download,
    Globe,
    KeyRound,
    Lock,
    MoreVertical,
+   PanelLeft,
    PanelRight,
    Puzzle,
    RotateCw,
    Search,
    Shield,
    Sparkles,
+   SquareSplitHorizontal,
    Star,
 } from 'lucide-react';
 import { SiteEmblem } from '@/components/SiteEmblem';
 import {
    currentEngineObj,
    evalSafeMathExpr,
+   formatDisplayAddress,
    formatHost,
    getBangs,
    resolveQuery,
 } from '@/lib/ipc';
-import { hudIpc, useHud } from '../HudContext';
+import UI_DEFAULTS from '@/lib/defaults.json';
+import { hudIpc, resolveEffectiveZoom, useHud } from '../HudContext';
+import { translate } from '@/lib/i18n';
 
 interface OmniSuggest {
    key: string;
@@ -36,10 +42,16 @@ interface OmniSuggest {
    run: () => void;
 }
 
-const DEFAULT_TOOLBAR = ['shield', 'downloads', 'sidepanel'];
+const DEFAULT_TOOLBAR = UI_DEFAULTS.topbar.toolbar_items;
 
-export const NavBar: React.FC<{ compact?: boolean }> = ({
-   compact = false,
+export const NavBar: React.FC<{
+   showVertToggle?: boolean;
+   vertHidden?: boolean;
+   onToggleVertHidden?: () => void;
+}> = ({
+   showVertToggle = false,
+   vertHidden = false,
+   onToggleVertHidden,
 }) => {
    const {
       boot,
@@ -55,6 +67,7 @@ export const NavBar: React.FC<{ compact?: boolean }> = ({
       remoteSuggestions,
       activePopover,
       setActivePopover,
+      setPopoverAnchorRight,
       sidePanelOpen,
       setSidePanelOpen,
       splitTabId,
@@ -177,14 +190,12 @@ export const NavBar: React.FC<{ compact?: boolean }> = ({
          out.push({
             key: 'math',
             label: `= ${mathRes.text}`,
-            sub: zh ? '点击复制计算结果' : 'Click to copy result',
+            sub: translate(zh, 'hud.nav.click_to_copy_result'),
             kind: 'math',
             run: () => {
                navigator.clipboard?.writeText(mathRes.text).catch(() => {});
                showToast(
-                  zh
-                     ? `已复制结果：${mathRes.text}`
-                     : `Copied: ${mathRes.text}`,
+                  translate(zh, 'hud.nav.copied', { v0: mathRes.text }),
                );
                setOmniboxFocused(false);
             },
@@ -282,9 +293,27 @@ export const NavBar: React.FC<{ compact?: boolean }> = ({
       ? (topbarStyle.toolbar_items as string[])
       : DEFAULT_TOOLBAR;
 
-   const activeDlCount = downloads.filter(
-      (d) => d.status === 'downloading',
-   ).length;
+   const activeDls = downloads.filter((d) => d.status === 'downloading');
+   const activeDlCount = activeDls.length;
+   const dlKnownTotal = activeDls.reduce(
+      (acc, d) =>
+         acc + (d.total_bytes && d.total_bytes > 0 ? d.total_bytes : 0),
+      0,
+   );
+   const dlKnownRecv = activeDls.reduce(
+      (acc, d) =>
+         acc +
+         (d.total_bytes && d.total_bytes > 0 ? d.bytes_received || 0 : 0),
+      0,
+   );
+   const dlProgress =
+      dlKnownTotal > 0
+         ? Math.max(0.04, Math.min(1, dlKnownRecv / dlKnownTotal))
+         : null;
+   const zoomInfo = useMemo(
+      () => resolveEffectiveZoom(config, curUrl),
+      [config, curUrl],
+   );
    const blockedCount =
       pageBlocked.items?.reduce(
          (acc, it) => acc + (Number(it.count) || 1),
@@ -302,7 +331,7 @@ export const NavBar: React.FC<{ compact?: boolean }> = ({
    const displayAddress = useMemo(() => {
       if (isNewTab) return '';
       if (config.show_full_url || isInternal) return curUrl;
-      return formatHost(curUrl) || curUrl;
+      return formatDisplayAddress(curUrl) || curUrl;
    }, [curUrl, isNewTab, isInternal, config.show_full_url]);
 
    const togglePopover = (p: typeof activePopover) => {
@@ -319,59 +348,79 @@ export const NavBar: React.FC<{ compact?: boolean }> = ({
    return (
       <div
          data-fnx="navbar"
-         className="relative flex w-full items-center gap-1.5 px-2"
-         style={{ height: String(topbarStyle.height || '38px') }}
+         className="relative flex w-full items-center gap-1.5 px-2.5"
+         style={{
+            height: String(topbarStyle.height || UI_DEFAULTS.topbar.height),
+         }}
       >
          {/* Left Nav Buttons */}
-         <div className="flex shrink-0 items-center gap-0.5">
+         <div className="flex shrink-0 items-center gap-1.5">
+            {showVertToggle && onToggleVertHidden && (
+               <button
+                  type="button"
+                  onClick={onToggleVertHidden}
+                  title={
+                     vertHidden
+                        ? translate(zh, 'hud.nav.show_sidebar')
+                        : translate(zh, 'hud.nav.hide_sidebar')
+                  }
+                  className={`flex size-7 cursor-pointer items-center justify-center rounded-(--r-md) transition-colors ${
+                     vertHidden
+                        ? 'text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)'
+                        : 'bg-(--fnx-surface) text-(--fnx-fg) hover:bg-(--fnx-hover)'
+                  }`}
+               >
+                  <PanelLeft className="h-3.5 w-3.5" />
+               </button>
+            )}
             <button
                type="button"
                disabled={!canBack}
                onClick={() => hudIpc({ type: 'GO_BACK' })}
-               title={zh ? '后退 (Alt+←)' : 'Back (Alt+Left)'}
-               className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-(--r-md) text-(--fnx-muted) transition-colors hover:bg-[var(--fnx-hover)] hover:text-(--fnx-fg) disabled:cursor-default disabled:opacity-30"
+               title={translate(zh, 'hud.nav.back_alt_left')}
+               className="flex size-7 cursor-pointer items-center justify-center rounded-(--r-md) text-(--fnx-muted) transition-colors hover:bg-(--fnx-hover) hover:text-(--fnx-fg) disabled:cursor-default disabled:opacity-30"
             >
-               <ArrowLeft className="h-3.5 w-3.5" />
+               <ChevronLeft className="size-4.5" />
             </button>
             <button
                type="button"
                disabled={!canForward}
                onClick={() => hudIpc({ type: 'GO_FORWARD' })}
-               title={zh ? '前进 (Alt+→)' : 'Forward (Alt+Right)'}
-               className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-(--r-md) text-(--fnx-muted) transition-colors hover:bg-[var(--fnx-hover)] hover:text-(--fnx-fg) disabled:cursor-default disabled:opacity-30"
+               title={translate(zh, 'hud.nav.forward_alt_right')}
+               className="flex size-7 cursor-pointer items-center justify-center rounded-(--r-md) text-(--fnx-muted) transition-colors hover:bg-(--fnx-hover) hover:text-(--fnx-fg) disabled:cursor-default disabled:opacity-30"
             >
-               <ArrowRight className="h-3.5 w-3.5" />
+               <ChevronRight className="size-4.5" />
             </button>
             <button
                type="button"
                onClick={() => hudIpc({ type: 'RELOAD' })}
-               title={zh ? '刷新 (Ctrl+R)' : 'Reload (Ctrl+R)'}
-               className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-(--r-md) text-(--fnx-muted) transition-colors hover:bg-[var(--fnx-hover)] hover:text-(--fnx-fg)"
+               title={translate(zh, 'hud.nav.reload_ctrl_r')}
+               className="flex size-7 cursor-pointer items-center justify-center rounded-(--r-md) text-(--fnx-muted) transition-colors hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
             >
-               <RotateCw className="h-3.5 w-3.5" />
+               <RotateCw className="size-3.5" />
             </button>
          </div>
 
          {/* Omnibox — borderless at rest, illuminates softly on hover/focus */}
          <div
             className={`relative flex min-w-0 flex-1 items-center ${
-               String(addrStyle.position || 'center') === 'center' && !compact
+               String(addrStyle.position || 'center') === 'center'
                   ? 'justify-center'
                   : 'justify-start'
             }`}
          >
             <div
                data-fnx="omnibox"
-               className={`relative flex w-full items-center gap-1.5 rounded-(--r-md) border px-2.5 transition-all duration-150 ${
+               className={`relative flex w-full items-center gap-1.5 rounded-(--r-md) border px-1 transition-all duration-150 mx-1.5 ${
                   omniboxFocused
-                     ? 'border-(--fnx-accent)/75 bg-(--fnx-surface) shadow-xs ring-2 ring-(--fnx-accent)/18'
-                     : 'border-transparent bg-(--fnx-surface)/75 hover:border-[var(--fnx-hairline)] hover:bg-(--fnx-surface)'
+                     ? 'border-(--fnx-accent)/75 bg-(--fnx-surface) shadow-xs ring-1 ring-(--fnx-accent)/20'
+                     : 'border-transparent bg-(--fnx-surface)/75 hover:border-(--fnx-hairline) hover:bg-(--fnx-surface)'
                }`}
                style={{
-                  height: String(addrStyle.height || '28px'),
-                  maxWidth: compact
-                     ? '380px'
-                     : String(addrStyle.mode === 'pill' ? '620px' : '740px'),
+                  height: String(
+                     addrStyle.height || UI_DEFAULTS.address_bar.height,
+                  ),
+                  maxWidth: '100%',
                }}
             >
                {/* Lock / Site Info */}
@@ -379,15 +428,15 @@ export const NavBar: React.FC<{ compact?: boolean }> = ({
                   <button
                      type="button"
                      onClick={() => togglePopover('site_info')}
-                     title={zh ? '站点信息与权限' : 'Site info & permissions'}
-                     className="flex h-5.5 w-5.5 shrink-0 cursor-pointer items-center justify-center rounded text-(--fnx-muted) hover:bg-[var(--fnx-hover)] hover:text-(--fnx-fg)"
+                     title={translate(zh, 'hud.nav.site_info_permissions')}
+                     className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
                   >
                      {isInternal ? (
-                        <Sparkles className="h-3 w-3 text-(--fnx-accent)" />
+                        <Sparkles className="size-3.5 text-(--fnx-accent)" />
                      ) : isHttps ? (
-                        <Lock className="h-3 w-3 text-[#34d399]" />
+                        <Lock className="size-3.5 text-[#34d399]" />
                      ) : (
-                        <Globe className="h-3 w-3" />
+                        <Globe className="size-3.5" />
                      )}
                   </button>
                )}
@@ -429,11 +478,11 @@ export const NavBar: React.FC<{ compact?: boolean }> = ({
                      }
                   }}
                   placeholder={
-                     zh ? '搜索或输入网址' : 'Search or enter address'
+                     translate(zh, 'hud.nav.search_or_enter_address')
                   }
                   spellCheck={false}
                   autoComplete="off"
-                  className="min-w-0 flex-1 bg-transparent text-[12.5px] text-(--fnx-fg) placeholder:text-(--fnx-muted) outline-none"
+                  className="min-w-0 flex-1 bg-transparent text-xs text-(--fnx-fg) placeholder:text-(--fnx-muted) outline-none"
                />
 
                {/* Active Contextual Mode pill (only shown when explicitly locked to a named mode) */}
@@ -444,9 +493,16 @@ export const NavBar: React.FC<{ compact?: boolean }> = ({
                   !omniboxFocused && (
                      <button
                         type="button"
-                        onClick={() => togglePopover('mode')}
+                        onClick={(e) => {
+                           setPopoverAnchorRight(
+                              Math.round(
+                                 e.currentTarget.getBoundingClientRect().right,
+                              ),
+                           );
+                           togglePopover('mode');
+                        }}
                         className="hidden shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[var(--fnx-border-hover)] bg-[var(--fnx-elevated)] px-2 py-0.5 text-[10.5px] font-medium text-(--fnx-secondary) hover:text-(--fnx-fg) sm:inline-flex"
-                        title={zh ? '切换场景模式' : 'Switch Contextual Mode'}
+                        title={translate(zh, 'hud.nav.switch_contextual_mode')}
                      >
                         <span>
                            {zh
@@ -455,6 +511,29 @@ export const NavBar: React.FC<{ compact?: boolean }> = ({
                         </span>
                      </button>
                   )}
+
+               {/* Per-site / Page Zoom Pill */}
+               {!omniboxFocused && zoomInfo.pct !== 100 && (
+                  <button
+                     type="button"
+                     onClick={(e) => {
+                        setPopoverAnchorRight(
+                           Math.round(
+                              e.currentTarget.getBoundingClientRect().right,
+                           ),
+                        );
+                        togglePopover('zoom');
+                     }}
+                     title={translate(zh, 'hud.nav.page_zoom')}
+                     className={`inline-flex h-5.5 shrink-0 cursor-pointer items-center rounded-(--r-sm) border px-1.5 font-mono text-[10.5px] font-medium tabular-nums transition-colors ${
+                        activePopover === 'zoom'
+                           ? 'border-(--fnx-accent)/50 bg-(--fnx-accent-bg) text-(--fnx-accent)'
+                           : 'border-(--fnx-hairline-hover) bg-(--fnx-panel)/80 text-(--fnx-secondary) hover:border-(--fnx-accent)/40 hover:text-(--fnx-fg)'
+                     }`}
+                  >
+                     {zoomInfo.pct}%
+                  </button>
+               )}
 
                {/* Copy URL & Star Bookmark */}
                {!omniboxFocused && !isNewTab && (
@@ -466,10 +545,10 @@ export const NavBar: React.FC<{ compact?: boolean }> = ({
                               navigator.clipboard
                                  ?.writeText(curUrl)
                                  .catch(() => {});
-                              showToast(zh ? '已复制当前网址' : 'Copied URL');
+                              showToast(translate(zh, 'hud.nav.copied_url'));
                            }}
-                           title={zh ? '复制链接' : 'Copy URL'}
-                           className="flex h-5.5 w-5.5 cursor-pointer items-center justify-center rounded text-(--fnx-muted) hover:bg-[var(--fnx-hover)] hover:text-(--fnx-fg)"
+                           title={translate(zh, 'hud.nav.copy_url')}
+                           className="flex h-5.5 w-5.5 cursor-pointer items-center justify-center rounded text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
                         >
                            <Copy className="h-3 w-3" />
                         </button>
@@ -486,21 +565,17 @@ export const NavBar: React.FC<{ compact?: boolean }> = ({
                            }
                            title={
                               isBookmarked
-                                 ? zh
-                                    ? '移出书签'
-                                    : 'Remove bookmark'
-                                 : zh
-                                   ? '添加书签 (Ctrl+D)'
-                                   : 'Bookmark page (Ctrl+D)'
+                                 ? translate(zh, 'hud.nav.remove_bookmark')
+                                 : translate(zh, 'hud.nav.bookmark_page_ctrl_d')
                            }
-                           className={`flex h-5.5 w-5.5 cursor-pointer items-center justify-center rounded hover:bg-[var(--fnx-hover)] ${
+                           className={`flex size-6 cursor-pointer items-center justify-center rounded-md hover:bg-(--fnx-hover) ${
                               isBookmarked
                                  ? 'text-[#fbbf24]'
                                  : 'text-(--fnx-muted) hover:text-(--fnx-fg)'
                            }`}
                         >
                            <Star
-                              className={`h-3 w-3 ${isBookmarked ? 'fill-current' : ''}`}
+                              className={`size-3.5 ${isBookmarked ? 'fill-current' : ''}`}
                            />
                         </button>
                      )}
@@ -514,8 +589,8 @@ export const NavBar: React.FC<{ compact?: boolean }> = ({
                      data-hud-radius="12"
                      className={`absolute left-0 right-0 z-50 max-h-[360px] overflow-y-auto rounded-(--r-lg) border border-[var(--fnx-border-hover)] bg-(--fnx-panel) p-1.5 shadow-2xl ${
                         dockBottom
-                           ? 'bottom-[calc(100%+6px)]'
-                           : 'top-[calc(100%+6px)]'
+                           ? 'fnx-anim-pop-up bottom-[calc(100%+6px)]'
+                           : 'fnx-anim-pop top-[calc(100%+6px)]'
                      }`}
                   >
                      {suggestions.map((s, idx) => (
@@ -529,8 +604,8 @@ export const NavBar: React.FC<{ compact?: boolean }> = ({
                            onMouseEnter={() => setSelIdx(idx)}
                            className={`flex w-full cursor-pointer items-center gap-2.5 rounded-(--r-md) px-2.5 py-2 text-left transition-colors ${
                               idx === selIdx
-                                 ? 'bg-[var(--fnx-hover)] text-(--fnx-fg)'
-                                 : 'text-(--fnx-secondary) hover:bg-[var(--fnx-hover)]'
+                                 ? 'bg-(--fnx-hover) text-(--fnx-fg)'
+                                 : 'text-(--fnx-secondary) hover:bg-(--fnx-hover)'
                            }`}
                         >
                            {s.url ? (
@@ -562,7 +637,7 @@ export const NavBar: React.FC<{ compact?: boolean }> = ({
          </div>
 
          {/* Right Toolbar */}
-         <div className="flex shrink-0 items-center gap-0.5">
+         <div className="flex shrink-0 items-center gap-1.5">
             {pinnedChromeExts.map((ext) => (
                <button
                   key={ext.id}
@@ -574,16 +649,16 @@ export const NavBar: React.FC<{ compact?: boolean }> = ({
                         hudIpc({ type: 'OPEN_CHROME_EXT_OPTIONS', id: ext.id });
                   }}
                   title={ext.name}
-                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-(--r-md) hover:bg-[var(--fnx-hover)]"
+                  className="flex size-7 cursor-pointer items-center justify-center rounded-(--r-md) hover:bg-(--fnx-hover)"
                >
                   {ext.icon_data_url ? (
                      <img
                         src={ext.icon_data_url}
                         alt=""
-                        className="h-4 w-4 rounded-xs"
+                        className="size-4 rounded-xs"
                      />
                   ) : (
-                     <Puzzle className="h-3.5 w-3.5 text-(--fnx-accent)" />
+                     <Puzzle className="size-4 text-(--fnx-accent)" />
                   )}
                </button>
             ))}
@@ -600,30 +675,76 @@ export const NavBar: React.FC<{ compact?: boolean }> = ({
                               url: 'fynexo://settings#sec-passwords',
                            })
                         }
-                        title={zh ? '密码保险库' : 'Password Vault'}
-                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-(--r-md) text-(--fnx-secondary) hover:bg-[var(--fnx-hover)] hover:text-(--fnx-fg)"
+                        title={translate(zh, 'hud.nav.password_vault')}
+                        className="flex size-7 cursor-pointer items-center justify-center rounded-(--r-md) text-(--fnx-secondary) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
                      >
-                        <KeyRound className="h-3.5 w-3.5" />
+                        <KeyRound className="size-3.5" />
                      </button>
                   );
                }
                if (key === 'downloads' && showDlBtn) {
+                  const ringCirc = 62.83;
+                  const dlPctLabel =
+                     dlProgress !== null
+                        ? ` (${Math.round(dlProgress * 100)}%)`
+                        : '';
                   return (
                      <button
                         key={key}
                         type="button"
                         onClick={() => togglePopover('downloads')}
-                        title={zh ? '下载 (Ctrl+J)' : 'Downloads (Ctrl+J)'}
-                        className={`relative flex h-7 w-7 cursor-pointer items-center justify-center rounded-(--r-md) transition-colors ${
+                        title={`${translate(zh, 'hud.nav.downloads_ctrl_j')}${activeDlCount > 0 ? dlPctLabel : ''}`}
+                        className={`relative flex size-7 cursor-pointer items-center justify-center rounded-(--r-md) transition-colors ${
                            activePopover === 'downloads'
-                              ? 'bg-[var(--fnx-accent-bg)] text-(--fnx-accent)'
-                              : 'text-(--fnx-secondary) hover:bg-[var(--fnx-hover)] hover:text-(--fnx-fg)'
+                              ? 'bg-(--fnx-accent-bg) text-(--fnx-accent)'
+                              : activeDlCount > 0
+                                ? 'text-(--fnx-accent) hover:bg-(--fnx-hover)'
+                                : 'text-(--fnx-secondary) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)'
                         }`}
                      >
-                        <Download className="h-3.5 w-3.5" />
                         {activeDlCount > 0 && (
-                           <span className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-(--fnx-accent)" />
+                           <svg
+                              viewBox="0 0 24 24"
+                              className={`pointer-events-none absolute inset-0.5 size-6 ${
+                                 dlProgress === null ? 'animate-spin' : ''
+                              }`}
+                              aria-hidden="true"
+                           >
+                              <circle
+                                 cx="12"
+                                 cy="12"
+                                 r="10"
+                                 fill="none"
+                                 stroke="currentColor"
+                                 strokeOpacity="0.18"
+                                 strokeWidth="1.9"
+                              />
+                              <circle
+                                 cx="12"
+                                 cy="12"
+                                 r="10"
+                                 fill="none"
+                                 stroke="var(--fnx-accent)"
+                                 strokeWidth="2"
+                                 strokeLinecap="round"
+                                 strokeDasharray={
+                                    dlProgress !== null
+                                       ? `${ringCirc}`
+                                       : '18 45'
+                                 }
+                                 strokeDashoffset={
+                                    dlProgress !== null
+                                       ? ringCirc * (1 - dlProgress)
+                                       : 0
+                                 }
+                                 transform="rotate(-90 12 12)"
+                                 className="transition-[stroke-dashoffset] duration-200"
+                              />
+                           </svg>
                         )}
+                        <Download
+                           className={activeDlCount > 0 ? 'size-3' : 'size-3.5'}
+                        />
                      </button>
                   );
                }
@@ -633,14 +754,14 @@ export const NavBar: React.FC<{ compact?: boolean }> = ({
                         key={key}
                         type="button"
                         onClick={() => togglePopover('extensions')}
-                        title={zh ? '扩展与模块' : 'Extensions'}
-                        className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-(--r-md) transition-colors ${
+                        title={translate(zh, 'hud.nav.extensions')}
+                        className={`flex size-7 cursor-pointer items-center justify-center rounded-(--r-md) transition-colors ${
                            activePopover === 'extensions'
-                              ? 'bg-[var(--fnx-accent-bg)] text-(--fnx-accent)'
-                              : 'text-(--fnx-secondary) hover:bg-[var(--fnx-hover)] hover:text-(--fnx-fg)'
+                              ? 'bg-(--fnx-accent-bg) text-(--fnx-accent)'
+                              : 'text-(--fnx-secondary) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)'
                         }`}
                      >
-                        <Puzzle className="h-3.5 w-3.5" />
+                        <Puzzle className="size-3.5" />
                      </button>
                   );
                }
@@ -650,18 +771,18 @@ export const NavBar: React.FC<{ compact?: boolean }> = ({
                         key={key}
                         type="button"
                         onClick={() => togglePopover('shield')}
-                        title={zh ? '广告拦截与安全护盾' : 'Adblock Shield'}
-                        className={`relative flex h-7 w-7 cursor-pointer items-center justify-center rounded-(--r-md) transition-colors ${
+                        title={translate(zh, 'hud.nav.adblock_shield')}
+                        className={`relative flex size-7 cursor-pointer items-center justify-center rounded-(--r-md) transition-colors ${
                            activePopover === 'shield'
-                              ? 'bg-[var(--fnx-accent-bg)] text-(--fnx-accent)'
+                              ? 'bg-(--fnx-accent-bg) text-(--fnx-accent)'
                               : config.adblock !== false
-                                ? 'text-(--fnx-secondary) hover:bg-[var(--fnx-hover)] hover:text-(--fnx-fg)'
-                                : 'text-(--fnx-muted) opacity-60 hover:bg-[var(--fnx-hover)]'
+                                ? 'text-(--fnx-secondary) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)'
+                                : 'text-(--fnx-muted) opacity-60 hover:bg-(--fnx-hover)'
                         }`}
                      >
-                        <Shield className="h-3.5 w-3.5" />
+                        <Shield className="size-3.5" />
                         {blockedCount > 0 && (
-                           <span className="absolute -top-0.5 -right-0.5 rounded-full bg-(--fnx-accent) px-1 font-mono text-[9px] leading-[13px] text-[var(--fnx-on-accent)]">
+                           <span className="absolute -top-0.5 -right-0.5 rounded-full bg-(--fnx-accent) px-1 font-mono text-[9px] leading-3.5 text-[var(--fnx-on-accent)]">
                               {blockedCount > 99 ? '99+' : blockedCount}
                            </span>
                         )}
@@ -674,14 +795,14 @@ export const NavBar: React.FC<{ compact?: boolean }> = ({
                         key={key}
                         type="button"
                         onClick={() => setSidePanelOpen((v) => !v)}
-                        title={zh ? '侧边栏 (Alt+S)' : 'Side Panel (Alt+S)'}
-                        className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-(--r-md) transition-colors ${
+                        title={translate(zh, 'hud.nav.side_panel_alt_s')}
+                        className={`flex size-7 cursor-pointer items-center justify-center rounded-(--r-md) transition-colors ${
                            sidePanelOpen
-                              ? 'bg-[var(--fnx-accent-bg)] text-(--fnx-accent)'
-                              : 'text-(--fnx-secondary) hover:bg-[var(--fnx-hover)] hover:text-(--fnx-fg)'
+                              ? 'bg-(--fnx-accent-bg) text-(--fnx-accent)'
+                              : 'text-(--fnx-secondary) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)'
                         }`}
                      >
-                        <PanelRight className="h-3.5 w-3.5" />
+                        <PanelRight className="size-3.5" />
                      </button>
                   );
                }
@@ -691,14 +812,14 @@ export const NavBar: React.FC<{ compact?: boolean }> = ({
                         key={key}
                         type="button"
                         onClick={() => hudIpc({ type: 'TOGGLE_SPLIT_VIEW' })}
-                        title={zh ? '分屏视图' : 'Split View'}
-                        className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-(--r-md) transition-colors ${
+                        title={translate(zh, 'hud.nav.split_view')}
+                        className={`flex size-7 cursor-pointer items-center justify-center rounded-(--r-md) transition-colors ${
                            splitTabId > 0
-                              ? 'bg-[var(--fnx-accent-bg)] text-(--fnx-accent)'
-                              : 'text-(--fnx-secondary) hover:bg-[var(--fnx-hover)] hover:text-(--fnx-fg)'
+                              ? 'bg-(--fnx-accent-bg) text-(--fnx-accent)'
+                              : 'text-(--fnx-secondary) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)'
                         }`}
                      >
-                        <Columns2 className="h-3.5 w-3.5" />
+                        <SquareSplitHorizontal className="size-3.5" />
                      </button>
                   );
                }
@@ -709,14 +830,14 @@ export const NavBar: React.FC<{ compact?: boolean }> = ({
             <button
                type="button"
                onClick={() => togglePopover('main_menu')}
-               title={zh ? '主菜单' : 'Main menu'}
-               className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-(--r-md) transition-colors ${
+               title={translate(zh, 'hud.nav.main_menu')}
+               className={`flex size-7 cursor-pointer items-center justify-center rounded-(--r-md) transition-colors ${
                   activePopover === 'main_menu'
-                     ? 'bg-[var(--fnx-accent-bg)] text-(--fnx-accent)'
-                     : 'text-(--fnx-secondary) hover:bg-[var(--fnx-hover)] hover:text-(--fnx-fg)'
+                     ? 'bg-(--fnx-accent-bg) text-(--fnx-accent)'
+                     : 'text-(--fnx-secondary) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)'
                }`}
             >
-               <MoreVertical className="h-3.5 w-3.5" />
+               <MoreVertical className="size-3.5" />
             </button>
          </div>
       </div>

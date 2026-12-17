@@ -5,20 +5,29 @@ import type { AppConfig, ComponentStyles, DownloadItem, ModeProfile } from '@/li
 import type {
   ActiveModal,
   ActivePopover,
+  AutofillProfileSummary,
+  BookmarkBarContextMenuState,
+  BookmarkContextMenuState,
+  BookmarkFolderContextMenuState,
+  BookmarkModalState,
   HoverTabCardState,
   HudBootPayload,
   HudPerfStats,
   HudRegionRect,
+  OtherWindowItem,
   PageBlockedHostsData,
+  PageContextMenuState,
   PageMetaData,
   PopupBlockedPayload,
   SiteCookieItem,
   TabContextMenuState,
   TabItem,
+  TabPreviewInfo,
   TabState,
   VaultMatchPayload,
   VaultSavePromptPayload,
 } from './types';
+import { translate } from '@/lib/i18n';
 
 function getIpcToken(): string {
   return String((window as unknown as Record<string, unknown>).__FNX_IPC_TOKEN__ || '');
@@ -85,6 +94,45 @@ export function resolveActiveMode(config: AppConfig, url: string): ModeProfile |
   return null;
 }
 
+export function resolveEffectiveZoom(
+  config: AppConfig,
+  url: string,
+): { zoom: number; pct: number; host: string; isOverride: boolean } {
+  const defaultZoom = Number(config.default_zoom) > 0 ? Number(config.default_zoom) : 1.0;
+  let host = '';
+  const trimmed = (url || '').trim();
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const u = new URL(trimmed);
+      const hn = u.hostname.toLowerCase();
+      if (hn && hn !== 'fynexo.localhost') {
+        const isLocal =
+          hn === 'localhost' ||
+          hn === '[::1]' ||
+          hn === '::1' ||
+          hn.startsWith('127.') ||
+          hn.startsWith('10.') ||
+          hn.startsWith('192.168.');
+        const port = u.port || '';
+        host = port && (isLocal || (port !== '80' && port !== '443')) ? `${hn}:${port}` : hn;
+      }
+    } catch {
+      host = '';
+    }
+  }
+  if (host && config.site_overrides) {
+    for (const [k, ov] of Object.entries(config.site_overrides)) {
+      if (k.toLowerCase() === host && ov && typeof ov === 'object') {
+        const z = Number((ov as Record<string, unknown>).zoom);
+        if (Number.isFinite(z) && z >= 0.5 && z <= 2.5) {
+          return { zoom: z, pct: Math.round(z * 100), host, isOverride: true };
+        }
+      }
+    }
+  }
+  return { zoom: defaultZoom, pct: Math.round(defaultZoom * 100), host, isOverride: false };
+}
+
 export interface HudContextValue {
   boot: HudBootPayload;
   config: AppConfig;
@@ -103,6 +151,10 @@ export interface HudContextValue {
   splitTabId: number;
   splitRatio: number;
   setSplitRatioLocal: (ratio: number) => void;
+  devtoolsOpen: boolean;
+  devtoolsDockSide: 'right' | 'bottom';
+  devtoolsRatio: number;
+  setDevtoolsRatioLocal: (ratio: number) => void;
   pageBlocked: PageBlockedHostsData;
   pageMeta: PageMetaData;
   siteCookies: SiteCookieItem[];
@@ -110,6 +162,9 @@ export interface HudContextValue {
   perfStats: HudPerfStats | null;
   vaultMatches: VaultMatchPayload | null;
   clearVaultMatches: () => void;
+  autofillProfiles: AutofillProfileSummary[] | null;
+  clearAutofillProfiles: () => void;
+  otherWindows: OtherWindowItem[];
   vaultSavePrompt: VaultSavePromptPayload | null;
   clearVaultSavePrompt: () => void;
   popupBlocked: PopupBlockedPayload | null;
@@ -120,6 +175,8 @@ export interface HudContextValue {
   setOpenFolderName: (f: string | null) => void;
   folderAnchorX: number;
   setFolderAnchorX: (x: number) => void;
+  popoverAnchorRight: number;
+  setPopoverAnchorRight: (x: number) => void;
   activeModal: ActiveModal;
   setActiveModal: (m: ActiveModal) => void;
   sidePanelOpen: boolean;
@@ -132,8 +189,19 @@ export interface HudContextValue {
   focusOmnibox: () => void;
   tabCtxMenu: TabContextMenuState | null;
   setTabCtxMenu: (s: TabContextMenuState | null) => void;
+  pageCtxMenu: PageContextMenuState | null;
+  setPageCtxMenu: (s: PageContextMenuState | null) => void;
+  bmCtxMenu: BookmarkContextMenuState | null;
+  setBmCtxMenu: (s: BookmarkContextMenuState | null) => void;
+  bmFolderCtxMenu: BookmarkFolderContextMenuState | null;
+  setBmFolderCtxMenu: (s: BookmarkFolderContextMenuState | null) => void;
+  bmBarCtxMenu: BookmarkBarContextMenuState | null;
+  setBmBarCtxMenu: (s: BookmarkBarContextMenuState | null) => void;
+  bmModal: BookmarkModalState | null;
+  setBmModal: (m: BookmarkModalState | null) => void;
   hoverCard: HoverTabCardState | null;
   setHoverCard: (s: HoverTabCardState | null) => void;
+  tabPreviews: Record<number, TabPreviewInfo>;
   toast: { msg: string; visible: boolean };
   showToast: (msg: string) => void;
   dismissAllOverlays: () => void;
@@ -162,6 +230,9 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [downloads, setDownloads] = useState<DownloadItem[]>(() => parseBoot().downloads ?? []);
   const [splitTabId, setSplitTabId] = useState(0);
   const [splitRatio, setSplitRatioLocal] = useState(0.5);
+  const [devtoolsOpen, setDevtoolsOpen] = useState(false);
+  const [devtoolsDockSide, setDevtoolsDockSide] = useState<'right' | 'bottom'>('right');
+  const [devtoolsRatio, setDevtoolsRatioLocal] = useState(0.38);
   const [pageBlocked, setPageBlocked] = useState<PageBlockedHostsData>({});
   const [pageMeta, setPageMeta] = useState<PageMetaData>({});
   const [siteCookies, setSiteCookies] = useState<SiteCookieItem[]>([]);
@@ -171,19 +242,28 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
   const [perfStats, setPerfStats] = useState<HudPerfStats | null>(null);
   const [vaultMatches, setVaultMatches] = useState<VaultMatchPayload | null>(null);
+  const [autofillProfiles, setAutofillProfiles] = useState<AutofillProfileSummary[] | null>(null);
+  const [otherWindows, setOtherWindows] = useState<OtherWindowItem[]>([]);
   const [vaultSavePrompt, setVaultSavePrompt] = useState<VaultSavePromptPayload | null>(null);
   const [popupBlocked, setPopupBlocked] = useState<PopupBlockedPayload | null>(null);
 
   const [activePopover, setActivePopover] = useState<ActivePopover>(null);
   const [openFolderName, setOpenFolderName] = useState<string | null>(null);
   const [folderAnchorX, setFolderAnchorX] = useState(120);
+  const [popoverAnchorRight, setPopoverAnchorRight] = useState(0);
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [sidePanelOpen, setSidePanelOpen] = useState(false);
   const [sidePanelTab, setSidePanelTab] = useState<'notes' | 'reading' | 'bookmarks' | 'history' | 'web'>('notes');
   const [omniboxFocused, setOmniboxFocused] = useState(false);
   const [omniboxTriggerSeq, setOmniboxTriggerSeq] = useState(0);
   const [tabCtxMenu, setTabCtxMenu] = useState<TabContextMenuState | null>(null);
+  const [pageCtxMenu, setPageCtxMenu] = useState<PageContextMenuState | null>(null);
+  const [bmCtxMenu, setBmCtxMenu] = useState<BookmarkContextMenuState | null>(null);
+  const [bmFolderCtxMenu, setBmFolderCtxMenu] = useState<BookmarkFolderContextMenuState | null>(null);
+  const [bmBarCtxMenu, setBmBarCtxMenu] = useState<BookmarkBarContextMenuState | null>(null);
+  const [bmModal, setBmModal] = useState<BookmarkModalState | null>(null);
   const [hoverCard, setHoverCard] = useState<HoverTabCardState | null>(null);
+  const [tabPreviews, setTabPreviews] = useState<Record<number, TabPreviewInfo>>({});
 
   const [toast, setToast] = useState<{ msg: string; visible: boolean }>({ msg: '', visible: false });
   const toastTimerRef = useRef<number | null>(null);
@@ -219,6 +299,11 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setOpenFolderName(null);
     setActiveModal(null);
     setTabCtxMenu(null);
+    setPageCtxMenu(null);
+    setBmCtxMenu(null);
+    setBmFolderCtxMenu(null);
+    setBmBarCtxMenu(null);
+    setBmModal(null);
     setHoverCard(null);
     setOmniboxFocused(false);
   }, []);
@@ -227,6 +312,10 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setActivePopover(null);
     setActiveModal(null);
     setTabCtxMenu(null);
+    setBmCtxMenu(null);
+    setBmFolderCtxMenu(null);
+    setBmBarCtxMenu(null);
+    setBmModal(null);
     setOmniboxFocused(true);
     setOmniboxTriggerSeq((s) => s + 1);
   }, []);
@@ -308,7 +397,7 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (tbRect) {
       regions.push(tbRect);
     } else if (isFullscreen || autoHide) {
-      regions.push({ x: 0, y: dockBottom ? Math.max(0, vh - 4) : 0, w: vw, h: 4, r: 0 });
+      regions.push({ x: 0, y: dockBottom ? Math.max(0, vh - 6) : 0, w: vw, h: 6, r: 0 });
     }
     if (vertRect) regions.push(vertRect);
     if (spRect) regions.push(spRect);
@@ -333,6 +422,11 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       activePopover !== null ||
       activeModal !== null ||
       tabCtxMenu !== null ||
+      pageCtxMenu !== null ||
+      bmCtxMenu !== null ||
+      bmFolderCtxMenu !== null ||
+      bmBarCtxMenu !== null ||
+      bmModal !== null ||
       omniboxFocused
     ) {
       has_overlay = true;
@@ -355,6 +449,11 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     activePopover,
     activeModal,
     tabCtxMenu,
+    pageCtxMenu,
+    bmCtxMenu,
+    bmFolderCtxMenu,
+    bmBarCtxMenu,
+    bmModal,
     omniboxFocused,
   ]);
 
@@ -379,13 +478,22 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     sidePanelOpen,
     omniboxFocused,
     tabCtxMenu,
+    pageCtxMenu,
+    bmCtxMenu,
+    bmFolderCtxMenu,
+    bmBarCtxMenu,
+    bmModal,
     hoverCard,
     toast.visible,
     splitTabId,
     splitRatio,
+    devtoolsOpen,
+    devtoolsDockSide,
+    devtoolsRatio,
     isFullscreen,
     fullscreenPeek,
     vaultMatches,
+    autofillProfiles,
     vaultSavePrompt,
     popupBlocked,
     styles,
@@ -399,13 +507,16 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       requestLayoutSync();
     };
     window.addEventListener('resize', onResize);
+    const onAnimEnd = () => requestLayoutSync();
     const mo = new MutationObserver(() => requestLayoutSync());
     const rootEl = document.getElementById('root');
     if (rootEl) {
       mo.observe(rootEl, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'data-hud-region'] });
+      rootEl.addEventListener('animationend', onAnimEnd);
     }
     return () => {
       window.removeEventListener('resize', onResize);
+      if (rootEl) rootEl.removeEventListener('animationend', onAnimEnd);
       mo.disconnect();
     };
   }, [requestLayoutSync]);
@@ -503,6 +614,14 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (Number.isFinite(r) && r >= 0.2 && r <= 0.8) setSplitRatioLocal(r);
     });
 
+    expose('__fynexo_set_devtools_state__', (open, side, ratio) => {
+      setDevtoolsOpen(Boolean(open));
+      const s = String(side || 'right').toLowerCase();
+      setDevtoolsDockSide(s === 'bottom' ? 'bottom' : 'right');
+      const r = Number(ratio);
+      if (Number.isFinite(r) && r >= 0.2 && r <= 0.72) setDevtoolsRatioLocal(r);
+    });
+
     expose('__fynexo_on_search_suggestions__', (data) => {
       if (data && typeof data === 'object') {
         const d = data as { req_id?: number; suggestions?: string[]; items?: string[] };
@@ -517,6 +636,55 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     expose('__fynexo_on_resource_stats__', (stats) => {
       if (stats && typeof stats === 'object') setPerfStats(stats as HudPerfStats);
+    });
+
+    expose('__fynexo_on_tab_preview__', (data) => {
+      if (data && typeof data === 'object') {
+        const info = data as TabPreviewInfo;
+        const tid = Number(info.tab_id);
+        if (!tid) return;
+        setTabPreviews((prev) => {
+          const existing = prev[tid];
+          return {
+            ...prev,
+            [tid]: {
+              ...existing,
+              ...info,
+              tab_id: tid,
+              image_data_url:
+                info.image_data_url !== undefined && info.image_data_url !== null
+                  ? info.image_data_url
+                  : existing?.image_data_url ?? null,
+            },
+          };
+        });
+      }
+    });
+
+    expose('__fynexo_on_page_context_menu__', (data) => {
+      if (data && typeof data === 'object') {
+        const d = data as Partial<PageContextMenuState>;
+        setActivePopover(null);
+        setActiveModal(null);
+        setTabCtxMenu(null);
+        setBmCtxMenu(null);
+        setBmFolderCtxMenu(null);
+        setBmBarCtxMenu(null);
+        setHoverCard(null);
+        setOmniboxFocused(false);
+        setPageCtxMenu({
+          tab_id: Number(d.tab_id) || 0,
+          x: Number(d.x) || 40,
+          y: Number(d.y) || 80,
+          kind: String(d.kind || 'page'),
+          is_editable: Boolean(d.is_editable),
+          link_uri: String(d.link_uri || ''),
+          link_text: String(d.link_text || ''),
+          source_uri: String(d.source_uri || ''),
+          selection_text: String(d.selection_text || ''),
+          page_uri: String(d.page_uri || ''),
+        });
+      }
     });
 
     expose('__fynexo_on_site_cookies__', (data) => {
@@ -557,6 +725,18 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     expose('__fynexo_vault_prompt_save__', (data) => {
       if (data && typeof data === 'object') setVaultSavePrompt(data as VaultSavePromptPayload);
+    });
+
+    expose('__fynexo_autofill_profiles__', (data) => {
+      if (Array.isArray(data) && data.length > 0) {
+        setAutofillProfiles(data as AutofillProfileSummary[]);
+      } else {
+        setAutofillProfiles(null);
+      }
+    });
+
+    expose('__fynexo_on_windows_list__', (data) => {
+      if (Array.isArray(data)) setOtherWindows(data as OtherWindowItem[]);
     });
 
     expose('__fynexo_popup_blocked__', (data) => {
@@ -631,7 +811,7 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         case 'copy_url':
           if (activeTab?.url) {
             navigator.clipboard?.writeText(activeTab.url).catch(() => {});
-            showToast(zh ? '已复制当前网址' : 'Copied URL');
+            showToast(translate(zh, 'hud.hudcontext.copied_url'));
           }
           break;
         case 'capture_screenshot':
@@ -651,13 +831,13 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         case 'send_tab_to_cloud':
           if (activeTab?.url) {
             hudIpc({ type: 'SEND_TAB_TO_CLOUD', title: activeTab.title || activeTab.url, url: activeTab.url });
-            showToast(zh ? '已发送到跨设备云标签' : 'Sent tab to Cloud Sync');
+            showToast(translate(zh, 'hud.hudcontext.sent_tab_to_cloud_sync'));
           }
           break;
         case 'add_reading_list':
           if (activeTab?.url) {
             hudIpc({ type: 'ADD_READING_LIST', title: activeTab.title || activeTab.url, url: activeTab.url });
-            showToast(zh ? '已添加到稍后阅读' : 'Added to Reading List');
+            showToast(translate(zh, 'hud.hudcontext.added_to_reading_list'));
           }
           break;
         case 'boss_key':
@@ -683,7 +863,7 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         case 'force_dark': {
           const next = !config.force_dark;
           hudIpc({ type: 'PATCH_HUD_PREFS', force_dark: next });
-          showToast(next ? (zh ? '已开启智能夜间模式' : 'Smart Force Dark enabled') : (zh ? '已关闭智能夜间模式' : 'Smart Force Dark disabled'));
+          showToast(next ? (translate(zh, 'hud.hudcontext.smart_force_dark_enabled')) : (translate(zh, 'hud.hudcontext.smart_force_dark_disabled')));
           break;
         }
         case 'fullscreen_peek':
@@ -706,6 +886,23 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     tabsState.tabs.length,
     zh,
   ]);
+
+  // Fetch live preview & per-tab RAM whenever hovering a tab
+  useEffect(() => {
+    if (!hoverCard) return;
+    hudIpc({ type: 'GET_TAB_PREVIEW', id: hoverCard.tab.id });
+  }, [hoverCard]);
+
+  // Fetch other open windows whenever tab context menu opens
+  useEffect(() => {
+    if (!tabCtxMenu) return;
+    hudIpc({ type: 'LIST_WINDOWS' });
+  }, [tabCtxMenu]);
+
+  // Dismiss stale autofill profile prompt when switching tabs/URLs
+  useEffect(() => {
+    setAutofillProfiles(null);
+  }, [tabsState.active_id, activeTab?.url]);
 
   // Signal Rust on initial boot so tabs & downloads sync immediately
   useEffect(() => {
@@ -731,6 +928,10 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     splitTabId,
     splitRatio,
     setSplitRatioLocal,
+    devtoolsOpen,
+    devtoolsDockSide,
+    devtoolsRatio,
+    setDevtoolsRatioLocal,
     pageBlocked,
     pageMeta,
     siteCookies,
@@ -738,6 +939,9 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     perfStats,
     vaultMatches,
     clearVaultMatches: () => setVaultMatches(null),
+    autofillProfiles,
+    clearAutofillProfiles: () => setAutofillProfiles(null),
+    otherWindows,
     vaultSavePrompt,
     clearVaultSavePrompt: () => setVaultSavePrompt(null),
     popupBlocked,
@@ -748,6 +952,8 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setOpenFolderName,
     folderAnchorX,
     setFolderAnchorX,
+    popoverAnchorRight,
+    setPopoverAnchorRight,
     activeModal,
     setActiveModal,
     sidePanelOpen,
@@ -760,8 +966,19 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     focusOmnibox,
     tabCtxMenu,
     setTabCtxMenu,
+    pageCtxMenu,
+    setPageCtxMenu,
+    bmCtxMenu,
+    setBmCtxMenu,
+    bmFolderCtxMenu,
+    setBmFolderCtxMenu,
+    bmBarCtxMenu,
+    setBmBarCtxMenu,
+    bmModal,
+    setBmModal,
     hoverCard,
     setHoverCard,
+    tabPreviews,
     toast,
     showToast,
     dismissAllOverlays,
