@@ -1,8 +1,9 @@
 import React, { useEffect, useRef } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
 import { Button } from '@/components/Primitives';
-import { sendIpc } from '@/lib/ipc';
+import { getPlatform, sendIpc } from '@/lib/ipc';
 import type { NewTabPrefs } from '@/lib/types';
+import { translate } from '@/lib/i18n';
 
 const WALLPAPER_PRESETS = [
   { zh: '默认纯色', en: 'Minimal', val: '' },
@@ -43,6 +44,7 @@ export const CustomizerPanel: React.FC<CustomizerPanelProps> = ({
     return () => document.removeEventListener('mousedown', onDocClick);
   }, [open, onClose]);
 
+  const isMobile = getPlatform() === 'mobile';
   const curWp = String(nt.background_image || '').trim();
   const curCols = Number(nt.shortcuts_columns) || 0;
   const curAlign = String(nt.content_align || 'center').toLowerCase();
@@ -56,25 +58,25 @@ export const CustomizerPanel: React.FC<CustomizerPanelProps> = ({
     }`;
 
   return (
-    <div ref={wrapRef} data-fnx="newtab-customizer" className="fixed bottom-5 right-5 z-50">
+    <div ref={wrapRef} data-fnx="newtab-customizer" className="fixed bottom-[calc(var(--fnx-host-bottom-offset,0px)+20px)] right-5 z-50">
       {open && (
         <div
           role="dialog"
-          aria-label={zh ? '定制起始页' : 'Customize Start Page'}
-          className="mb-2.5 flex w-[312px] max-w-[calc(100vw-32px)] flex-col gap-3 rounded-[var(--r-xl)] border border-[var(--nt-hairline-hover)] bg-[color-mix(in_srgb,var(--nt-surface)_95%,transparent)] p-3.5 shadow-2xl backdrop-blur-md"
+          aria-label={translate(zh, 'newtab.customizerpanel.customize_start_page')}
+          className="fnx-anim-pop-up mb-2.5 flex w-[312px] max-w-[calc(100vw-32px)] flex-col gap-3 rounded-[var(--r-xl)] border border-[var(--nt-hairline-hover)] bg-[color-mix(in_srgb,var(--nt-surface)_95%,transparent)] p-3.5 shadow-2xl backdrop-blur-md"
         >
           <div className="flex items-center justify-between border-b border-[var(--nt-hairline)] pb-2">
             <span className="text-[var(--t-sm)] font-semibold text-[var(--nt-fg)]">
-              {zh ? '起始页实时定制' : 'Start Page Studio'}
+              {translate(zh, 'newtab.customizerpanel.start_page_studio')}
             </span>
             <Button size="sm" variant="ghost" onClick={() => sendIpc({ type: 'NAVIGATE', url: 'fynexo://settings#sec-styles' })}>
-              {zh ? '完整工作台' : 'Full Studio'}
+              {translate(zh, 'newtab.customizerpanel.full_studio')}
             </Button>
           </div>
 
           <div className="flex flex-col gap-1.5">
             <span className="text-[11px] font-medium text-[var(--nt-dim)]">
-              {zh ? '壁纸与渐变氛围' : 'Wallpaper & Ambience'}
+              {translate(zh, 'newtab.customizerpanel.wallpaper_ambience')}
             </span>
             <div className="flex flex-wrap gap-1">
               {WALLPAPER_PRESETS.map((wp) => (
@@ -91,7 +93,7 @@ export const CustomizerPanel: React.FC<CustomizerPanelProps> = ({
           </div>
 
           <div className="flex items-center justify-between gap-3">
-            <span className="text-[11px] font-medium text-[var(--nt-dim)]">{zh ? '暗度 / 模糊' : 'Dim / Blur'}</span>
+            <span className="text-[11px] font-medium text-[var(--nt-dim)]">{translate(zh, 'newtab.customizerpanel.dim_blur')}</span>
             <div className="flex w-[170px] items-center gap-2">
               <input
                 type="range"
@@ -100,7 +102,7 @@ export const CustomizerPanel: React.FC<CustomizerPanelProps> = ({
                 step={5}
                 value={nt.background_dim ?? 45}
                 onChange={(e) => onPatch({ background_dim: Number(e.target.value) })}
-                title={zh ? '背景暗度 %' : 'Wallpaper dim %'}
+                title={translate(zh, 'newtab.customizerpanel.wallpaper_dim')}
                 className="w-full accent-[var(--nt-accent)] cursor-pointer"
               />
               <input
@@ -110,65 +112,65 @@ export const CustomizerPanel: React.FC<CustomizerPanelProps> = ({
                 step={1}
                 value={nt.background_blur ?? 0}
                 onChange={(e) => onPatch({ background_blur: Number(e.target.value) })}
-                title={zh ? '背景模糊 px' : 'Wallpaper blur px'}
+                title={translate(zh, 'newtab.customizerpanel.wallpaper_blur_px')}
                 className="w-full accent-[var(--nt-accent)] cursor-pointer"
               />
             </div>
           </div>
 
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-medium text-[var(--nt-dim)]">{zh ? '网格列数' : 'Columns'}</span>
+            <span className="text-[11px] font-medium text-[var(--nt-dim)]">{translate(zh, 'newtab.customizerpanel.columns')}</span>
             <div className="flex flex-wrap gap-1">
-              {[0, 3, 4, 5, 6].map((c) => (
+              {(isMobile ? [0, 3, 4] : [0, 3, 4, 5, 6]).map((c) => (
                 <button
                   key={c}
                   type="button"
                   onClick={() => onPatch({ shortcuts_columns: c })}
                   className={chipCls(curCols === c)}
                 >
-                  {c === 0 ? (zh ? '自适应' : 'Auto') : String(c)}
+                  {c === 0 ? (translate(zh, 'newtab.customizerpanel.auto')) : String(c)}
                 </button>
               ))}
             </div>
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <span className="text-[11px] font-medium text-[var(--nt-dim)]">{zh ? '显示模块' : 'Modules'}</span>
+            <span className="text-[11px] font-medium text-[var(--nt-dim)]">{translate(zh, 'newtab.customizerpanel.modules')}</span>
             <div className="flex flex-wrap gap-1">
               <button type="button" onClick={() => onPatch({ show_clock: nt.show_clock === false })} className={chipCls(nt.show_clock !== false)}>
-                {zh ? '时钟' : 'Clock'}
+                {translate(zh, 'newtab.customizerpanel.clock')}
               </button>
               <button type="button" onClick={() => onPatch({ use_24h_clock: nt.use_24h_clock === false })} className={chipCls(nt.use_24h_clock !== false)}>
                 24h
               </button>
               <button type="button" onClick={() => onPatch({ show_greeting: nt.show_greeting === false })} className={chipCls(nt.show_greeting !== false)}>
-                {zh ? '问候' : 'Greeting'}
+                {translate(zh, 'newtab.customizerpanel.greeting')}
               </button>
               <button type="button" onClick={() => onPatch({ show_shortcuts: nt.show_shortcuts === false })} className={chipCls(nt.show_shortcuts !== false)}>
-                {zh ? '常用' : 'Shortcuts'}
+                {translate(zh, 'newtab.customizerpanel.shortcuts')}
               </button>
               <button type="button" onClick={() => onPatch({ show_history: nt.show_history === false })} className={chipCls(nt.show_history !== false)}>
-                {zh ? '最近' : 'Recent'}
+                {translate(zh, 'newtab.customizerpanel.recent')}
               </button>
               <button type="button" onClick={() => onPatch({ show_notes_widget: !nt.show_notes_widget })} className={chipCls(!!nt.show_notes_widget)}>
-                {zh ? '便签' : 'Notes'}
+                {translate(zh, 'newtab.customizerpanel.notes')}
               </button>
               <button type="button" onClick={() => onPatch({ show_pomodoro_widget: !nt.show_pomodoro_widget })} className={chipCls(!!nt.show_pomodoro_widget)}>
-                {zh ? '番茄钟' : 'Timer'}
+                {translate(zh, 'newtab.customizerpanel.timer')}
               </button>
               <button type="button" onClick={() => onPatch({ show_stats_widget: !nt.show_stats_widget })} className={chipCls(!!nt.show_stats_widget)}>
-                {zh ? '盾牌统计' : 'Shield'}
+                {translate(zh, 'newtab.customizerpanel.shield')}
               </button>
             </div>
           </div>
 
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-medium text-[var(--nt-dim)]">{zh ? '内容对齐' : 'Alignment'}</span>
+            <span className="text-[11px] font-medium text-[var(--nt-dim)]">{translate(zh, 'newtab.customizerpanel.alignment')}</span>
             <div className="flex gap-1">
               {([
-                ['top', zh ? '顶部' : 'Top'],
-                ['center', zh ? '居中' : 'Center'],
-                ['bottom', zh ? '底部' : 'Bottom'],
+                ['top', translate(zh, 'newtab.customizerpanel.top')],
+                ['center', translate(zh, 'newtab.customizerpanel.center')],
+                ['bottom', translate(zh, 'newtab.customizerpanel.bottom')],
               ] as const).map(([k, lbl]) => (
                 <button key={k} type="button" onClick={() => onPatch({ content_align: k })} className={chipCls(curAlign === k)}>
                   {lbl}
@@ -178,12 +180,12 @@ export const CustomizerPanel: React.FC<CustomizerPanelProps> = ({
           </div>
 
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-medium text-[var(--nt-dim)]">{zh ? '快捷图标' : 'Tile Icons'}</span>
+            <span className="text-[11px] font-medium text-[var(--nt-dim)]">{translate(zh, 'newtab.customizerpanel.tile_icons')}</span>
             <div className="flex gap-1">
               {([
-                ['favicon', zh ? '网站图标' : 'Favicon'],
-                ['monogram', zh ? '极简字母' : 'Monogram'],
-                ['minimal', zh ? '素雅线框' : 'Minimal'],
+                ['favicon', translate(zh, 'newtab.customizerpanel.favicon')],
+                ['monogram', translate(zh, 'newtab.customizerpanel.monogram')],
+                ['minimal', translate(zh, 'newtab.customizerpanel.minimal')],
               ] as const).map(([k, lbl]) => (
                 <button key={k} type="button" onClick={() => onPatch({ shortcut_icon_style: k })} className={chipCls(curStyle === k)}>
                   {lbl}
@@ -198,7 +200,7 @@ export const CustomizerPanel: React.FC<CustomizerPanelProps> = ({
         <button
           type="button"
           onClick={onToggle}
-          title={zh ? '定制起始页' : 'Customize Start Page'}
+          title={translate(zh, 'newtab.customizerpanel.customize_start_page')}
           className={`inline-flex h-[var(--ctrl-md)] items-center gap-1.5 rounded-full border px-3 text-[var(--t-xs)] font-medium transition-all cursor-pointer ${
             open
               ? 'border-[var(--nt-accent)] bg-[var(--nt-surface)] text-[var(--nt-fg)] opacity-100'
@@ -206,7 +208,7 @@ export const CustomizerPanel: React.FC<CustomizerPanelProps> = ({
           }`}
         >
           <SlidersHorizontal className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">{zh ? '定制起始页' : 'Customize'}</span>
+          <span className="hidden sm:inline">{translate(zh, 'newtab.customizerpanel.customize')}</span>
         </button>
       </div>
     </div>

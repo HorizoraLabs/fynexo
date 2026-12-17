@@ -22,6 +22,7 @@ import {
    sendIpc,
 } from '@/lib/ipc';
 import type { AppConfig, BookmarkItem, HistoryItem } from '@/lib/types';
+import { translate } from '@/lib/i18n';
 
 interface SuggestEntry {
    kind:
@@ -226,14 +227,14 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
          const commands = [
             {
                id: 'settings',
-               label: zh ? '打开偏好设置' : 'Open Preferences',
+               label: translate(zh, 'newtab.searchomnibox.open_preferences'),
                kw: 'settings preferences 设置 偏好',
                run: () =>
                   sendIpc({ type: 'NAVIGATE', url: 'fynexo://settings' }),
             },
             {
                id: 'dark',
-               label: zh ? '切换智能暗黑模式' : 'Toggle Smart Force Dark',
+               label: translate(zh, 'newtab.searchomnibox.toggle_smart_force_dark'),
                kw: 'dark theme 暗黑 夜间',
                run: () => {
                   const next = !config.force_dark;
@@ -243,7 +244,7 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
             },
             {
                id: 'adblock',
-               label: zh ? '切换广告拦截护盾' : 'Toggle Adblock Shield',
+               label: translate(zh, 'newtab.searchomnibox.toggle_adblock_shield'),
                kw: 'adblock shield 广告 拦截',
                run: () => {
                   const next = config.adblock === false;
@@ -253,17 +254,17 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
             },
             {
                id: 'lang',
-               label: zh ? '切换中英文界面' : 'Switch Interface Language',
+               label: translate(zh, 'newtab.searchomnibox.switch_interface_language'),
                kw: 'language zh en 语言 中文 英文',
                run: () => {
-                  const next = zh ? 'en' : 'zh';
+                  const next = translate(zh, 'newtab.searchomnibox.zh');
                   onConfigPatch({ language: next });
                   sendIpc({ type: 'PATCH_HUD_PREFS', language: next });
                },
             },
             {
                id: 'clear-hist',
-               label: zh ? '清空浏览历史' : 'Clear Browsing History',
+               label: translate(zh, 'newtab.searchomnibox.clear_browsing_history'),
                kw: 'clear history 清空 历史',
                run: () => sendIpc({ type: 'CLEAR_HISTORY' }),
             },
@@ -278,7 +279,7 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
                   kind: 'command',
                   key: `cmd-${c.id}`,
                   label: c.label,
-                  sub: zh ? '命令' : 'Command',
+                  sub: translate(zh, 'newtab.searchomnibox.command'),
                   run: c.run,
                });
             }
@@ -292,7 +293,7 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
             kind: 'math',
             key: 'math',
             label: `= ${math.text}`,
-            sub: zh ? '点击复制计算结果' : 'Click to copy result',
+            sub: translate(zh, 'newtab.searchomnibox.click_to_copy_result'),
             run: () => {
                navigator.clipboard
                   ?.writeText(String(math.value))
@@ -342,7 +343,7 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
                key: `rec-${sq}`,
                label: sq,
                query: sq,
-               sub: zh ? '最近搜索' : 'Recent search',
+               sub: translate(zh, 'newtab.searchomnibox.recent_search'),
                run: () => navigateWithQuery(sq),
                onRemove: () => sendIpc({ type: 'REMOVE_SEARCH', query: sq }),
             });
@@ -501,9 +502,7 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
                   autoCapitalize="off"
                   enterKeyHint="go"
                   placeholder={
-                     zh
-                        ? `用 ${activeEngine.name} 搜索或输入网址`
-                        : `Search ${activeEngine.name} or enter address`
+                     translate(zh, 'newtab.searchomnibox.search_or_enter_address', { v0: activeEngine.name })
                   }
                   className="h-[var(--ctrl-md)] min-w-0 flex-1 bg-transparent text-[var(--t-md)] text-[var(--nt-fg)] placeholder:text-[var(--nt-faint)] outline-none"
                />
@@ -515,7 +514,7 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
                         setValue('');
                         inputRef.current?.focus();
                      }}
-                     aria-label={zh ? '清空' : 'Clear'}
+                     aria-label={translate(zh, 'newtab.searchomnibox.clear')}
                      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--nt-faint)] hover:bg-[var(--nt-hover)] hover:text-[var(--nt-fg)] cursor-pointer"
                   >
                      <X className="h-3.5 w-3.5" />
@@ -531,7 +530,7 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
                <button
                   type="button"
                   onClick={() => navigateWithQuery(value)}
-                  title={zh ? '前往 (Enter)' : 'Go (Enter)'}
+                  title={translate(zh, 'newtab.searchomnibox.go_enter')}
                   className="inline-flex h-[var(--ctrl-md)] w-[var(--ctrl-md)] shrink-0 items-center justify-center rounded-[var(--r-md)] border border-transparent bg-transparent text-[var(--nt-faint)] hover:bg-[var(--nt-accent)] hover:text-[var(--nt-on-accent)] cursor-pointer transition-colors"
                >
                   <CornerDownLeft className="h-3.5 w-3.5" />
@@ -542,7 +541,7 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
             {engineOpen && (
                <div
                   role="listbox"
-                  className="absolute left-0 top-[calc(100%+6px)] z-50 min-w-[196px] rounded-(--r-lg) border border-[var(--nt-hairline-hover)] bg-[var(--nt-surface)] p-1.5 shadow-xl"
+                  className="fnx-anim-pop absolute left-0 top-[calc(100%+6px)] z-50 min-w-[196px] rounded-(--r-lg) border border-[var(--nt-hairline-hover)] bg-[var(--nt-surface)] p-1.5 shadow-xl"
                >
                   {engines.map((eng) => {
                      const isCur = eng.id === activeEngine.id;
@@ -584,7 +583,7 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
                !engineOpen && (
                   <div
                      data-fnx="search-suggest"
-                     className="absolute left-0 right-0 top-[calc(100%+6px)] z-40 max-h-[340px] overflow-y-auto rounded-(--r-lg) border border-[var(--nt-hairline-hover)] bg-[var(--nt-surface)] p-1.5 text-left shadow-2xl"
+                     className="fnx-anim-pop absolute left-0 right-0 top-[calc(100%+6px)] z-40 max-h-[340px] overflow-y-auto rounded-(--r-lg) border border-[var(--nt-hairline-hover)] bg-[var(--nt-surface)] p-1.5 text-left shadow-2xl"
                   >
                      {suggestions.map((item, i) => (
                         <div

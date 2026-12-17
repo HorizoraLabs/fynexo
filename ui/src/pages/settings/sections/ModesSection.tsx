@@ -11,9 +11,11 @@ import type { ModeProfile } from '@/lib/types';
 import {
    ConfirmButton,
    SectionHeader,
+   SegmentedControl,
    SettingCard,
    useSettings,
 } from '../SettingsContext';
+import { translate } from '@/lib/i18n';
 
 const DEFAULT_MODES: ModeProfile[] = [
    {
@@ -90,7 +92,7 @@ const DEFAULT_MODES: ModeProfile[] = [
 ];
 
 export const ModesSection: React.FC = () => {
-   const { payload, config, zh, updateConfig } = useSettings();
+   const { payload, config, zh, isMobile, updateConfig } = useSettings();
    const profiles: ModeProfile[] =
       Array.isArray(config.mode_profiles) && config.mode_profiles.length > 0
          ? config.mode_profiles
@@ -132,7 +134,7 @@ export const ModesSection: React.FC = () => {
       };
       updateConfig(
          { mode_profiles: [...profiles, next] },
-         zh ? '已新建场景模式' : 'Created new mode',
+         translate(zh, 'settings.modes.created_new_mode'),
       );
       setSelectedId(id);
    };
@@ -144,7 +146,7 @@ export const ModesSection: React.FC = () => {
          config.active_mode === id ? 'auto' : config.active_mode;
       updateConfig(
          { mode_profiles: next, active_mode: activeMode },
-         zh ? '已删除模式' : 'Mode removed',
+         translate(zh, 'settings.modes.mode_removed'),
       );
       setSelectedId(next[0].id);
    };
@@ -174,7 +176,15 @@ export const ModesSection: React.FC = () => {
          zh: '用户脚本引擎',
          en: 'Userscript Engine',
       },
-      { key: 'ext_mouse_gestures', zh: '鼠标手势', en: 'Mouse Gestures' },
+      ...(!isMobile
+         ? [
+              {
+                 key: 'ext_mouse_gestures' as const,
+                 zh: '鼠标手势',
+                 en: 'Mouse Gestures',
+              },
+           ]
+         : []),
       {
          key: 'dev_drawer_access',
          zh: '开发者抽屉访问',
@@ -186,30 +196,25 @@ export const ModesSection: React.FC = () => {
    return (
       <div>
          <SectionHeader
-            title={zh ? '场景模式' : 'Contextual Modes'}
-            desc={
-               zh
-                  ? '根据访问的域名自动切换主题、布局与内置模块组合（如开发、学习、影音）。'
-                  : 'Automatically switch theme, layout, and built-in modules based on the active domain.'
-            }
+            title={translate(zh, 'settings.modes.contextual_modes')}
             actions={
                <>
                   <ConfirmButton
-                     label={zh ? '恢复默认' : 'Reset defaults'}
+                     label={translate(zh, 'settings.modes.reset_defaults')}
                      onConfirm={() => {
                         updateConfig(
                            {
                               active_mode: 'auto',
                               mode_profiles: DEFAULT_MODES,
                            },
-                           zh ? '已恢复默认场景模式' : 'Reset mode profiles',
+                           translate(zh, 'settings.modes.reset_mode_profiles'),
                         );
                         setSelectedId(DEFAULT_MODES[0].id);
                      }}
                   />
                   <Button size="sm" variant="primary" onClick={addProfile}>
                      <Plus className="h-3.5 w-3.5" />
-                     {zh ? '新建模式' : 'New Mode'}
+                     {translate(zh, 'settings.modes.new_mode')}
                   </Button>
                </>
             }
@@ -217,11 +222,9 @@ export const ModesSection: React.FC = () => {
 
          <SettingCard className="mb-4">
             <SettingRow
-               label={zh ? '模式激活策略' : 'Mode Activation Strategy'}
+               label={translate(zh, 'settings.modes.mode_activation_strategy')}
                hint={
-                  zh
-                     ? '自动检测当前域名匹配场景，或手动锁定单一场景 / 关闭场景覆盖。'
-                     : 'Auto-detect per domain, lock a single profile globally, or disable.'
+                  translate(zh, 'settings.modes.auto_detect_per_domain_lock_a_single_profi')
                }
             >
                <Select
@@ -229,15 +232,13 @@ export const ModesSection: React.FC = () => {
                   onChange={(e) =>
                      updateConfig({ active_mode: e.target.value })
                   }
-                  className="w-48"
+                  className="w-56"
                >
                   <option value="auto">
-                     {zh ? '自动匹配域名（推荐）' : 'Auto-detect by domain'}
+                     {translate(zh, 'settings.modes.auto_detect_by_domain')}
                   </option>
                   <option value="off">
-                     {zh
-                        ? '关闭（仅使用全局设置）'
-                        : 'Off (global config only)'}
+                     {translate(zh, 'settings.modes.off_global_config_only')}
                   </option>
                   {profiles.map((p) => (
                      <option key={p.id} value={p.id}>
@@ -251,69 +252,71 @@ export const ModesSection: React.FC = () => {
          </SettingCard>
 
          {/* Mode tabs */}
-         <div className="mb-3 flex flex-wrap gap-1.5">
-            {profiles.map((p) => {
-               const isSel = activeProfile?.id === p.id;
-               return (
-                  <button
-                     key={p.id}
-                     type="button"
-                     onClick={() => setSelectedId(p.id)}
-                     className={`cursor-pointer rounded-[var(--r-md)] border px-3 py-1.5 text-[12.5px] font-medium transition-colors ${
-                        isSel
-                           ? 'border-(--fnx-accent) bg-[var(--fnx-accent-bg)] text-(--fnx-accent)'
-                           : 'border-(--fnx-border) bg-(--fnx-panel) text-(--fnx-secondary) hover:text-(--fnx-fg)'
-                     }`}
-                  >
-                     {zh
+         {activeProfile && (
+            <div className="mb-4">
+               <SegmentedControl
+                  value={activeProfile.id}
+                  options={profiles.map((p) => ({
+                     value: p.id,
+                     label: zh
                         ? p.name_zh || p.name_en || p.id
-                        : p.name_en || p.name_zh || p.id}
-                  </button>
-               );
-            })}
-         </div>
+                        : p.name_en || p.name_zh || p.id,
+                  }))}
+                  onChange={(id) => setSelectedId(id)}
+               />
+            </div>
+         )}
 
          {activeProfile && (
-            <div className="space-y-4 rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-4">
-               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-(--fnx-border) pb-3">
-                  <div className="grid flex-1 grid-cols-1 gap-2 sm:grid-cols-2">
-                     <Input
-                        value={activeProfile.name_zh || ''}
-                        onChange={(e) =>
-                           updateProfile(activeProfile.id, {
-                              name_zh: e.target.value,
-                           })
-                        }
-                        placeholder={zh ? '中文名称' : 'Chinese name'}
-                        className="h-8 text-[12.5px]"
-                     />
-                     <Input
-                        value={activeProfile.name_en || ''}
-                        onChange={(e) =>
-                           updateProfile(activeProfile.id, {
-                              name_en: e.target.value,
-                           })
-                        }
-                        placeholder={zh ? '英文名称' : 'English name'}
-                        className="h-8 text-[12.5px]"
-                     />
+            <div className="space-y-4 border-t border-(--fnx-hairline) pt-4">
+               <div className="flex flex-wrap items-end justify-between gap-2.5">
+                  <div className="grid flex-1 grid-cols-1 gap-2.5 sm:grid-cols-2">
+                     <label className="flex flex-col gap-1">
+                        <span className="text-[11.5px] font-medium text-(--fnx-muted)">
+                           {translate(zh, 'settings.modes.chinese_name')}
+                        </span>
+                        <Input
+                           value={activeProfile.name_zh || ''}
+                           onChange={(e) =>
+                              updateProfile(activeProfile.id, {
+                                 name_zh: e.target.value,
+                              })
+                           }
+                           placeholder={translate(zh, 'settings.modes.chinese_name')}
+                           className="h-8 text-[12.5px]"
+                        />
+                     </label>
+                     <label className="flex flex-col gap-1">
+                        <span className="text-[11.5px] font-medium text-(--fnx-muted)">
+                           {translate(zh, 'settings.modes.english_name')}
+                        </span>
+                        <Input
+                           value={activeProfile.name_en || ''}
+                           onChange={(e) =>
+                              updateProfile(activeProfile.id, {
+                                 name_en: e.target.value,
+                              })
+                           }
+                           placeholder={translate(zh, 'settings.modes.english_name')}
+                           className="h-8 text-[12.5px]"
+                        />
+                     </label>
                   </div>
                   {profiles.length > 1 && (
                      <Button
-                        size="sm"
                         variant="danger"
                         onClick={() => deleteProfile(activeProfile.id)}
                      >
                         <Trash2 className="h-3.5 w-3.5" />
-                        {zh ? '删除' : 'Delete'}
+                        {translate(zh, 'settings.modes.delete')}
                      </Button>
                   )}
                </div>
 
-               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+               <div className={`grid grid-cols-1 gap-3 ${isMobile ? '' : 'sm:grid-cols-2'}`}>
                   <div>
                      <label className="mb-1 block text-[12px] font-medium text-(--fnx-secondary)">
-                        {zh ? '绑定主题（可选）' : 'Override Theme (optional)'}
+                        {translate(zh, 'settings.modes.override_theme_optional')}
                      </label>
                      <Select
                         value={activeProfile.theme || ''}
@@ -325,7 +328,7 @@ export const ModesSection: React.FC = () => {
                         className="w-full"
                      >
                         <option value="">
-                           {zh ? '跟随当前全局主题' : 'Follow global theme'}
+                           {translate(zh, 'settings.modes.follow_global_theme')}
                         </option>
                         {themes.map((t) => (
                            <option key={t.id} value={t.id}>
@@ -334,42 +337,37 @@ export const ModesSection: React.FC = () => {
                         ))}
                      </Select>
                   </div>
-                  <div>
-                     <label className="mb-1 block text-[12px] font-medium text-(--fnx-secondary)">
-                        {zh
-                           ? '绑定顶栏布局（可选）'
-                           : 'Override Layout (optional)'}
-                     </label>
-                     <Select
-                        value={activeProfile.layout || ''}
-                        onChange={(e) =>
-                           updateProfile(activeProfile.id, {
-                              layout: e.target.value,
-                           })
-                        }
-                        className="w-full"
-                     >
-                        <option value="">
-                           {zh ? '跟随当前布局' : 'Follow global layout'}
-                        </option>
-                        <option value="deck">
-                           {zh ? '双层顶栏 (Deck)' : 'Deck (two-row)'}
-                        </option>
-                        <option value="compact">
-                           {zh ? '单行紧凑 (Compact)' : 'Compact single-row'}
-                        </option>
-                        <option value="vertical">
-                           {zh ? '侧边垂直标签 (Vertical)' : 'Vertical Sidebar'}
-                        </option>
-                     </Select>
-                  </div>
+                  {!isMobile && (
+                     <div>
+                        <label className="mb-1 block text-[12px] font-medium text-(--fnx-secondary)">
+                           {translate(zh, 'settings.modes.override_layout_optional')}
+                        </label>
+                        <Select
+                           value={activeProfile.layout || ''}
+                           onChange={(e) =>
+                              updateProfile(activeProfile.id, {
+                                 layout: e.target.value,
+                              })
+                           }
+                           className="w-full"
+                        >
+                           <option value="">
+                              {translate(zh, 'settings.modes.follow_global_layout')}
+                           </option>
+                           <option value="deck">
+                              {translate(zh, 'settings.modes.deck_two_row')}
+                           </option>
+                           <option value="vertical">
+                              {translate(zh, 'settings.modes.vertical_sidebar')}
+                           </option>
+                        </Select>
+                     </div>
+                  )}
                </div>
 
                <div>
                   <label className="mb-1 block text-[12px] font-medium text-(--fnx-secondary)">
-                     {zh
-                        ? '自动触发域名（每行或逗号分隔，支持 *.example.com）'
-                        : 'Auto-trigger domains (comma or newline separated, supports *.example.com)'}
+                     {translate(zh, 'settings.modes.auto_trigger_domains_comma_or_newline_sepa')}
                   </label>
                   <textarea
                      key={`domains_${activeProfile.id}`}
@@ -384,17 +382,17 @@ export const ModesSection: React.FC = () => {
                            .filter(Boolean);
                         updateProfile(activeProfile.id, { auto_domains: list });
                      }}
-                     className="w-full rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) p-2.5 font-mono text-[12px] text-(--fnx-fg) outline-none focus:border-(--fnx-accent)"
+                     className="w-full rounded-(--r-md) border border-(--fnx-hairline) bg-(--fnx-surface) p-2.5 font-mono text-[12px] text-(--fnx-fg) outline-none focus:border-(--fnx-accent)"
                   />
                </div>
 
-               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+               <div className="divide-y divide-(--fnx-hairline) border-t border-b border-(--fnx-hairline)">
                   {toggleFlags.map((flag) => (
                      <div
                         key={flag.key}
-                        className="flex items-center justify-between rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) px-3 py-2"
+                        className="flex items-center justify-between gap-3 py-2.5"
                      >
-                        <span className="text-[12.5px] text-(--fnx-fg)">
+                        <span className="min-w-0 flex-1 text-[13px] text-(--fnx-fg)">
                            {zh ? flag.zh : flag.en}
                         </span>
                         <Switch

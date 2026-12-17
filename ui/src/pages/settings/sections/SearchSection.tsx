@@ -4,6 +4,7 @@ import { Button, Input } from '@/components/Primitives';
 import { getBangs, getEngines } from '@/lib/ipc';
 import type { BangItem, SearchEngineItem } from '@/lib/types';
 import { GroupLabel, SectionHeader, useSettings } from '../SettingsContext';
+import { translate } from '@/lib/i18n';
 
 export const SearchSection: React.FC = () => {
    const { config, zh, updateConfig } = useSettings();
@@ -32,7 +33,7 @@ export const SearchSection: React.FC = () => {
       ];
       updateConfig(
          { search_engines: next },
-         zh ? `已添加搜索引擎：${name}` : `Added search engine: ${name}`,
+         translate(zh, 'settings.search.added_search_engine', { v0: name }),
       );
       setEngName('');
       setEngUrl('');
@@ -44,7 +45,7 @@ export const SearchSection: React.FC = () => {
       const nextDefault = activeEngineId === id ? next[0].id : activeEngineId;
       updateConfig(
          { search_engines: next, search_engine: nextDefault },
-         zh ? '已删除搜索引擎' : 'Removed search engine',
+         translate(zh, 'settings.search.removed_search_engine'),
       );
    };
 
@@ -60,7 +61,7 @@ export const SearchSection: React.FC = () => {
       ];
       updateConfig(
          { bangs: next },
-         zh ? `已添加快捷搜索：${trig}` : `Added bang: ${trig}`,
+         translate(zh, 'settings.search.added_bang', { v0: trig }),
       );
       setBangTrigger('');
       setBangName('');
@@ -71,38 +72,33 @@ export const SearchSection: React.FC = () => {
       const next = bangs.filter((b) => b.trigger !== trigger);
       updateConfig(
          { bangs: next },
-         zh ? `已移除 ${trigger}` : `Removed ${trigger}`,
+         translate(zh, 'settings.search.removed', { v0: trigger }),
       );
    };
 
    return (
       <div>
          <SectionHeader
-            title={zh ? '搜索与 !Bang 快捷指令' : 'Search & !Bangs'}
-            desc={
-               zh
-                  ? '设置默认搜索引擎，并自定义地址栏与起始页使用的 !gh、!yt 等快捷检索前缀。'
-                  : 'Configure your default search engine and custom !bang triggers for omnibox & Start Page.'
-            }
+            title={translate(zh, 'settings.search.search_bangs')}
          />
 
-         <GroupLabel>{zh ? '搜索引擎' : 'Search engines'}</GroupLabel>
-         <div className="space-y-2 rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
+         <GroupLabel>{translate(zh, 'settings.search.search_engines')}</GroupLabel>
+         <div className="divide-y divide-(--fnx-hairline) border-t border-b border-(--fnx-hairline)">
             {engines.map((eng) => {
                const isDefault = eng.id === activeEngineId;
                return (
                   <div
                      key={eng.id}
-                     className="flex items-center justify-between gap-3 rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) px-3 py-2"
+                     className="flex items-center justify-between gap-3 py-3"
                   >
                      <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
-                           <span className="text-[13px] font-medium text-(--fnx-fg)">
+                           <span className="truncate text-[13px] font-medium text-(--fnx-fg)">
                               {eng.name}
                            </span>
                            {isDefault && (
-                              <span className="rounded-full bg-[var(--fnx-accent-bg)] px-2 py-0.5 text-[10.5px] font-medium text-(--fnx-accent)">
-                                 {zh ? '默认' : 'Default'}
+                              <span className="shrink-0 rounded-full bg-(--fnx-accent-bg) px-2 py-0.5 text-[10.5px] font-medium text-(--fnx-accent)">
+                                 {translate(zh, 'settings.search.default')}
                               </span>
                            )}
                         </div>
@@ -117,14 +113,12 @@ export const SearchSection: React.FC = () => {
                               onClick={() =>
                                  updateConfig(
                                     { search_engine: eng.id },
-                                    zh
-                                       ? `默认搜索引擎：${eng.name}`
-                                       : `Default engine: ${eng.name}`,
+                                    translate(zh, 'settings.search.default_engine', { v0: eng.name }),
                                  )
                               }
                            >
                               <Check className="h-3.5 w-3.5" />
-                              {zh ? '设为默认' : 'Set default'}
+                              {translate(zh, 'settings.search.set_default')}
                            </Button>
                         )}
                         {engines.length > 1 && (
@@ -133,7 +127,7 @@ export const SearchSection: React.FC = () => {
                               variant="ghost"
                               onClick={() => removeEngine(eng.id)}
                            >
-                              <Trash2 className="h-3.5 w-3.5 text-(--fnx-muted) hover:text-[#f87171]" />
+                              <Trash2 className="h-3.5 w-3.5 text-(--fnx-muted) hover:text-(--fnx-danger)" />
                            </Button>
                         )}
                      </div>
@@ -141,11 +135,11 @@ export const SearchSection: React.FC = () => {
                );
             })}
 
-            <div className="mt-3 grid grid-cols-1 gap-2 border-t border-(--fnx-border) pt-3 sm:grid-cols-[160px_1fr_auto]">
+            <div className="grid grid-cols-1 items-center gap-2 py-3 sm:grid-cols-[160px_1fr_auto]">
                <Input
                   value={engName}
                   onChange={(e) => setEngName(e.target.value)}
-                  placeholder={zh ? '名称（如 Kagi）' : 'Name (e.g. Kagi)'}
+                  placeholder={translate(zh, 'settings.search.name_e_g_kagi')}
                   className="h-8 text-[12.5px]"
                />
                <Input
@@ -155,77 +149,75 @@ export const SearchSection: React.FC = () => {
                   className="h-8 font-mono text-[12px]"
                />
                <Button
-                  size="sm"
                   variant="primary"
                   onClick={addEngine}
                   disabled={!engName.trim() || !engUrl.trim()}
                >
                   <Plus className="h-3.5 w-3.5" />
-                  {zh ? '添加' : 'Add'}
+                  {translate(zh, 'settings.search.add')}
                </Button>
             </div>
          </div>
 
-         <GroupLabel>{zh ? '!Bang 快捷触发词' : '!Bang triggers'}</GroupLabel>
-         <div className="space-y-2 rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-               {bangs.map((b) => (
-                  <div
-                     key={b.trigger}
-                     className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) px-3 py-2"
-                  >
-                     <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                           <span className="rounded bg-[var(--fnx-accent-bg)] px-1.5 py-0.5 font-mono text-[11.5px] font-semibold text-(--fnx-accent)">
-                              {b.trigger}
-                           </span>
-                           <span className="truncate text-[12.5px] font-medium text-(--fnx-fg)">
-                              {b.name}
-                           </span>
-                        </div>
-                        <div className="mt-0.5 truncate font-mono text-[11px] text-(--fnx-muted)">
-                           {b.url}
-                        </div>
+         <GroupLabel>{translate(zh, 'settings.search.bang_triggers')}</GroupLabel>
+         <div className="divide-y divide-(--fnx-hairline) border-t border-b border-(--fnx-hairline)">
+            {bangs.map((b) => (
+               <div
+                  key={b.trigger}
+                  className="flex items-center justify-between gap-3 py-2.5"
+               >
+                  <div className="min-w-0 flex-1">
+                     <div className="flex items-center gap-2">
+                        <span className="shrink-0 rounded bg-(--fnx-accent-bg) px-1.5 py-0.5 font-mono text-[11.5px] font-semibold text-(--fnx-accent)">
+                           {b.trigger}
+                        </span>
+                        <span className="truncate text-[12.5px] font-medium text-(--fnx-fg)">
+                           {b.name}
+                        </span>
                      </div>
-                     <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => removeBang(b.trigger)}
-                     >
-                        <Trash2 className="h-3.5 w-3.5 text-(--fnx-muted) hover:text-[#f87171]" />
-                     </Button>
+                     <div className="mt-0.5 truncate font-mono text-[11px] text-(--fnx-muted)">
+                        {b.url}
+                     </div>
                   </div>
-               ))}
-            </div>
+                  <Button
+                     size="sm"
+                     variant="ghost"
+                     onClick={() => removeBang(b.trigger)}
+                  >
+                     <Trash2 className="h-3.5 w-3.5 text-(--fnx-muted) hover:text-(--fnx-danger)" />
+                  </Button>
+               </div>
+            ))}
 
-            <div className="mt-3 grid grid-cols-1 gap-2 border-t border-(--fnx-border) pt-3 sm:grid-cols-[96px_130px_1fr_auto]">
-               <Input
-                  value={bangTrigger}
-                  onChange={(e) => setBangTrigger(e.target.value)}
-                  placeholder="!npm"
-                  className="h-8 font-mono text-[12px]"
-               />
-               <Input
-                  value={bangName}
-                  onChange={(e) => setBangName(e.target.value)}
-                  placeholder={zh ? '站点名' : 'Label'}
-                  className="h-8 text-[12.5px]"
-               />
+            <div className="space-y-2 py-3">
                <Input
                   value={bangUrl}
                   onChange={(e) => setBangUrl(e.target.value)}
                   placeholder="https://www.npmjs.com/search?q={query}"
                   className="h-8 font-mono text-[12px]"
                />
-               <Button
-                  size="sm"
-                  variant="primary"
-                  onClick={addBang}
-                  disabled={!bangTrigger.trim() || !bangUrl.trim()}
-               >
-                  <Plus className="h-3.5 w-3.5" />
-                  {zh ? '添加' : 'Add'}
-               </Button>
+               <div className="grid grid-cols-1 items-center gap-2 sm:grid-cols-[110px_1fr_auto]">
+                  <Input
+                     value={bangTrigger}
+                     onChange={(e) => setBangTrigger(e.target.value)}
+                     placeholder="!npm"
+                     className="h-8 font-mono text-[12px]"
+                  />
+                  <Input
+                     value={bangName}
+                     onChange={(e) => setBangName(e.target.value)}
+                     placeholder={translate(zh, 'settings.search.label')}
+                     className="h-8 text-[12.5px]"
+                  />
+                  <Button
+                     variant="primary"
+                     onClick={addBang}
+                     disabled={!bangTrigger.trim() || !bangUrl.trim()}
+                  >
+                     <Plus className="h-3.5 w-3.5" />
+                     {translate(zh, 'settings.search.add')}
+                  </Button>
+               </div>
             </div>
          </div>
       </div>

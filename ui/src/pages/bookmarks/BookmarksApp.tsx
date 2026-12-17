@@ -20,6 +20,7 @@ import {
    formatHost,
    formatTimeAgo,
    getBootPayload,
+   getPlatform,
    isZhLocale,
    normalizeUrlInput,
    sendIpc,
@@ -34,12 +35,14 @@ import type {
    ReadingListItem,
    ThemeColors,
 } from '@/lib/types';
+import { translate } from '@/lib/i18n';
 
 type ActiveSection = 'bookmarks' | 'reading';
 type ReadingFilter = 'all' | 'unread' | 'read';
 
 export const BookmarksApp: React.FC = () => {
    const initial = useMemo(() => getBootPayload(), []);
+   const isMobile = getPlatform() === 'mobile';
    const [config, setConfig] = useState<AppConfig>(initial.config || {});
    const [styles, setStyles] = useState<ComponentStyles>(initial.styles || {});
    const [activeTheme, setActiveTheme] = useState<ThemeColors>(
@@ -208,13 +211,13 @@ export const BookmarksApp: React.FC = () => {
       e.preventDefault();
       const url = normalizeUrlInput(formUrl);
       if (!url) {
-         showToast(zh ? '请输入有效网址' : 'Enter a valid URL');
+         showToast(translate(zh, 'bookmarks.enter_a_valid_url'));
          return;
       }
       const title = formTitle.trim() || formatHost(url);
       if (section === 'reading') {
          sendIpc({ type: 'ADD_READING_LIST', url, title });
-         showToast(zh ? '已加入稍后阅读' : 'Saved to Reading List');
+         showToast(translate(zh, 'bookmarks.saved_to_reading_list'));
       } else if (editingOrigUrl) {
          sendIpc({
             type: 'EDIT_BOOKMARK',
@@ -223,7 +226,7 @@ export const BookmarksApp: React.FC = () => {
             title,
             folder: formFolder.trim(),
          });
-         showToast(zh ? '已更新书签' : 'Bookmark updated');
+         showToast(translate(zh, 'bookmarks.bookmark_updated'));
       } else {
          sendIpc({
             type: 'ADD_BOOKMARK',
@@ -231,7 +234,7 @@ export const BookmarksApp: React.FC = () => {
             title,
             folder: formFolder.trim(),
          });
-         showToast(zh ? '已添加书签' : 'Bookmark added');
+         showToast(translate(zh, 'bookmarks.bookmark_added'));
       }
       setFormOpen(false);
       setEditingOrigUrl(null);
@@ -245,7 +248,7 @@ export const BookmarksApp: React.FC = () => {
          const raw = String(reader.result || '');
          if (raw.trim()) {
             sendIpc({ type: 'IMPORT_SHORTCUTS_JSON', json: raw, merge: true });
-            showToast(zh ? '正在导入书签...' : 'Importing bookmarks...');
+            showToast(translate(zh, 'bookmarks.importing_bookmarks'));
          }
       };
       reader.readAsText(file);
@@ -255,12 +258,12 @@ export const BookmarksApp: React.FC = () => {
    return (
       <div
          data-fnx="bookmarks-page"
-         className="mx-auto flex min-h-dvh w-full max-w-[1040px] flex-col gap-5 px-4 py-7 sm:px-6"
+         className="fnx-anim-rise mx-auto flex min-h-dvh w-full max-w-[1040px] flex-col gap-5 px-4 py-7 sm:px-6"
       >
          {/* Header */}
          <header className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-               <div className="flex h-9 w-9 items-center justify-center rounded-[var(--r-md)] border border-[var(--fnx-hairline)] bg-(--fnx-surface) text-(--fnx-accent)">
+               <div className="flex h-9 w-9 items-center justify-center rounded-[var(--r-md)] border border-(--fnx-hairline) bg-(--fnx-surface) text-(--fnx-accent)">
                   {section === 'bookmarks' ? (
                      <Bookmark className="h-[18px] w-[18px]" />
                   ) : (
@@ -270,21 +273,13 @@ export const BookmarksApp: React.FC = () => {
                <div>
                   <h1 className="text-[var(--t-xl)] font-semibold tracking-tight text-(--fnx-fg)">
                      {section === 'bookmarks'
-                        ? zh
-                           ? '书签管理'
-                           : 'Bookmarks'
-                        : zh
-                          ? '稍后阅读'
-                          : 'Reading List'}
+                        ? translate(zh, 'bookmarks.bookmarks')
+                        : translate(zh, 'bookmarks.reading_list')}
                   </h1>
-                  <p className="text-[var(--t-xs)] text-(--fnx-muted)">
+                  <p className="text-(--fnx-muted)">
                      {section === 'bookmarks'
-                        ? zh
-                           ? '整理文件夹、拖拽排序，并与顶栏书签栏实时同步'
-                           : 'Organize folders, drag to reorder, and sync live with the bookmarks bar'
-                        : zh
-                          ? '暂存未读文章与链接，读完一键归档'
-                          : 'Save articles and pages to read later'}
+                        ? translate(zh, 'bookmarks.organize_folders_drag_to_reorder_and_sync')
+                        : translate(zh, 'bookmarks.save_articles_and_pages_to_read_later')}
                   </p>
                </div>
             </div>
@@ -293,25 +288,21 @@ export const BookmarksApp: React.FC = () => {
                   <Plus className="h-3.5 w-3.5" />
                   <span>
                      {section === 'bookmarks'
-                        ? zh
-                           ? '添加书签'
-                           : 'Add bookmark'
-                        : zh
-                          ? '添加文章'
-                          : 'Save link'}
+                        ? translate(zh, 'bookmarks.add_bookmark')
+                        : translate(zh, 'bookmarks.save_link')}
                   </span>
                </Button>
                {section === 'bookmarks' ? (
                   <>
                      <Button onClick={() => fileInputRef.current?.click()}>
                         <Upload className="h-3.5 w-3.5" />
-                        <span>{zh ? '导入' : 'Import'}</span>
+                        <span>{translate(zh, 'bookmarks.import')}</span>
                      </Button>
                      <Button
                         onClick={() => sendIpc({ type: 'EXPORT_SHORTCUTS' })}
                      >
                         <Download className="h-3.5 w-3.5" />
-                        <span>{zh ? '导出' : 'Export'}</span>
+                        <span>{translate(zh, 'bookmarks.export')}</span>
                      </Button>
                      <input
                         ref={fileInputRef}
@@ -332,18 +323,14 @@ export const BookmarksApp: React.FC = () => {
                         }
                         setClearReadArmed(false);
                         sendIpc({ type: 'CLEAR_READ_READING_LIST' });
-                        showToast(zh ? '已清理已读文章' : 'Cleared read items');
+                        showToast(translate(zh, 'bookmarks.cleared_read_items'));
                      }}
                   >
                      <Trash2 className="h-3.5 w-3.5" />
                      <span>
                         {clearReadArmed
-                           ? zh
-                              ? '确认清理？'
-                              : 'Confirm?'
-                           : zh
-                             ? '清理已读'
-                             : 'Clear read'}
+                           ? translate(zh, 'bookmarks.confirm')
+                           : translate(zh, 'bookmarks.clear_read')}
                      </span>
                   </Button>
                )}
@@ -362,7 +349,7 @@ export const BookmarksApp: React.FC = () => {
                   }}
                >
                   <Bookmark className="h-3.5 w-3.5" />
-                  <span>{zh ? '书签' : 'Bookmarks'}</span>
+                  <span>{translate(zh, 'bookmarks.bookmarks_2')}</span>
                   <span className="font-mono text-[var(--t-2xs)] opacity-70">
                      {bookmarks.length}
                   </span>
@@ -376,7 +363,7 @@ export const BookmarksApp: React.FC = () => {
                   }}
                >
                   <BookOpen className="h-3.5 w-3.5" />
-                  <span>{zh ? '稍后阅读' : 'Reading List'}</span>
+                  <span>{translate(zh, 'bookmarks.reading_list')}</span>
                   <span className="font-mono text-[var(--t-2xs)] opacity-70">
                      {unreadCount}
                   </span>
@@ -390,9 +377,7 @@ export const BookmarksApp: React.FC = () => {
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={
-                     zh
-                        ? '搜索标题、网址或文件夹...'
-                        : 'Search title, URL, or folder...'
+                     translate(zh, 'bookmarks.search_title_url_or_folder')
                   }
                   className="pl-8.5 pr-7"
                />
@@ -400,7 +385,7 @@ export const BookmarksApp: React.FC = () => {
                   <button
                      type="button"
                      onClick={() => setQuery('')}
-                     aria-label={zh ? '清除搜索' : 'Clear search'}
+                     aria-label={translate(zh, 'bookmarks.clear_search')}
                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-(--fnx-muted) hover:text-(--fnx-fg) cursor-pointer"
                   >
                      <X className="h-3.5 w-3.5" />
@@ -419,7 +404,7 @@ export const BookmarksApp: React.FC = () => {
                   <Input
                      value={formTitle}
                      onChange={(e) => setFormTitle(e.target.value)}
-                     placeholder={zh ? '标题（可选）' : 'Title (optional)'}
+                     placeholder={translate(zh, 'bookmarks.title_optional')}
                   />
                </div>
                <div
@@ -431,7 +416,7 @@ export const BookmarksApp: React.FC = () => {
                      value={formUrl}
                      onChange={(e) => setFormUrl(e.target.value)}
                      placeholder={
-                        zh ? '网址 (例如 github.com)' : 'URL (e.g. github.com)'
+                        translate(zh, 'bookmarks.url_e_g_github_com')
                      }
                      autoFocus
                   />
@@ -441,7 +426,7 @@ export const BookmarksApp: React.FC = () => {
                      <Input
                         value={formFolder}
                         onChange={(e) => setFormFolder(e.target.value)}
-                        placeholder={zh ? '文件夹' : 'Folder'}
+                        placeholder={translate(zh, 'bookmarks.folder')}
                         list="fnx-bm-folders-datalist"
                      />
                      <datalist id="fnx-bm-folders-datalist">
@@ -453,12 +438,12 @@ export const BookmarksApp: React.FC = () => {
                )}
                <div className="flex items-center justify-end gap-1.5 sm:col-span-2">
                   <Button type="submit" variant="primary" className="flex-1">
-                     {zh ? '保存' : 'Save'}
+                     {translate(zh, 'bookmarks.save')}
                   </Button>
                   <Button
                      variant="ghost"
                      onClick={() => setFormOpen(false)}
-                     aria-label={zh ? '取消' : 'Cancel'}
+                     aria-label={translate(zh, 'bookmarks.cancel')}
                   >
                      <X className="h-3.5 w-3.5" />
                   </Button>
@@ -480,12 +465,12 @@ export const BookmarksApp: React.FC = () => {
                      className={`flex items-center justify-between gap-2 rounded-[var(--r-md)] px-3 py-2 text-[var(--t-xs)] font-medium transition-colors cursor-pointer shrink-0 ${
                         activeFolder === '__all__'
                            ? 'bg-[var(--fnx-accent-soft)] text-(--fnx-fg) border border-(--fnx-accent)/40'
-                           : 'text-(--fnx-secondary) hover:bg-[var(--fnx-hover)] border border-transparent'
+                           : 'text-(--fnx-secondary) hover:bg-(--fnx-hover) border border-transparent'
                      }`}
                   >
                      <span className="flex items-center gap-2">
                         <Bookmark className="h-3.5 w-3.5" />
-                        {zh ? '全部书签' : 'All bookmarks'}
+                        {translate(zh, 'bookmarks.all_bookmarks')}
                      </span>
                      <span className="font-mono text-[var(--t-2xs)] opacity-70">
                         {bookmarks.length}
@@ -497,12 +482,12 @@ export const BookmarksApp: React.FC = () => {
                      className={`flex items-center justify-between gap-2 rounded-[var(--r-md)] px-3 py-2 text-[var(--t-xs)] font-medium transition-colors cursor-pointer shrink-0 ${
                         activeFolder === '__unsorted__'
                            ? 'bg-[var(--fnx-accent-soft)] text-(--fnx-fg) border border-(--fnx-accent)/40'
-                           : 'text-(--fnx-secondary) hover:bg-[var(--fnx-hover)] border border-transparent'
+                           : 'text-(--fnx-secondary) hover:bg-(--fnx-hover) border border-transparent'
                      }`}
                   >
                      <span className="flex items-center gap-2">
                         <Folder className="h-3.5 w-3.5 opacity-60" />
-                        {zh ? '根目录' : 'Root bar'}
+                        {translate(zh, 'bookmarks.root_bar')}
                      </span>
                      <span className="font-mono text-[var(--t-2xs)] opacity-70">
                         {folders.unsorted}
@@ -516,7 +501,7 @@ export const BookmarksApp: React.FC = () => {
                         className={`flex items-center justify-between gap-2 rounded-[var(--r-md)] px-3 py-2 text-[var(--t-xs)] font-medium transition-colors cursor-pointer shrink-0 ${
                            activeFolder === fname
                               ? 'bg-[var(--fnx-accent-soft)] text-(--fnx-fg) border border-(--fnx-accent)/40'
-                              : 'text-(--fnx-secondary) hover:bg-[var(--fnx-hover)] border border-transparent'
+                              : 'text-(--fnx-secondary) hover:bg-(--fnx-hover) border border-transparent'
                         }`}
                      >
                         <span className="flex items-center gap-2 truncate">
@@ -533,16 +518,12 @@ export const BookmarksApp: React.FC = () => {
                {/* Bookmarks List */}
                <div data-fnx="bookmarks-list" className="flex flex-col gap-1.5">
                   {filteredBookmarks.length === 0 ? (
-                     <div className="flex flex-col items-center justify-center rounded-(--r-lg) border border-dashed border-[var(--fnx-hairline)] bg-(--fnx-surface)/50 px-6 py-14 text-center">
+                     <div className="flex flex-col items-center justify-center rounded-(--r-lg) border border-dashed border-(--fnx-hairline) bg-(--fnx-surface)/50 px-6 py-14 text-center">
                         <Bookmark className="mb-3 h-7 w-7 text-(--fnx-muted) opacity-60" />
                         <div className="text-[var(--t-md)] font-medium text-(--fnx-fg)">
                            {query
-                              ? zh
-                                 ? '未找到匹配书签'
-                                 : 'No matching bookmarks'
-                              : zh
-                                ? '这里还没有书签'
-                                : 'No bookmarks here yet'}
+                              ? translate(zh, 'bookmarks.no_matching_bookmarks')
+                              : translate(zh, 'bookmarks.no_bookmarks_here_yet')}
                         </div>
                         <Button
                            size="sm"
@@ -552,7 +533,7 @@ export const BookmarksApp: React.FC = () => {
                         >
                            <Plus className="h-3.5 w-3.5" />
                            <span>
-                              {zh ? '添加第一个书签' : 'Add a bookmark'}
+                              {translate(zh, 'bookmarks.add_a_bookmark')}
                            </span>
                         </Button>
                      </div>
@@ -581,7 +562,7 @@ export const BookmarksApp: React.FC = () => {
                            onClick={() =>
                               sendIpc({ type: 'NAVIGATE', url: b.url })
                            }
-                           className={`group flex items-center justify-between gap-3 rounded-[var(--r-md)] border border-[var(--fnx-hairline)] bg-(--fnx-panel) px-3 py-2.5 transition-colors hover:border-[var(--fnx-hairline-hover)] hover:bg-[var(--fnx-hover)] cursor-pointer ${
+                           className={`group flex items-center justify-between gap-3 rounded-[var(--r-md)] border border-(--fnx-hairline) bg-(--fnx-panel) px-3 py-2.5 transition-colors hover:border-(--fnx-hairline-hover) hover:bg-(--fnx-hover) cursor-pointer ${
                               dragUrl === b.url ? 'opacity-45' : ''
                            }`}
                         >
@@ -598,7 +579,7 @@ export const BookmarksApp: React.FC = () => {
                                        {b.title || formatHost(b.url)}
                                     </span>
                                     {b.folder && (
-                                       <span className="shrink-0 rounded-[var(--r-xs)] border border-[var(--fnx-hairline)] bg-(--fnx-surface) px-1.5 py-0.5 text-[var(--t-2xs)] text-(--fnx-muted)">
+                                       <span className="shrink-0 rounded-[var(--r-xs)] border border-(--fnx-hairline) bg-(--fnx-surface) px-1.5 py-0.5 text-[var(--t-2xs)] text-(--fnx-muted)">
                                           {b.folder}
                                        </span>
                                     )}
@@ -609,16 +590,18 @@ export const BookmarksApp: React.FC = () => {
                               </div>
                            </div>
                            <div
-                              className="flex shrink-0 items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-opacity"
+                              className={`flex shrink-0 items-center gap-1 transition-opacity ${
+                                 isMobile
+                                    ? 'opacity-100'
+                                    : 'opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100'
+                              }`}
                               onClick={(e) => e.stopPropagation()}
                            >
                               <Button
                                  size="sm"
                                  variant="ghost"
                                  title={
-                                    zh
-                                       ? '后台新标签打开'
-                                       : 'Open in background tab'
+                                    translate(zh, 'bookmarks.open_in_background_tab')
                                  }
                                  onClick={() =>
                                     sendIpc({
@@ -634,15 +617,13 @@ export const BookmarksApp: React.FC = () => {
                               <Button
                                  size="sm"
                                  variant="ghost"
-                                 title={zh ? '复制网址' : 'Copy URL'}
+                                 title={translate(zh, 'bookmarks.copy_url')}
                                  onClick={() => {
                                     navigator.clipboard
                                        ?.writeText(b.url)
                                        .then(() =>
                                           showToast(
-                                             zh
-                                                ? '已复制书签网址'
-                                                : 'Bookmark URL copied',
+                                             translate(zh, 'bookmarks.bookmark_url_copied'),
                                           ),
                                        );
                                  }}
@@ -652,7 +633,7 @@ export const BookmarksApp: React.FC = () => {
                               <Button
                                  size="sm"
                                  variant="ghost"
-                                 title={zh ? '编辑' : 'Edit'}
+                                 title={translate(zh, 'bookmarks.edit')}
                                  onClick={() => openEditForm(b)}
                               >
                                  <Edit3 className="h-3.5 w-3.5" />
@@ -660,7 +641,7 @@ export const BookmarksApp: React.FC = () => {
                               <Button
                                  size="sm"
                                  variant="ghost"
-                                 title={zh ? '删除' : 'Remove'}
+                                 title={translate(zh, 'bookmarks.remove')}
                                  onClick={() =>
                                     sendIpc({
                                        type: 'REMOVE_BOOKMARK',
@@ -681,9 +662,9 @@ export const BookmarksApp: React.FC = () => {
                <div className="flex items-center gap-1.5">
                   {(
                      [
-                        ['all', zh ? '全部' : 'All'],
-                        ['unread', zh ? '未读' : 'Unread'],
-                        ['read', zh ? '已读' : 'Read'],
+                        ['all', translate(zh, 'bookmarks.all')],
+                        ['unread', translate(zh, 'bookmarks.unread')],
+                        ['read', translate(zh, 'bookmarks.read')],
                      ] as const
                   ).map(([key, label]) => (
                      <Button
@@ -697,10 +678,10 @@ export const BookmarksApp: React.FC = () => {
                   ))}
                </div>
                {filteredReading.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center rounded-(--r-lg) border border-dashed border-[var(--fnx-hairline)] bg-(--fnx-surface)/50 px-6 py-14 text-center">
+                  <div className="flex flex-col items-center justify-center rounded-(--r-lg) border border-dashed border-(--fnx-hairline) bg-(--fnx-surface)/50 px-6 py-14 text-center">
                      <BookOpen className="mb-3 h-7 w-7 text-(--fnx-muted) opacity-60" />
                      <div className="text-[var(--t-md)] font-medium text-(--fnx-fg)">
-                        {zh ? '稍后阅读列表为空' : 'Reading List is empty'}
+                        {translate(zh, 'bookmarks.reading_list_is_empty')}
                      </div>
                   </div>
                ) : (
@@ -718,7 +699,7 @@ export const BookmarksApp: React.FC = () => {
                                  });
                               sendIpc({ type: 'NAVIGATE', url: item.url });
                            }}
-                           className="group flex items-center justify-between gap-3 rounded-[var(--r-md)] border border-[var(--fnx-hairline)] bg-(--fnx-panel) px-3 py-2.5 transition-colors hover:border-[var(--fnx-hairline-hover)] hover:bg-[var(--fnx-hover)] cursor-pointer"
+                           className="group flex items-center justify-between gap-3 rounded-[var(--r-md)] border border-(--fnx-hairline) bg-(--fnx-panel) px-3 py-2.5 transition-colors hover:border-(--fnx-hairline-hover) hover:bg-(--fnx-hover) cursor-pointer"
                         >
                            <div className="flex min-w-0 flex-1 items-center gap-3">
                               <SiteEmblem
@@ -754,12 +735,8 @@ export const BookmarksApp: React.FC = () => {
                                  variant="ghost"
                                  title={
                                     item.read
-                                       ? zh
-                                          ? '标为未读'
-                                          : 'Mark unread'
-                                       : zh
-                                         ? '标为已读'
-                                         : 'Mark read'
+                                       ? translate(zh, 'bookmarks.mark_unread')
+                                       : translate(zh, 'bookmarks.mark_read')
                                  }
                                  onClick={() =>
                                     sendIpc({
@@ -777,7 +754,7 @@ export const BookmarksApp: React.FC = () => {
                               <Button
                                  size="sm"
                                  variant="ghost"
-                                 title={zh ? '新标签打开' : 'Open in new tab'}
+                                 title={translate(zh, 'bookmarks.open_in_new_tab')}
                                  onClick={() => {
                                     if (!item.read)
                                        sendIpc({
@@ -799,7 +776,7 @@ export const BookmarksApp: React.FC = () => {
                               <Button
                                  size="sm"
                                  variant="ghost"
-                                 title={zh ? '移除' : 'Remove'}
+                                 title={translate(zh, 'bookmarks.remove_2')}
                                  onClick={() =>
                                     sendIpc({
                                        type: 'REMOVE_READING_LIST',

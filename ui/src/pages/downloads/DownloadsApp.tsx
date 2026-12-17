@@ -33,6 +33,7 @@ import type {
    DownloadItem,
    ThemeColors,
 } from '@/lib/types';
+import { translate } from '@/lib/i18n';
 
 type FilterTab = 'all' | 'active' | 'completed' | 'failed';
 
@@ -145,49 +146,45 @@ export const DownloadsApp: React.FC = () => {
       const u = turboUrl.trim();
       if (!/^https?:\/\/\S+/i.test(u)) {
          showToast(
-            zh
-               ? '请输入有效的 http:// 或 https:// 直链地址'
-               : 'Enter a valid http:// or https:// direct download URL',
+            translate(zh, 'downloads.enter_a_valid_http_or_https_direct_downloa'),
          );
          return;
       }
       sendIpc({ type: 'START_TURBO_DOWNLOAD', url: u });
       setTurboUrl('');
-      showToast(zh ? '已提交下载任务' : 'Download queued');
+      showToast(translate(zh, 'downloads.download_queued'));
    };
 
    const handleCopyUrl = (url?: string) => {
       if (!url) return;
       navigator.clipboard?.writeText(url).then(
-         () => showToast(zh ? '已复制下载链接' : 'Download URL copied'),
-         () => showToast(zh ? '复制失败' : 'Copy failed'),
+         () => showToast(translate(zh, 'downloads.download_url_copied')),
+         () => showToast(translate(zh, 'downloads.copy_failed')),
       );
    };
 
    return (
       <div
          data-fnx="downloads-page"
-         className="mx-auto flex min-h-dvh w-full max-w-[920px] flex-col gap-5 px-4 py-7 sm:px-6"
+         className="fnx-anim-rise mx-auto flex min-h-dvh w-full max-w-[920px] flex-col gap-5 px-4 py-7 sm:px-6"
       >
          {/* Header */}
          <header className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-               <div className="flex h-9 w-9 items-center justify-center rounded-[var(--r-md)] border border-[var(--fnx-hairline)] bg-(--fnx-surface) text-(--fnx-accent)">
+               <div className="flex h-9 w-9 items-center justify-center rounded-[var(--r-md)] border border-(--fnx-hairline) bg-(--fnx-surface) text-(--fnx-accent)">
                   <Download className="h-[18px] w-[18px]" />
                </div>
                <div>
                   <div className="flex items-center gap-2">
                      <h1 className="text-[var(--t-xl)] font-semibold tracking-tight text-(--fnx-fg)">
-                        {zh ? '下载管理' : 'Downloads'}
+                        {translate(zh, 'downloads.downloads')}
                      </h1>
-                     <span className="rounded-full border border-[var(--fnx-hairline)] bg-(--fnx-surface) px-2 py-0.5 font-mono text-[var(--t-2xs)] text-(--fnx-muted)">
+                     <span className="rounded-full border border-(--fnx-hairline) bg-(--fnx-surface) px-2 py-0.5 font-mono text-[var(--t-2xs)] text-(--fnx-muted)">
                         {downloads.length}
                      </span>
                   </div>
                   <p className="text-[var(--t-xs)] text-(--fnx-muted)">
-                     {zh
-                        ? '管理进行中的分片加速任务与历史下载记录'
-                        : 'Manage active downloads, pause or resume, and locate saved files'}
+                     {translate(zh, 'downloads.manage_active_downloads_pause_or_resume_an')}
                   </p>
                </div>
             </div>
@@ -197,7 +194,7 @@ export const DownloadsApp: React.FC = () => {
                      onClick={() => sendIpc({ type: 'OPEN_DOWNLOADS_DIR' })}
                   >
                      <FolderOpen className="h-3.5 w-3.5" />
-                     <span>{zh ? '打开下载文件夹' : 'Open folder'}</span>
+                     <span>{translate(zh, 'downloads.open_folder')}</span>
                   </Button>
                )}
                <Button
@@ -211,62 +208,58 @@ export const DownloadsApp: React.FC = () => {
                      setClearArmed(false);
                      sendIpc({ type: 'CLEAR_DOWNLOADS_HISTORY' });
                      showToast(
-                        zh ? '已清空下载记录' : 'Download history cleared',
+                        translate(zh, 'downloads.download_history_cleared'),
                      );
                   }}
                >
                   <Trash2 className="h-3.5 w-3.5" />
                   <span>
                      {clearArmed
-                        ? zh
-                           ? '确认清空？'
-                           : 'Confirm clear?'
-                        : zh
-                          ? '清空记录'
-                          : 'Clear all'}
+                        ? translate(zh, 'downloads.confirm_clear')
+                        : translate(zh, 'downloads.clear_all')}
                   </span>
                </Button>
             </div>
          </header>
 
-         {/* Turbo Direct Download Bar */}
-         <form
-            onSubmit={handleTurboSubmit}
-            data-fnx="downloads-turbo-bar"
-            className="flex flex-col gap-2 rounded-(--r-lg) border border-[var(--fnx-hairline)] bg-(--fnx-panel) p-3 sm:flex-row sm:items-center"
-         >
-            <div className="relative flex-1">
-               <Zap className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-(--fnx-accent)" />
-               <Input
-                  value={turboUrl}
-                  onChange={(e) => setTurboUrl(e.target.value)}
-                  placeholder={
-                     zh
-                        ? '粘贴 http(s):// 文件直链，启动多线程分片加速下载...'
-                        : 'Paste a direct http(s):// link for multi-threaded download...'
-                  }
-                  className="pl-8.5"
-               />
-            </div>
-            <Button type="submit" variant="primary" className="shrink-0">
-               <Download className="h-3.5 w-3.5" />
-               <span>{zh ? '新建下载' : 'Download'}</span>
-            </Button>
-         </form>
+         {/* Turbo Direct Download Bar (desktop only) */}
+         {!isMobile && (
+            <form
+               onSubmit={handleTurboSubmit}
+               data-fnx="downloads-turbo-bar"
+               className="flex flex-col gap-2 rounded-(--r-lg) border border-(--fnx-hairline) bg-(--fnx-panel) p-3 sm:flex-row sm:items-center"
+            >
+               <div className="relative flex-1">
+                  <Zap className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-(--fnx-accent)" />
+                  <Input
+                     value={turboUrl}
+                     onChange={(e) => setTurboUrl(e.target.value)}
+                     placeholder={
+                        translate(zh, 'downloads.paste_a_direct_http_s_link_for_multi_threa')
+                     }
+                     className="pl-8.5"
+                  />
+               </div>
+               <Button type="submit" variant="primary" className="shrink-0">
+                  <Download className="h-3.5 w-3.5" />
+                  <span>{translate(zh, 'downloads.download')}</span>
+               </Button>
+            </form>
+         )}
 
          {/* Search + Filter Tabs */}
          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-wrap items-center gap-1.5" role="tablist">
                {(
                   [
-                     ['all', zh ? '全部' : 'All', counts.all],
-                     ['active', zh ? '进行中' : 'Active', counts.active],
+                     ['all', translate(zh, 'downloads.all'), counts.all],
+                     ['active', translate(zh, 'downloads.active'), counts.active],
                      [
                         'completed',
-                        zh ? '已完成' : 'Completed',
+                        translate(zh, 'downloads.completed'),
                         counts.completed,
                      ],
-                     ['failed', zh ? '已中断' : 'Interrupted', counts.failed],
+                     ['failed', translate(zh, 'downloads.interrupted'), counts.failed],
                   ] as const
                ).map(([key, label, count]) => (
                   <Button
@@ -291,7 +284,7 @@ export const DownloadsApp: React.FC = () => {
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={
-                     zh ? '搜索文件名或链接...' : 'Search downloads...'
+                     translate(zh, 'downloads.search_downloads')
                   }
                   className="pl-8.5 pr-7"
                />
@@ -299,7 +292,7 @@ export const DownloadsApp: React.FC = () => {
                   <button
                      type="button"
                      onClick={() => setQuery('')}
-                     aria-label={zh ? '清除搜索' : 'Clear search'}
+                     aria-label={translate(zh, 'downloads.clear_search')}
                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-(--fnx-muted) hover:text-(--fnx-fg) cursor-pointer"
                   >
                      <X className="h-3.5 w-3.5" />
@@ -311,21 +304,15 @@ export const DownloadsApp: React.FC = () => {
          {/* Downloads List */}
          <div data-fnx="downloads-list" className="flex flex-col gap-2.5">
             {filtered.length === 0 ? (
-               <div className="flex flex-col items-center justify-center rounded-(--r-lg) border border-dashed border-[var(--fnx-hairline)] bg-(--fnx-surface)/50 px-6 py-14 text-center">
+               <div className="flex flex-col items-center justify-center rounded-(--r-lg) border border-dashed border-(--fnx-hairline) bg-(--fnx-surface)/50 px-6 py-14 text-center">
                   <Download className="mb-3 h-7 w-7 text-(--fnx-muted) opacity-60" />
                   <div className="text-[var(--t-md)] font-medium text-(--fnx-fg)">
                      {query
-                        ? zh
-                           ? '没有找到匹配的下载记录'
-                           : 'No matching downloads'
-                        : zh
-                          ? '暂无下载记录'
-                          : 'No downloads yet'}
+                        ? translate(zh, 'downloads.no_matching_downloads')
+                        : translate(zh, 'downloads.no_downloads_yet')}
                   </div>
                   <p className="mt-1 text-[var(--t-xs)] text-(--fnx-muted)">
-                     {zh
-                        ? '在网页下载文件或上方粘贴直链后，任务会实时出现在这里。'
-                        : 'Files you download from the web or queue above appear here.'}
+                     {translate(zh, 'downloads.files_you_download_from_the_web_or_queue_a')}
                   </p>
                </div>
             ) : (
@@ -345,39 +332,35 @@ export const DownloadsApp: React.FC = () => {
 
                   const statusBadge = isDownloading ? (
                      <span className="inline-flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--fnx-accent)_16%,transparent)] px-2 py-0.5 text-[var(--t-2xs)] font-medium text-(--fnx-accent)">
-                        {zh ? '下载中' : 'Downloading'}
+                        {translate(zh, 'downloads.downloading')}
                         {total > 0 ? ` ${pct}%` : ''}
                      </span>
                   ) : isPaused ? (
                      <span className="inline-flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--fnx-warning)_16%,transparent)] px-2 py-0.5 text-[var(--t-2xs)] font-medium text-[var(--fnx-warning)]">
-                        {zh ? '已暂停' : 'Paused'}
+                        {translate(zh, 'downloads.paused')}
                      </span>
                   ) : isCompleted ? (
                      <span className="inline-flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--fnx-success)_16%,transparent)] px-2 py-0.5 text-[var(--t-2xs)] font-medium text-[var(--fnx-success)]">
                         <CheckCircle2 className="h-3 w-3" />
-                        {zh ? '已完成' : 'Completed'}
+                        {translate(zh, 'downloads.completed')}
                      </span>
                   ) : (
                      <span className="inline-flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--fnx-danger)_16%,transparent)] px-2 py-0.5 text-[var(--t-2xs)] font-medium text-[var(--fnx-danger)]">
                         <XCircle className="h-3 w-3" />
                         {st === 'cancelled'
-                           ? zh
-                              ? '已取消'
-                              : 'Cancelled'
-                           : zh
-                             ? '失败'
-                             : 'Failed'}
+                           ? translate(zh, 'downloads.cancelled')
+                           : translate(zh, 'downloads.failed')}
                      </span>
                   );
 
                   return (
                      <div
                         key={`${dl.id ?? 0}-${dl.name}-${dl.updated_at ?? idx}`}
-                        className="flex flex-col gap-2.5 rounded-(--r-lg) border border-[var(--fnx-hairline)] bg-(--fnx-panel) p-3.5 transition-colors hover:border-[var(--fnx-hairline-hover)]"
+                        className="flex flex-col gap-2.5 rounded-(--r-lg) border border-(--fnx-hairline) bg-(--fnx-panel) p-3.5 transition-colors hover:border-(--fnx-hairline-hover)"
                      >
                         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                            <div className="flex min-w-0 items-start gap-3">
-                              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--r-md)] border border-[var(--fnx-hairline)] bg-(--fnx-surface) text-(--fnx-secondary)">
+                              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--r-md)] border border-(--fnx-hairline) bg-(--fnx-surface) text-(--fnx-secondary)">
                                  <Download className="h-4 w-4" />
                               </div>
                               <div className="min-w-0 flex-1">
@@ -432,18 +415,20 @@ export const DownloadsApp: React.FC = () => {
                            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                               {isDownloading && (
                                  <>
-                                    <Button
-                                       size="sm"
-                                       onClick={() =>
-                                          sendIpc({
-                                             type: 'PAUSE_DOWNLOAD',
-                                             id: Number(dl.id) || 0,
-                                          })
-                                       }
-                                    >
-                                       <Pause className="h-3.5 w-3.5" />
-                                       <span>{zh ? '暂停' : 'Pause'}</span>
-                                    </Button>
+                                    {!isMobile && (
+                                       <Button
+                                          size="sm"
+                                          onClick={() =>
+                                             sendIpc({
+                                                type: 'PAUSE_DOWNLOAD',
+                                                id: Number(dl.id) || 0,
+                                             })
+                                          }
+                                       >
+                                          <Pause className="h-3.5 w-3.5" />
+                                          <span>{translate(zh, 'downloads.pause')}</span>
+                                       </Button>
+                                    )}
                                     <Button
                                        size="sm"
                                        variant="danger"
@@ -455,25 +440,27 @@ export const DownloadsApp: React.FC = () => {
                                        }
                                     >
                                        <X className="h-3.5 w-3.5" />
-                                       <span>{zh ? '取消' : 'Cancel'}</span>
+                                       <span>{translate(zh, 'downloads.cancel')}</span>
                                     </Button>
                                  </>
                               )}
                               {isPaused && (
                                  <>
-                                    <Button
-                                       size="sm"
-                                       variant="primary"
-                                       onClick={() =>
-                                          sendIpc({
-                                             type: 'RESUME_DOWNLOAD',
-                                             id: Number(dl.id) || 0,
-                                          })
-                                       }
-                                    >
-                                       <Play className="h-3.5 w-3.5" />
-                                       <span>{zh ? '继续' : 'Resume'}</span>
-                                    </Button>
+                                    {!isMobile && (
+                                       <Button
+                                          size="sm"
+                                          variant="primary"
+                                          onClick={() =>
+                                             sendIpc({
+                                                type: 'RESUME_DOWNLOAD',
+                                                id: Number(dl.id) || 0,
+                                             })
+                                          }
+                                       >
+                                          <Play className="h-3.5 w-3.5" />
+                                          <span>{translate(zh, 'downloads.resume')}</span>
+                                       </Button>
+                                    )}
                                     <Button
                                        size="sm"
                                        variant="danger"
@@ -485,7 +472,7 @@ export const DownloadsApp: React.FC = () => {
                                        }
                                     >
                                        <X className="h-3.5 w-3.5" />
-                                       <span>{zh ? '取消' : 'Cancel'}</span>
+                                       <span>{translate(zh, 'downloads.cancel')}</span>
                                     </Button>
                                  </>
                               )}
@@ -503,7 +490,7 @@ export const DownloadsApp: React.FC = () => {
                                        }
                                     >
                                        <ExternalLink className="h-3.5 w-3.5" />
-                                       <span>{zh ? '打开' : 'Open'}</span>
+                                       <span>{translate(zh, 'downloads.open')}</span>
                                     </Button>
                                     {!isMobile && (
                                        <Button
@@ -516,9 +503,7 @@ export const DownloadsApp: React.FC = () => {
                                              })
                                           }
                                           title={
-                                             zh
-                                                ? '在文件夹中显示'
-                                                : 'Show in folder'
+                                             translate(zh, 'downloads.show_in_folder')
                                           }
                                        >
                                           <FolderOpen className="h-3.5 w-3.5" />
@@ -538,7 +523,7 @@ export const DownloadsApp: React.FC = () => {
                                     }
                                  >
                                     <RotateCw className="h-3.5 w-3.5" />
-                                    <span>{zh ? '重试' : 'Retry'}</span>
+                                    <span>{translate(zh, 'downloads.retry')}</span>
                                  </Button>
                               )}
                               {dl.url && (
@@ -546,7 +531,7 @@ export const DownloadsApp: React.FC = () => {
                                     size="sm"
                                     variant="ghost"
                                     onClick={() => handleCopyUrl(dl.url)}
-                                    title={zh ? '复制下载链接' : 'Copy link'}
+                                    title={translate(zh, 'downloads.copy_link')}
                                  >
                                     <Copy className="h-3.5 w-3.5" />
                                  </Button>
@@ -564,7 +549,7 @@ export const DownloadsApp: React.FC = () => {
                                              Number(dl.updated_at) || 0,
                                        })
                                     }
-                                    title={zh ? '移除记录' : 'Remove entry'}
+                                    title={translate(zh, 'downloads.remove_entry')}
                                  >
                                     <Trash2 className="h-3.5 w-3.5" />
                                  </Button>

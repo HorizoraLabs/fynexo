@@ -2,10 +2,18 @@ import React, { useEffect, useState } from 'react';
 import {
    ArrowDown,
    ArrowUp,
+   Columns2,
+   Copy,
+   Download,
    FolderOpen,
+   KeyRound,
+   PanelRight,
+   Puzzle,
    RefreshCw,
    RotateCcw,
    Save,
+   Shield,
+   Star,
 } from 'lucide-react';
 import {
    Button,
@@ -14,6 +22,7 @@ import {
    SettingRow,
    Switch,
 } from '@/components/Primitives';
+import UI_DEFAULTS from '@/lib/defaults.json';
 import { sendIpc } from '@/lib/ipc';
 import type { ComponentStyles } from '@/lib/types';
 import {
@@ -25,8 +34,9 @@ import {
    SettingCard,
    useSettings,
 } from '../SettingsContext';
+import { translate } from '@/lib/i18n';
 
-const DEFAULT_TOOLBAR_ITEMS = ['shield', 'downloads', 'sidepanel'];
+const DEFAULT_TOOLBAR_ITEMS = UI_DEFAULTS.topbar.toolbar_items;
 
 const ALL_TOOLBAR_ITEMS = [
    'shield',
@@ -66,7 +76,6 @@ export const StudioSection: React.FC = () => {
    const tabs = (styles.tabs ?? {}) as Record<string, unknown>;
    const addr = (styles.address_bar ?? {}) as Record<string, unknown>;
    const mobileBar = (styles.mobile_bar ?? {}) as Record<string, unknown>;
-   const nt = styles.newtab ?? {};
    const tokens = styles.tokens ?? {};
    const reader = (styles.reader ?? {}) as Record<string, unknown>;
    const sp = styles.settings_page ?? {};
@@ -95,85 +104,11 @@ export const StudioSection: React.FC = () => {
          (p) => ({ ...p, tokens: { ...(p.tokens ?? {}), ...patch } }),
          msg,
       );
-   const patchNewTab = (
-      patch: Partial<NonNullable<ComponentStyles['newtab']>>,
-   ) =>
-      updateStyles((p) => ({
-         ...p,
-         newtab: { ...(p.newtab ?? {}), ...patch },
-      }));
    const patchReader = (patch: Record<string, unknown>) =>
       updateStyles((p) => ({
          ...p,
          reader: { ...(p.reader ?? {}), ...patch },
       }));
-
-   const applyLayoutPreset = (preset: 'deck' | 'compact' | 'arc' | 'zen') => {
-      if (preset === 'deck') {
-         updateStyles(
-            (p) => ({
-               ...p,
-               topbar: {
-                  ...(p.topbar ?? {}),
-                  layout: 'deck',
-                  bookmarks_bar: 'newtab',
-                  auto_hide: false,
-                  height: '38px',
-                  titlebar_height: '38px',
-               },
-               tokens: { ...(p.tokens ?? {}), radius_scale: 1.0 },
-            }),
-            zh ? '已应用极简顶部双层布局' : 'Applied Minimal Top Deck layout',
-         );
-      } else if (preset === 'compact') {
-         updateStyles(
-            (p) => ({
-               ...p,
-               topbar: {
-                  ...(p.topbar ?? {}),
-                  layout: 'compact',
-                  bookmarks_bar: 'newtab',
-                  auto_hide: false,
-                  height: '38px',
-               },
-               tokens: { ...(p.tokens ?? {}), radius_scale: 0.95 },
-            }),
-            zh ? '已应用单行紧凑布局' : 'Applied Single-Row Compact layout',
-         );
-      } else if (preset === 'arc') {
-         updateStyles(
-            (p) => ({
-               ...p,
-               topbar: {
-                  ...(p.topbar ?? {}),
-                  layout: 'vertical',
-                  bookmarks_bar: 'newtab',
-                  auto_hide: false,
-                  vertical_auto_expand: false,
-                  vertical_width: '220px',
-                  vertical_side: 'left',
-                  height: '38px',
-               },
-               tokens: { ...(p.tokens ?? {}), radius_scale: 1.05 },
-            }),
-            zh ? '已应用极简侧边栏布局' : 'Applied Minimal Sidebar layout',
-         );
-      } else {
-         updateStyles(
-            (p) => ({
-               ...p,
-               topbar: {
-                  ...(p.topbar ?? {}),
-                  layout: 'vertical',
-                  vertical_auto_expand: true,
-                  auto_hide: true,
-                  bookmarks_bar: 'hidden',
-               },
-            }),
-            zh ? '已应用无干扰沉浸布局' : 'Applied Zen Immersion layout',
-         );
-      }
-   };
 
    const moveToolbarItem = (idx: number, dir: -1 | 1) => {
       const target = idx + dir;
@@ -206,7 +141,7 @@ export const StudioSection: React.FC = () => {
          setJsonError('');
          updateStyles(
             () => parsed,
-            zh ? '已应用并保存 JSON 样式配置' : 'Applied & saved JSON styles',
+            translate(zh, 'settings.studio.applied_saved_json_styles'),
          );
       } catch (err) {
          setJsonError(err instanceof Error ? err.message : 'Invalid JSON');
@@ -216,36 +151,29 @@ export const StudioSection: React.FC = () => {
    return (
       <div>
          <SectionHeader
-            title={zh ? '布局与样式' : 'Layout & Style'}
-            desc={
-               zh
-                  ? '一键切换浏览器布局预设、调整顶栏与起始页模块，按需展开精细尺寸或开发者 CSS。'
-                  : 'Switch layout presets, customize toolbar & Start Page modules, or expand fine geometry & developer CSS.'
-            }
+            title={translate(zh, 'settings.studio.ui_studio_title')}
             actions={
                <>
                   <Button
                      size="sm"
+                     variant="ghost"
                      onClick={() => {
                         sendIpc({ type: 'RELOAD_STYLES' });
                         showToast(
-                           zh
-                              ? '已从磁盘重新加载样式配置'
-                              : 'Reloaded styles from disk',
+                           translate(zh, 'settings.studio.reloaded_styles_from_disk'),
                         );
                      }}
                   >
                      <RefreshCw className="h-3.5 w-3.5" />
-                     {zh ? '重新加载' : 'Reload'}
+                     {translate(zh, 'settings.studio.reload')}
                   </Button>
                   <ConfirmButton
-                     label={zh ? '重置全部样式' : 'Reset all'}
+                     variant="ghost"
+                     label={translate(zh, 'settings.studio.reset_all')}
                      onConfirm={() => {
                         sendIpc({ type: 'RESET_STYLES' });
                         showToast(
-                           zh
-                              ? '已恢复组件默认样式'
-                              : 'Reset component styles to defaults',
+                           translate(zh, 'settings.studio.reset_component_styles_to_defaults'),
                         );
                      }}
                   />
@@ -253,269 +181,179 @@ export const StudioSection: React.FC = () => {
             }
          />
 
-         {/* Layout presets */}
-         <GroupLabel>
-            {zh ? '一键布局预设' : 'One-click UI Layout Preset'}
-         </GroupLabel>
-         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-            {[
-               { id: 'deck' as const, zh: '经典双层', en: 'Classic Deck' },
-               { id: 'compact' as const, zh: '单行紧凑', en: 'Compact Single' },
-               { id: 'arc' as const, zh: '侧边垂直', en: 'Vertical Sidebar' },
-               { id: 'zen' as const, zh: '禅意沉浸', en: 'Zen Auto-hide' },
-            ].map((p) => (
-               <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => applyLayoutPreset(p.id)}
-                  className="cursor-pointer rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) px-3 py-2.5 text-center text-[12.5px] font-medium text-(--fnx-fg) transition-colors hover:border-(--fnx-accent) hover:bg-[var(--fnx-elevated)]"
+         {!isMobile && (
+            <SettingCard>
+               <SettingRow
+                  label={translate(zh, 'settings.studio.show_desktop_topbar')}
+                  hint={
+                     translate(zh, 'settings.studio.hide_chrome_bar_for_full_bleed_viewport')
+                  }
                >
-                  {zh ? p.zh : p.en}
-               </button>
-            ))}
-         </div>
-
-         {/* Desktop Topbar & Omnibox */}
-         <GroupLabel>
-            {zh ? '桌面顶栏与地址栏' : 'Desktop Topbar & Omnibox'}
-         </GroupLabel>
-         <SettingCard>
-            <SettingRow
-               label={zh ? '显示桌面顶栏' : 'Show desktop topbar'}
-               hint={
-                  zh
-                     ? '关闭后将进入全屏无边框内容视图（可用快捷键呼出地址栏）。'
-                     : 'Hide chrome bar for full-bleed viewport.'
-               }
-            >
-               <Switch
-                  checked={topbar.visible_on_desktop !== false}
-                  onChange={(v) => patchTopbar({ visible_on_desktop: v })}
-               />
-            </SettingRow>
-
-            <SettingRow
-               label={
-                  zh ? '顶栏布局与书签栏显示' : 'Header layout & bookmarks bar'
-               }
-               hint={
-                  zh
-                     ? '切换双层、单行或垂直侧边栏布局，以及书签栏何时展示。'
-                     : 'Choose tab strip layout and bookmarks bar visibility.'
-               }
-            >
-               <div className="flex flex-wrap justify-end gap-2">
-                  <Select
-                     value={
-                        String(topbar.layout || 'deck') === 'single'
-                           ? 'compact'
-                           : String(topbar.layout || 'deck')
-                     }
-                     onChange={(e) => patchTopbar({ layout: e.target.value })}
-                     className="w-36"
-                  >
-                     <option value="deck">{zh ? '双层顶栏' : 'Deck'}</option>
-                     <option value="compact">
-                        {zh ? '单行紧凑' : 'Compact Row'}
-                     </option>
-                     <option value="vertical">
-                        {zh ? '垂直侧边栏' : 'Vertical'}
-                     </option>
-                  </Select>
-                  <Select
-                     value={
-                        String(topbar.bookmarks_bar || 'always') === 'never'
-                           ? 'hidden'
-                           : String(topbar.bookmarks_bar || 'always')
-                     }
-                     onChange={(e) =>
-                        patchTopbar({ bookmarks_bar: e.target.value })
-                     }
-                     className="w-36"
-                  >
-                     <option value="always">
-                        {zh ? '书签栏：始终显示' : 'Bookmarks: Always'}
-                     </option>
-                     <option value="newtab">
-                        {zh ? '书签栏：仅起始页' : 'Bookmarks: NewTab'}
-                     </option>
-                     <option value="hidden">
-                        {zh ? '书签栏：隐藏' : 'Bookmarks: Hidden'}
-                     </option>
-                  </Select>
-               </div>
-            </SettingRow>
-
-            <SettingRow
-               label={zh ? '地址栏与工具栏按钮' : 'Toolbar & omnibox buttons'}
-               hint={
-                  zh
-                     ? '默认仅展示高频按钮，可按需开启或隐藏更多图标。'
-                     : 'Only essential icons are shown by default; toggle extras here.'
-               }
-               alignTop
-            >
-               <div className="flex max-w-[380px] flex-wrap justify-end gap-3 text-[12px] text-(--fnx-secondary)">
-                  {[
-                     {
-                        key: 'show_star_btn',
-                        zh: '收藏星标',
-                        en: 'Star',
-                        defaultOn: true,
-                     },
-                     {
-                        key: 'show_copy_btn',
-                        zh: '复制链接',
-                        en: 'Copy URL',
-                        defaultOn: false,
-                     },
-                     {
-                        key: 'show_shield_btn',
-                        zh: '护盾',
-                        en: 'Shield',
-                        defaultOn: true,
-                     },
-                     {
-                        key: 'show_downloads_btn',
-                        zh: '下载',
-                        en: 'Downloads',
-                        defaultOn: true,
-                     },
-                  ].map((b) => (
-                     <label
-                        key={b.key}
-                        className="inline-flex items-center gap-1.5"
-                     >
-                        <span>{zh ? b.zh : b.en}</span>
-                        <Switch
-                           checked={
-                              b.defaultOn
-                                 ? topbar[b.key] !== false
-                                 : Boolean(topbar[b.key])
-                           }
-                           onChange={(v) => patchTopbar({ [b.key]: v })}
-                        />
-                     </label>
-                  ))}
-                  {ALL_TOOLBAR_ITEMS.filter((id) =>
-                     ['vault', 'extensions', 'sidepanel', 'split'].includes(id),
-                  ).map((id) => (
-                     <label
-                        key={id}
-                        className="inline-flex items-center gap-1.5"
-                     >
-                        <span>
-                           {zh ? TOOLBAR_LABELS[id].zh : TOOLBAR_LABELS[id].en}
-                        </span>
-                        <Switch
-                           checked={toolbarItems.includes(id)}
-                           onChange={(v) => toggleToolbarItem(id, v)}
-                        />
-                     </label>
-                  ))}
-               </div>
-            </SettingRow>
-         </SettingCard>
-
-         {/* Start Page Quick Settings */}
-         <GroupLabel>
-            {zh ? '起始页 (fynexo://newtab)' : 'Start Page (fynexo://newtab)'}
-         </GroupLabel>
-         <SettingCard>
-            <SettingRow
-               label={zh ? '主标题与快捷列数' : 'Hero title & grid columns'}
-               hint={
-                  zh
-                     ? '也可以直接在起始页右上角“自定义”抽屉中实时预览调整。'
-                     : 'Can also be tweaked live in the Start Page Customizer.'
-               }
-            >
-               <div className="flex items-center gap-2">
-                  <Input
-                     value={nt.title ?? 'Fynexo'}
-                     onChange={(e) => patchNewTab({ title: e.target.value })}
-                     className="h-8 w-36 text-[12.5px]"
+                  <Switch
+                     checked={topbar.visible_on_desktop !== false}
+                     onChange={(v) => patchTopbar({ visible_on_desktop: v })}
                   />
-                  <Select
-                     value={String(nt.shortcuts_columns ?? 0)}
-                     onChange={(e) =>
-                        patchNewTab({
-                           shortcuts_columns: Number(e.target.value),
-                        })
-                     }
-                     className="w-24"
-                  >
-                     <option value="0">{zh ? '自动' : 'Auto'}</option>
-                     {[3, 4, 5, 6].map((n) => (
-                        <option key={n} value={String(n)}>
-                           {n} {zh ? '列' : 'cols'}
-                        </option>
-                     ))}
-                  </Select>
-               </div>
-            </SettingRow>
+               </SettingRow>
 
-            <SettingRow
-               label={zh ? '起始页显示模块' : 'Start page modules'}
-               hint={
-                  zh
-                     ? '切换时钟、24 小时制、快捷站点与最近历史模块。'
-                     : 'Toggle clock, 24h format, shortcuts, and recent history.'
-               }
-            >
-               <div className="flex flex-wrap justify-end gap-3 text-[12px] text-(--fnx-secondary)">
-                  <label className="inline-flex items-center gap-1.5">
-                     <span>{zh ? '时钟' : 'Clock'}</span>
-                     <Switch
-                        checked={nt.show_clock !== false}
-                        onChange={(v) => patchNewTab({ show_clock: v })}
-                     />
-                  </label>
-                  <label className="inline-flex items-center gap-1.5">
-                     <span>24h</span>
-                     <Switch
-                        checked={nt.use_24h_clock !== false}
-                        onChange={(v) => patchNewTab({ use_24h_clock: v })}
-                     />
-                  </label>
-                  <label className="inline-flex items-center gap-1.5">
-                     <span>{zh ? '快捷站点' : 'Shortcuts'}</span>
-                     <Switch
-                        checked={nt.show_shortcuts !== false}
-                        onChange={(v) => patchNewTab({ show_shortcuts: v })}
-                     />
-                  </label>
-                  <label className="inline-flex items-center gap-1.5">
-                     <span>{zh ? '历史' : 'History'}</span>
-                     <Switch
-                        checked={nt.show_history !== false}
-                        onChange={(v) => patchNewTab({ show_history: v })}
-                     />
-                  </label>
+               <SettingRow
+                  label={translate(zh, 'settings.studio.auto_hide_topbar_zen_mode')}
+                  hint={
+                     translate(zh, 'settings.studio.hide_the_topbar_automatically_and_reveal_i')
+                  }
+               >
+                  <Switch
+                     checked={Boolean(topbar.auto_hide)}
+                     onChange={(v) => patchTopbar({ auto_hide: v })}
+                  />
+               </SettingRow>
+
+               <div className="border-b border-(--fnx-hairline) py-4">
+                  <div className="text-[13.5px] font-medium text-(--fnx-fg)">
+                     {translate(zh, 'settings.studio.toolbar_omnibox_buttons')}
+                  </div>
+                  <div className="mt-0.5 text-[12.5px] leading-relaxed text-(--fnx-muted)">
+                     {translate(zh, 'settings.studio.only_essential_icons_are_shown_by_default')}
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                     {[
+                        {
+                           id: 'show_star_btn',
+                           zh: '收藏星标',
+                           en: 'Star',
+                           icon: Star,
+                           checked: topbar.show_star_btn !== false,
+                           toggle: (v: boolean) =>
+                              patchTopbar({ show_star_btn: v }),
+                        },
+                        {
+                           id: 'show_copy_btn',
+                           zh: '复制链接',
+                           en: 'Copy URL',
+                           icon: Copy,
+                           checked: Boolean(topbar.show_copy_btn),
+                           toggle: (v: boolean) =>
+                              patchTopbar({ show_copy_btn: v }),
+                        },
+                        {
+                           id: 'show_shield_btn',
+                           zh: '护盾',
+                           en: 'Shield',
+                           icon: Shield,
+                           checked: topbar.show_shield_btn !== false,
+                           toggle: (v: boolean) => {
+                              const next = v
+                                 ? toolbarItems.includes('shield')
+                                    ? toolbarItems
+                                    : ['shield', ...toolbarItems]
+                                 : toolbarItems.filter((x) => x !== 'shield');
+                              patchTopbar({
+                                 show_shield_btn: v,
+                                 toolbar_items: next,
+                              });
+                           },
+                        },
+                        {
+                           id: 'show_downloads_btn',
+                           zh: '下载',
+                           en: 'Downloads',
+                           icon: Download,
+                           checked: topbar.show_downloads_btn !== false,
+                           toggle: (v: boolean) => {
+                              const next = v
+                                 ? toolbarItems.includes('downloads')
+                                    ? toolbarItems
+                                    : [...toolbarItems, 'downloads']
+                                 : toolbarItems.filter((x) => x !== 'downloads');
+                              patchTopbar({
+                                 show_downloads_btn: v,
+                                 toolbar_items: next,
+                              });
+                           },
+                        },
+                        {
+                           id: 'sidepanel',
+                           zh: TOOLBAR_LABELS.sidepanel.zh,
+                           en: TOOLBAR_LABELS.sidepanel.en,
+                           icon: PanelRight,
+                           checked: toolbarItems.includes('sidepanel'),
+                           toggle: (v: boolean) =>
+                              toggleToolbarItem('sidepanel', v),
+                        },
+                        {
+                           id: 'vault',
+                           zh: TOOLBAR_LABELS.vault.zh,
+                           en: TOOLBAR_LABELS.vault.en,
+                           icon: KeyRound,
+                           checked: toolbarItems.includes('vault'),
+                           toggle: (v: boolean) => toggleToolbarItem('vault', v),
+                        },
+                        {
+                           id: 'extensions',
+                           zh: TOOLBAR_LABELS.extensions.zh,
+                           en: TOOLBAR_LABELS.extensions.en,
+                           icon: Puzzle,
+                           checked: toolbarItems.includes('extensions'),
+                           toggle: (v: boolean) =>
+                              toggleToolbarItem('extensions', v),
+                        },
+                        {
+                           id: 'split',
+                           zh: TOOLBAR_LABELS.split.zh,
+                           en: TOOLBAR_LABELS.split.en,
+                           icon: Columns2,
+                           checked: toolbarItems.includes('split'),
+                           toggle: (v: boolean) => toggleToolbarItem('split', v),
+                        },
+                     ].map((item) => {
+                        const Icon = item.icon;
+                        return (
+                           <button
+                              key={item.id}
+                              type="button"
+                              aria-pressed={item.checked}
+                              onClick={() => item.toggle(!item.checked)}
+                              className={`flex cursor-pointer items-center gap-2 rounded-(--r-md) border px-3 py-2 text-left text-[12.5px] font-medium transition-all ${
+                                 item.checked
+                                    ? 'border-(--fnx-accent)/70 bg-(--fnx-accent-soft) text-(--fnx-fg)'
+                                    : 'border-(--fnx-hairline) bg-(--fnx-surface)/40 text-(--fnx-muted) hover:border-(--fnx-hairline-hover) hover:text-(--fnx-fg)'
+                              }`}
+                           >
+                              <Icon
+                                 className={`h-3.5 w-3.5 shrink-0 ${
+                                    item.checked
+                                       ? 'text-(--fnx-accent)'
+                                       : 'text-(--fnx-muted)'
+                                 }`}
+                              />
+                              <span className="min-w-0 flex-1 truncate">
+                                 {zh ? item.zh : item.en}
+                              </span>
+                              <span
+                                 className={`h-1.5 w-1.5 shrink-0 rounded-full transition-colors ${
+                                    item.checked
+                                       ? 'bg-(--fnx-accent)'
+                                       : 'bg-(--fnx-hairline-hover)'
+                                 }`}
+                              />
+                           </button>
+                        );
+                     })}
+                  </div>
                </div>
-            </SettingRow>
-         </SettingCard>
+            </SettingCard>
+         )}
 
          {/* Visual Style Tokens */}
          <GroupLabel>
-            {zh
-               ? '圆角、毛玻璃与窗口材质'
-               : 'Radius, Glass Blur & Window Backdrop'}
+            {isMobile
+               ? translate(zh, 'settings.studio.radius_glass_blur_mobile')
+               : translate(zh, 'settings.studio.radius_glass_blur_window_backdrop')}
          </GroupLabel>
          <SettingCard>
             <SettingRow
-               label={
-                  zh
-                     ? '全局圆角比例与界面字号缩放'
-                     : 'Corner radius & text scale'
-               }
-               hint={
-                  zh
-                     ? `圆角：${(tokens.radius_scale ?? 1).toFixed(2)}× · 字号：${Math.round((tokens.font_size_scale ?? 1) * 100)}%`
-                     : `Radius: ${(tokens.radius_scale ?? 1).toFixed(2)}× · Font: ${Math.round((tokens.font_size_scale ?? 1) * 100)}%`
-               }
+               label={translate(zh, 'settings.studio.corner_radius')}
             >
-               <div className="flex flex-wrap items-center gap-3">
+               <div className="flex items-center gap-3">
                   <input
                      type="range"
                      min={0}
@@ -525,8 +363,19 @@ export const StudioSection: React.FC = () => {
                      onChange={(e) =>
                         patchTokens({ radius_scale: Number(e.target.value) })
                      }
-                     className="w-28 accent-(--fnx-accent)"
+                     aria-label={translate(zh, 'settings.studio.corner_radius')}
+                     className="w-36 accent-(--fnx-accent)"
                   />
+                  <span className="w-11 text-right font-mono text-[12px] tabular-nums text-(--fnx-secondary)">
+                     {(tokens.radius_scale ?? 1).toFixed(1)}×
+                  </span>
+               </div>
+            </SettingRow>
+
+            <SettingRow
+               label={translate(zh, 'settings.studio.text_scale')}
+            >
+               <div className="flex items-center gap-3">
                   <input
                      type="range"
                      min={0.85}
@@ -536,24 +385,19 @@ export const StudioSection: React.FC = () => {
                      onChange={(e) =>
                         patchTokens({ font_size_scale: Number(e.target.value) })
                      }
-                     className="w-28 accent-(--fnx-accent)"
+                     aria-label={translate(zh, 'settings.studio.text_scale')}
+                     className="w-36 accent-(--fnx-accent)"
                   />
+                  <span className="w-11 text-right font-mono text-[12px] tabular-nums text-(--fnx-secondary)">
+                     {Math.round((tokens.font_size_scale ?? 1) * 100)}%
+                  </span>
                </div>
             </SettingRow>
 
             <SettingRow
-               label={
-                  zh
-                     ? '毛玻璃模糊与表层透明度'
-                     : 'Frosted glass blur & surface opacity'
-               }
-               hint={
-                  zh
-                     ? `模糊：${tokens.glass_blur ?? 0}px · 透明度：${tokens.surface_opacity ?? 100}%`
-                     : `Blur: ${tokens.glass_blur ?? 0}px · Opacity: ${tokens.surface_opacity ?? 100}%`
-               }
+               label={translate(zh, 'settings.studio.frosted_glass_blur')}
             >
-               <div className="flex flex-wrap items-center gap-3">
+               <div className="flex items-center gap-3">
                   <input
                      type="range"
                      min={0}
@@ -563,8 +407,19 @@ export const StudioSection: React.FC = () => {
                      onChange={(e) =>
                         patchTokens({ glass_blur: Number(e.target.value) })
                      }
-                     className="w-28 accent-(--fnx-accent)"
+                     aria-label={translate(zh, 'settings.studio.frosted_glass_blur')}
+                     className="w-36 accent-(--fnx-accent)"
                   />
+                  <span className="w-11 text-right font-mono text-[12px] tabular-nums text-(--fnx-secondary)">
+                     {tokens.glass_blur ?? 0}px
+                  </span>
+               </div>
+            </SettingRow>
+
+            <SettingRow
+               label={translate(zh, 'settings.studio.surface_opacity')}
+            >
+               <div className="flex items-center gap-3">
                   <input
                      type="range"
                      min={55}
@@ -574,281 +429,338 @@ export const StudioSection: React.FC = () => {
                      onChange={(e) =>
                         patchTokens({ surface_opacity: Number(e.target.value) })
                      }
-                     className="w-28 accent-(--fnx-accent)"
+                     aria-label={translate(zh, 'settings.studio.surface_opacity')}
+                     className="w-36 accent-(--fnx-accent)"
                   />
+                  <span className="w-11 text-right font-mono text-[12px] tabular-nums text-(--fnx-secondary)">
+                     {tokens.surface_opacity ?? 100}%
+                  </span>
                </div>
             </SettingRow>
 
-            <SettingRow
-               label={
-                  zh
-                     ? '窗口按钮风格、位置与原生背景材质'
-                     : 'Window controls & Win11 backdrop'
-               }
-               hint={
-                  zh
-                     ? '自定义右上角控制按钮样式与 Win11 Mica / Acrylic 材质。'
-                     : 'Customize traffic-light / Windows controls and DWM backdrop.'
-               }
-            >
-               <div className="flex flex-wrap justify-end gap-1.5">
-                  <Select
-                     value={tokens.window_controls_style || 'windows'}
-                     onChange={(e) =>
-                        patchTokens({ window_controls_style: e.target.value })
-                     }
-                     className="w-28"
-                  >
-                     <option value="windows">Windows</option>
-                     <option value="macos">macOS</option>
-                     <option value="minimal">{zh ? '极简' : 'Minimal'}</option>
-                  </Select>
-                  <Select
-                     value={tokens.window_controls_position || 'right'}
-                     onChange={(e) =>
-                        patchTokens({
-                           window_controls_position: e.target.value,
-                        })
-                     }
-                     className="w-24"
-                  >
-                     <option value="right">{zh ? '居右' : 'Right'}</option>
-                     <option value="left">{zh ? '居左' : 'Left'}</option>
-                  </Select>
-                  <Select
-                     value={tokens.window_backdrop || 'none'}
-                     onChange={(e) =>
-                        patchTokens({ window_backdrop: e.target.value })
-                     }
-                     className="w-28"
-                  >
-                     <option value="none">{zh ? '纯色' : 'Solid'}</option>
-                     <option value="mica">Mica</option>
-                     <option value="acrylic">Acrylic</option>
-                     <option value="tabbed">Mica Alt</option>
-                  </Select>
-               </div>
-            </SettingRow>
+            {!isMobile && (
+               <SettingRow
+                  label={
+                     translate(zh, 'settings.studio.window_controls_win11_backdrop')
+                  }
+                  hint={
+                     translate(zh, 'settings.studio.customize_traffic_light_windows_controls_a')
+                  }
+                  stacked
+               >
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                     <label className="flex flex-col gap-1">
+                        <span className="text-[11.5px] font-medium text-(--fnx-muted)">
+                           {translate(zh, 'settings.studio.lbl_window_controls_style')}
+                        </span>
+                        <Select
+                           value={tokens.window_controls_style || 'windows'}
+                           onChange={(e) =>
+                              patchTokens({
+                                 window_controls_style: e.target.value,
+                              })
+                           }
+                           className="w-full"
+                        >
+                           <option value="windows">Windows</option>
+                           <option value="macos">macOS</option>
+                           <option value="minimal">{translate(zh, 'settings.studio.minimal')}</option>
+                        </Select>
+                     </label>
+                     <label className="flex flex-col gap-1">
+                        <span className="text-[11.5px] font-medium text-(--fnx-muted)">
+                           {translate(zh, 'settings.studio.lbl_window_controls_position')}
+                        </span>
+                        <Select
+                           value={tokens.window_controls_position || 'right'}
+                           onChange={(e) =>
+                              patchTokens({
+                                 window_controls_position: e.target.value,
+                              })
+                           }
+                           className="w-full"
+                        >
+                           <option value="right">{translate(zh, 'settings.studio.right')}</option>
+                           <option value="left">{translate(zh, 'settings.studio.left')}</option>
+                        </Select>
+                     </label>
+                     <label className="flex flex-col gap-1">
+                        <span className="text-[11.5px] font-medium text-(--fnx-muted)">
+                           {translate(zh, 'settings.studio.lbl_window_backdrop')}
+                        </span>
+                        <Select
+                           value={tokens.window_backdrop || 'none'}
+                           onChange={(e) =>
+                              patchTokens({ window_backdrop: e.target.value })
+                           }
+                           className="w-full"
+                        >
+                           <option value="none">{translate(zh, 'settings.studio.solid')}</option>
+                           <option value="mica">Mica</option>
+                           <option value="acrylic">Acrylic</option>
+                           <option value="tabbed">Mica Alt</option>
+                        </Select>
+                     </label>
+                  </div>
+               </SettingRow>
+            )}
          </SettingCard>
 
          {/* Collapsible Fine Geometry & Typography */}
          <DisclosureSection
             title={
-               zh
-                  ? '精细尺寸、排序与排版细节'
-                  : 'Fine Geometry, Toolbar Order & Typography'
+               isMobile
+                  ? translate(zh, 'settings.studio.mobile_dock_typography_title')
+                  : translate(zh, 'settings.studio.fine_geometry_toolbar_order_typography')
             }
             desc={
-               zh
-                  ? '调整像素尺寸、地址栏样式、工具栏排序、自定义字体、阅读模式纸张和移动端底栏。'
-                  : 'Pixel dimensions, address bar style, toolbar ordering, UI fonts, reader paper, and mobile dock.'
+               isMobile
+                  ? translate(zh, 'settings.studio.mobile_dock_typography_desc')
+                  : translate(zh, 'settings.studio.pixel_dimensions_address_bar_style_toolbar')
             }
          >
-            <SettingCard>
-               <SettingRow
-                  label={
-                     zh
-                        ? '顶栏 / 标题栏 / 侧边栏尺寸'
-                        : 'Topbar, titlebar & sidebar dimensions'
-                  }
-                  hint={
-                     zh
-                        ? '自定义 CSS 长度值（如 42px、216px）。'
-                        : 'Custom CSS lengths (e.g. 42px, 216px).'
-                  }
-               >
-                  <div className="flex flex-wrap justify-end gap-1.5">
-                     <Input
-                        value={String(topbar.height || '42px')}
-                        onChange={(e) =>
-                           patchTopbar({ height: e.target.value })
+            <SettingCard flush>
+               {!isMobile && (
+                  <>
+                     <SettingRow
+                        label={
+                           translate(zh, 'settings.studio.topbar_titlebar_sidebar_dimensions')
                         }
-                        className="h-8 w-20 font-mono text-[12px]"
-                        title="Topbar height"
-                     />
-                     <Input
-                        value={String(topbar.titlebar_height || '44px')}
-                        onChange={(e) =>
-                           patchTopbar({ titlebar_height: e.target.value })
+                        hint={
+                           translate(zh, 'settings.studio.leave_blank_to_follow_defaults', { v0: UI_DEFAULTS.topbar.height, v1: UI_DEFAULTS.topbar.titlebar_height, v2: UI_DEFAULTS.topbar.vertical_width })
                         }
-                        className="h-8 w-20 font-mono text-[12px]"
-                        title="Titlebar height"
-                     />
-                     <Input
-                        value={String(topbar.vertical_width || '216px')}
-                        onChange={(e) =>
-                           patchTopbar({ vertical_width: e.target.value })
-                        }
-                        className="h-8 w-20 font-mono text-[12px]"
-                        title="Vertical sidebar width"
-                     />
-                  </div>
-               </SettingRow>
-
-               <SettingRow
-                  label={
-                     zh
-                        ? '地址栏形态、对齐与宽度'
-                        : 'Address bar style, alignment & width'
-                  }
-                  hint={
-                     zh
-                        ? '内联展开或居中胶囊样式。'
-                        : 'Inline or pill mode, alignment, and max width.'
-                  }
-               >
-                  <div className="flex flex-wrap justify-end gap-1.5">
-                     <Select
-                        value={String(addr.mode || 'inline')}
-                        onChange={(e) => patchAddr({ mode: e.target.value })}
-                        className="w-28"
+                        stacked
                      >
-                        <option value="inline">{zh ? '内联' : 'Inline'}</option>
-                        <option value="pill">{zh ? '居中胶囊' : 'Pill'}</option>
-                     </Select>
-                     <Select
-                        value={String(addr.position || 'center')}
-                        onChange={(e) =>
-                           patchAddr({ position: e.target.value })
-                        }
-                        className="w-24"
-                     >
-                        <option value="left">{zh ? '居左' : 'Left'}</option>
-                        <option value="center">{zh ? '居中' : 'Center'}</option>
-                     </Select>
-                     <Input
-                        value={String(addr.width || '100%')}
-                        onChange={(e) => patchAddr({ width: e.target.value })}
-                        className="h-8 w-24 font-mono text-[12px]"
-                     />
-                  </div>
-               </SettingRow>
-
-               <SettingRow
-                  label={
-                     zh
-                        ? '自定义右侧工具栏排序'
-                        : 'Reorder desktop toolbar items'
-                  }
-                  hint={
-                     zh
-                        ? '上下调整已启用工具栏图标的顺序。'
-                        : 'Reorder enabled right-side action buttons.'
-                  }
-                  alignTop
-               >
-                  <div className="w-full max-w-[300px] space-y-1.5">
-                     {toolbarItems.map((item, idx) => (
-                        <div
-                           key={item}
-                           className="flex items-center justify-between rounded-[var(--r-sm)] border border-(--fnx-border) bg-(--fnx-surface) px-2.5 py-1 text-[12px]"
-                        >
-                           <span className="text-(--fnx-fg)">
-                              {TOOLBAR_LABELS[item]
-                                 ? zh
-                                    ? TOOLBAR_LABELS[item].zh
-                                    : TOOLBAR_LABELS[item].en
-                                 : item}
-                           </span>
-                           <div className="flex items-center gap-1">
-                              <button
-                                 type="button"
-                                 disabled={idx === 0}
-                                 onClick={() => moveToolbarItem(idx, -1)}
-                                 className="cursor-pointer rounded p-0.5 text-(--fnx-muted) hover:text-(--fnx-fg) disabled:opacity-30"
-                              >
-                                 <ArrowUp className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                 type="button"
-                                 disabled={idx === toolbarItems.length - 1}
-                                 onClick={() => moveToolbarItem(idx, 1)}
-                                 className="cursor-pointer rounded p-0.5 text-(--fnx-muted) hover:text-(--fnx-fg) disabled:opacity-30"
-                              >
-                                 <ArrowDown className="h-3.5 w-3.5" />
-                              </button>
-                           </div>
+                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                           <label className="flex flex-col gap-1">
+                              <span className="text-[11.5px] font-medium text-(--fnx-muted)">
+                                 {translate(zh, 'settings.studio.dim_topbar_height')}
+                              </span>
+                              <Input
+                                 value={String(topbar.height || '')}
+                                 placeholder={UI_DEFAULTS.topbar.height}
+                                 onChange={(e) =>
+                                    patchTopbar({ height: e.target.value })
+                                 }
+                                 className="h-8 font-mono text-[12px]"
+                              />
+                           </label>
+                           <label className="flex flex-col gap-1">
+                              <span className="text-[11.5px] font-medium text-(--fnx-muted)">
+                                 {translate(zh, 'settings.studio.dim_titlebar_height')}
+                              </span>
+                              <Input
+                                 value={String(topbar.titlebar_height || '')}
+                                 placeholder={UI_DEFAULTS.topbar.titlebar_height}
+                                 onChange={(e) =>
+                                    patchTopbar({ titlebar_height: e.target.value })
+                                 }
+                                 className="h-8 font-mono text-[12px]"
+                              />
+                           </label>
+                           <label className="flex flex-col gap-1">
+                              <span className="text-[11.5px] font-medium text-(--fnx-muted)">
+                                 {translate(zh, 'settings.studio.dim_sidebar_width')}
+                              </span>
+                              <Input
+                                 value={String(topbar.vertical_width || '')}
+                                 placeholder={UI_DEFAULTS.topbar.vertical_width}
+                                 onChange={(e) =>
+                                    patchTopbar({ vertical_width: e.target.value })
+                                 }
+                                 className="h-8 font-mono text-[12px]"
+                              />
+                           </label>
                         </div>
-                     ))}
-                     <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() =>
-                           patchTopbar({ toolbar_items: DEFAULT_TOOLBAR_ITEMS })
+                     </SettingRow>
+
+                     <SettingRow
+                        label={
+                           translate(zh, 'settings.studio.address_bar_style_alignment_width')
                         }
+                        hint={
+                           translate(zh, 'settings.studio.inline_or_pill_mode_alignment_and_max_widt')
+                        }
+                        stacked
                      >
-                        <RotateCcw className="h-3 w-3" />
-                        {zh ? '恢复默认简洁配置' : 'Reset to clean default'}
-                     </Button>
-                  </div>
-               </SettingRow>
+                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                           <label className="flex flex-col gap-1">
+                              <span className="text-[11.5px] font-medium text-(--fnx-muted)">
+                                 {translate(zh, 'settings.studio.lbl_addr_mode')}
+                              </span>
+                              <Select
+                                 value={String(addr.mode || 'inline')}
+                                 onChange={(e) => patchAddr({ mode: e.target.value })}
+                                 className="h-8 w-full text-[12.5px]"
+                              >
+                                 <option value="inline">{translate(zh, 'settings.studio.inline')}</option>
+                                 <option value="pill">{translate(zh, 'settings.studio.pill')}</option>
+                              </Select>
+                           </label>
+                           <label className="flex flex-col gap-1">
+                              <span className="text-[11.5px] font-medium text-(--fnx-muted)">
+                                 {translate(zh, 'settings.studio.lbl_addr_align')}
+                              </span>
+                              <Select
+                                 value={String(addr.position || 'center')}
+                                 onChange={(e) =>
+                                    patchAddr({ position: e.target.value })
+                                 }
+                                 className="h-8 w-full text-[12.5px]"
+                              >
+                                 <option value="left">{translate(zh, 'settings.studio.left')}</option>
+                                 <option value="center">{translate(zh, 'settings.studio.center')}</option>
+                              </Select>
+                           </label>
+                           <label className="flex flex-col gap-1">
+                              <span className="text-[11.5px] font-medium text-(--fnx-muted)">
+                                 {translate(zh, 'settings.studio.lbl_addr_max_width')}
+                              </span>
+                              <Input
+                                 value={String(addr.width || '100%')}
+                                 placeholder="100%"
+                                 onChange={(e) => patchAddr({ width: e.target.value })}
+                                 className="h-8 font-mono text-[12px]"
+                              />
+                           </label>
+                        </div>
+                     </SettingRow>
+                  </>
+               )}
 
-               <SettingRow
-                  label={
-                     zh
-                        ? '标签页尺寸 (高度 · 宽度 · 圆角 · 间距)'
-                        : 'Tab geometry (height · width · radius · gap)'
-                  }
-                  hint={
-                     zh
-                        ? '精细控制标签页外观比例。'
-                        : 'Fine-tune tab dimensions and rounding.'
-                  }
-               >
-                  <div className="flex flex-wrap justify-end gap-1.5">
-                     <Input
-                        value={String(tabs.height || '32px')}
-                        onChange={(e) => patchTabs({ height: e.target.value })}
-                        className="h-8 w-20 font-mono text-[12px]"
-                        title="Height"
-                     />
-                     <Input
-                        value={String(tabs.width || '204px')}
-                        onChange={(e) => patchTabs({ width: e.target.value })}
-                        className="h-8 w-20 font-mono text-[12px]"
-                        title="Width"
-                     />
-                     <Input
-                        value={String(tabs.border_radius || '8px')}
-                        onChange={(e) =>
-                           patchTabs({ border_radius: e.target.value })
+               {!isMobile && (
+                  <SettingRow
+                     label={
+                        translate(zh, 'settings.studio.reorder_desktop_toolbar_items')
+                     }
+                     hint={
+                        translate(zh, 'settings.studio.reorder_enabled_right_side_action_buttons')
+                     }
+                     alignTop
+                  >
+                     <div className="w-full sm:w-[260px] max-w-full space-y-1.5">
+                        {toolbarItems.map((item, idx) => (
+                           <div
+                              key={item}
+                              className="flex items-center justify-between rounded-(--r-sm) border border-(--fnx-hairline) bg-(--fnx-surface)/60 px-2.5 py-1 text-[12px]"
+                           >
+                              <span className="text-(--fnx-fg)">
+                                 {TOOLBAR_LABELS[item]
+                                    ? zh
+                                       ? TOOLBAR_LABELS[item].zh
+                                       : TOOLBAR_LABELS[item].en
+                                    : item}
+                              </span>
+                              <div className="flex items-center gap-1">
+                                 <button
+                                    type="button"
+                                    disabled={idx === 0}
+                                    onClick={() => moveToolbarItem(idx, -1)}
+                                    className="cursor-pointer rounded p-0.5 text-(--fnx-muted) hover:text-(--fnx-fg) disabled:opacity-30"
+                                 >
+                                    <ArrowUp className="h-3.5 w-3.5" />
+                                 </button>
+                                 <button
+                                    type="button"
+                                    disabled={idx === toolbarItems.length - 1}
+                                    onClick={() => moveToolbarItem(idx, 1)}
+                                    className="cursor-pointer rounded p-0.5 text-(--fnx-muted) hover:text-(--fnx-fg) disabled:opacity-30"
+                                 >
+                                    <ArrowDown className="h-3.5 w-3.5" />
+                                 </button>
+                              </div>
+                           </div>
+                        ))}
+                        <Button
+                           size="sm"
+                           variant="ghost"
+                           onClick={() =>
+                              patchTopbar({
+                                 toolbar_items: DEFAULT_TOOLBAR_ITEMS,
+                                 show_shield_btn: true,
+                                 show_downloads_btn: true,
+                              })
+                           }
+                        >
+                           <RotateCcw className="h-3 w-3" />
+                           {translate(zh, 'settings.studio.reset_to_clean_default')}
+                        </Button>
+                     </div>
+                  </SettingRow>
+               )}
+
+               {!isMobile && (
+                  <>
+                     <SettingRow
+                        label={
+                           translate(zh, 'settings.studio.tab_geometry_height_width_radius_gap')
                         }
-                        className="h-8 w-20 font-mono text-[12px]"
-                        title="Radius"
-                     />
-                     <Input
-                        value={String(tabs.gap || '4px')}
-                        onChange={(e) => patchTabs({ gap: e.target.value })}
-                        className="h-8 w-20 font-mono text-[12px]"
-                        title="Gap"
-                     />
-                  </div>
-               </SettingRow>
+                        hint={
+                           translate(zh, 'settings.studio.fine_tune_tab_dimensions_and_rounding')
+                        }
+                        stacked
+                     >
+                        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                           <label className="flex flex-col gap-1">
+                              <span className="text-[11.5px] font-medium text-(--fnx-muted)">
+                                 {translate(zh, 'settings.studio.dim_tab_height')}
+                              </span>
+                              <Input
+                                 value={String(tabs.height || '32px')}
+                                 onChange={(e) => patchTabs({ height: e.target.value })}
+                                 className="h-8 font-mono text-[12px]"
+                              />
+                           </label>
+                           <label className="flex flex-col gap-1">
+                              <span className="text-[11.5px] font-medium text-(--fnx-muted)">
+                                 {translate(zh, 'settings.studio.dim_tab_width')}
+                              </span>
+                              <Input
+                                 value={String(tabs.width || UI_DEFAULTS.tabs.width)}
+                                 onChange={(e) => patchTabs({ width: e.target.value })}
+                                 className="h-8 font-mono text-[12px]"
+                              />
+                           </label>
+                           <label className="flex flex-col gap-1">
+                              <span className="text-[11.5px] font-medium text-(--fnx-muted)">
+                                 {translate(zh, 'settings.studio.dim_tab_radius')}
+                              </span>
+                              <Input
+                                 value={String(tabs.border_radius || '8px')}
+                                 onChange={(e) =>
+                                    patchTabs({ border_radius: e.target.value })
+                                 }
+                                 className="h-8 font-mono text-[12px]"
+                              />
+                           </label>
+                           <label className="flex flex-col gap-1">
+                              <span className="text-[11.5px] font-medium text-(--fnx-muted)">
+                                 {translate(zh, 'settings.studio.dim_tab_gap')}
+                              </span>
+                              <Input
+                                 value={String(tabs.gap || '4px')}
+                                 onChange={(e) => patchTabs({ gap: e.target.value })}
+                                 className="h-8 font-mono text-[12px]"
+                              />
+                           </label>
+                        </div>
+                     </SettingRow>
 
-               <SettingRow
-                  label={
-                     zh
-                        ? '标签指示点 & 设置页宽屏布局'
-                        : 'Tab indicator dot & full-width settings'
-                  }
-                  hint={
-                     zh
-                        ? '显示站点状态指示点，或让设置页展开至全宽。'
-                        : 'Toggle tab dot badge and full-width settings workspace.'
-                  }
-               >
-                  <div className="flex items-center gap-4 text-[12px] text-(--fnx-secondary)">
-                     <label className="inline-flex items-center gap-1.5">
-                        <span>{zh ? '标签徽标' : 'Tab dot'}</span>
+                     <SettingRow
+                        label={translate(zh, 'settings.studio.show_tab_dot_badge')}
+                     >
                         <Switch
                            checked={tabs.show_indicator_dot !== false}
-                           onChange={(v) =>
-                              patchTabs({ show_indicator_dot: v })
-                           }
+                           onChange={(v) => patchTabs({ show_indicator_dot: v })}
                         />
-                     </label>
-                     <label className="inline-flex items-center gap-1.5">
-                        <span>{zh ? '宽屏设置' : 'Full width'}</span>
+                     </SettingRow>
+
+                     <SettingRow
+                        label={translate(
+                           zh,
+                           'settings.studio.full_width_settings_layout',
+                        )}
+                     >
                         <Switch
                            checked={Boolean(sp.full_width)}
                            onChange={(v) =>
@@ -861,66 +773,72 @@ export const StudioSection: React.FC = () => {
                               }))
                            }
                         />
+                     </SettingRow>
+                  </>
+               )}
+
+               <SettingRow
+                  label={
+                     translate(zh, 'settings.studio.mobile_dock_position_height')
+                  }
+                  hint={
+                     translate(zh, 'settings.studio.controls_mobile_dock_placement_and_bar_hei')
+                  }
+                  stacked
+               >
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                     <label className="flex flex-col gap-1">
+                        <span className="text-[11.5px] font-medium text-(--fnx-muted)">
+                           {translate(zh, 'settings.studio.lbl_mobile_pos')}
+                        </span>
+                        <Select
+                           value={String(mobileBar.position || 'bottom')}
+                           onChange={(e) =>
+                              updateStyles((p) => ({
+                                 ...p,
+                                 mobile_bar: {
+                                    ...(p.mobile_bar ?? {}),
+                                    position: e.target.value,
+                                 },
+                              }))
+                           }
+                           className="h-8 w-full text-[12.5px]"
+                        >
+                           <option value="bottom">{translate(zh, 'settings.studio.bottom')}</option>
+                           <option value="top">{translate(zh, 'settings.studio.top')}</option>
+                        </Select>
+                     </label>
+                     <label className="flex flex-col gap-1">
+                        <span className="text-[11.5px] font-medium text-(--fnx-muted)">
+                           {translate(zh, 'settings.studio.lbl_mobile_height')}
+                        </span>
+                        <Input
+                           value={String(mobileBar.height || '54px')}
+                           placeholder="54px"
+                           onChange={(e) =>
+                              updateStyles((p) => ({
+                                 ...p,
+                                 mobile_bar: {
+                                    ...(p.mobile_bar ?? {}),
+                                    height: e.target.value,
+                                 },
+                              }))
+                           }
+                           className="h-8 font-mono text-[12px]"
+                        />
                      </label>
                   </div>
                </SettingRow>
 
                <SettingRow
-                  label={
-                     zh
-                        ? '移动端导航栏位置与高度'
-                        : 'Mobile dock position & height'
-                  }
+                  label={translate(zh, 'settings.studio.browser_ui_font_families')}
                   hint={
-                     zh
-                        ? '用于 Android 端底部或顶部工具栏配置。'
-                        : 'Controls mobile dock placement and bar height.'
+                     translate(zh, 'settings.studio.leave_blank_for_built_in_inter_jetbrains_m')
                   }
+                  stacked
                >
-                  <div className="flex items-center gap-2">
-                     <Select
-                        value={String(mobileBar.position || 'bottom')}
-                        onChange={(e) =>
-                           updateStyles((p) => ({
-                              ...p,
-                              mobile_bar: {
-                                 ...(p.mobile_bar ?? {}),
-                                 position: e.target.value,
-                              },
-                           }))
-                        }
-                        className="w-28"
-                     >
-                        <option value="bottom">{zh ? '底部' : 'Bottom'}</option>
-                        <option value="top">{zh ? '顶部' : 'Top'}</option>
-                     </Select>
-                     <Input
-                        value={String(mobileBar.height || '54px')}
-                        onChange={(e) =>
-                           updateStyles((p) => ({
-                              ...p,
-                              mobile_bar: {
-                                 ...(p.mobile_bar ?? {}),
-                                 height: e.target.value,
-                              },
-                           }))
-                        }
-                        className="h-8 w-20 font-mono text-[12px]"
-                     />
-                  </div>
-               </SettingRow>
-
-               <SettingRow
-                  label={zh ? '浏览器界面字体家族' : 'Browser UI font families'}
-                  hint={
-                     zh
-                        ? '留空使用内置 Inter / JetBrains Mono；可点击打开 fonts/ 放入本地字体。'
-                        : 'Leave blank for built-in Inter / JetBrains Mono, or drop fonts in fonts/.'
-                  }
-                  alignTop
-               >
-                  <div className="flex w-full max-w-[380px] flex-col gap-2">
-                     <div className="flex gap-1.5">
+                  <div className="flex flex-col gap-2">
+                     <div className="flex items-center gap-2">
                         <Input
                            value={tokens.font_sans || ''}
                            onChange={(e) =>
@@ -931,7 +849,6 @@ export const StudioSection: React.FC = () => {
                         />
                         {!isMobile && (
                            <Button
-                              size="sm"
                               onClick={() =>
                                  sendIpc({ type: 'OPEN_FONTS_DIR' })
                               }
@@ -954,93 +871,112 @@ export const StudioSection: React.FC = () => {
 
                <SettingRow
                   label={
-                     zh
-                        ? '品牌名称、图标风格与滚动条'
-                        : 'Brand name, icon stroke & scrollbar'
+                     translate(zh, 'settings.studio.brand_name_icon_stroke_scrollbar')
                   }
                   hint={
-                     zh
-                        ? '自定义起始页与窗口标题显示的品牌名称。'
-                        : 'Custom brand label, icon weight, and scrollbar style.'
+                     translate(zh, 'settings.studio.custom_brand_label_icon_weight_and_scrollb')
                   }
+                  stacked
                >
-                  <div className="flex flex-wrap justify-end gap-1.5">
-                     <Input
-                        value={tokens.brand_name || ''}
-                        onChange={(e) =>
-                           patchTokens({ brand_name: e.target.value })
-                        }
-                        placeholder="Fynexo"
-                        className="h-8 w-28 text-[12px]"
-                     />
-                     <Select
-                        value={tokens.icon_style || 'regular'}
-                        onChange={(e) =>
-                           patchTokens({ icon_style: e.target.value })
-                        }
-                        className="w-24"
-                     >
-                        <option value="thin">Thin</option>
-                        <option value="regular">Regular</option>
-                        <option value="bold">Bold</option>
-                        <option value="rounded">Rounded</option>
-                     </Select>
-                     <Select
-                        value={tokens.scrollbar_style || 'default'}
-                        onChange={(e) =>
-                           patchTokens({ scrollbar_style: e.target.value })
-                        }
-                        className="w-24"
-                     >
-                        <option value="default">
-                           {zh ? '默认' : 'Default'}
-                        </option>
-                        <option value="thin">{zh ? '细滚动条' : 'Thin'}</option>
-                        <option value="hidden">{zh ? '隐藏' : 'Hidden'}</option>
-                     </Select>
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                     <label className="flex flex-col gap-1">
+                        <span className="text-[11.5px] font-medium text-(--fnx-muted)">
+                           {translate(zh, 'settings.studio.lbl_brand_name')}
+                        </span>
+                        <Input
+                           value={tokens.brand_name || ''}
+                           onChange={(e) =>
+                              patchTokens({ brand_name: e.target.value })
+                           }
+                           placeholder="Fynexo"
+                           className="h-8 text-[12px]"
+                        />
+                     </label>
+                     <label className="flex flex-col gap-1">
+                        <span className="text-[11.5px] font-medium text-(--fnx-muted)">
+                           {translate(zh, 'settings.studio.lbl_icon_stroke')}
+                        </span>
+                        <Select
+                           value={tokens.icon_style || 'regular'}
+                           onChange={(e) =>
+                              patchTokens({ icon_style: e.target.value })
+                           }
+                           className="h-8 w-full text-[12.5px]"
+                        >
+                           <option value="thin">Thin</option>
+                           <option value="regular">Regular</option>
+                           <option value="bold">Bold</option>
+                           <option value="rounded">Rounded</option>
+                        </Select>
+                     </label>
+                     <label className="flex flex-col gap-1">
+                        <span className="text-[11.5px] font-medium text-(--fnx-muted)">
+                           {translate(zh, 'settings.studio.lbl_scrollbar_style')}
+                        </span>
+                        <Select
+                           value={tokens.scrollbar_style || 'default'}
+                           onChange={(e) =>
+                              patchTokens({ scrollbar_style: e.target.value })
+                           }
+                           className="h-8 w-full text-[12.5px]"
+                        >
+                           <option value="default">
+                              {translate(zh, 'settings.studio.default')}
+                           </option>
+                           <option value="thin">{translate(zh, 'settings.studio.thin')}</option>
+                           <option value="hidden">{translate(zh, 'settings.studio.hidden')}</option>
+                        </Select>
+                     </label>
                   </div>
                </SettingRow>
 
                <SettingRow
                   label={
-                     zh
-                        ? '阅读模式排版与纸张主题'
-                        : 'Reader Mode typography & paper theme'
+                     translate(zh, 'settings.studio.reader_mode_typography_paper_theme')
                   }
                   hint={
-                     zh
-                        ? '自定义阅读模式的背景纸张与字号。'
-                        : 'Default paper theme and font family for Reader Mode.'
+                     translate(zh, 'settings.studio.default_paper_theme_and_font_family_for_re')
                   }
+                  stacked
                >
-                  <div className="flex flex-wrap justify-end gap-1.5">
-                     <Select
-                        value={
-                           String(reader.theme || 'auto') === 'light'
-                              ? 'paper'
-                              : String(reader.theme || 'auto')
-                        }
-                        onChange={(e) => patchReader({ theme: e.target.value })}
-                        className="w-28"
-                     >
-                        <option value="auto">{zh ? '自动' : 'Auto'}</option>
-                        <option value="paper">{zh ? '亮白纸' : 'Paper'}</option>
-                        <option value="sepia">
-                           {zh ? '护眼羊皮' : 'Sepia'}
-                        </option>
-                        <option value="dark">{zh ? '深色夜读' : 'Dark'}</option>
-                     </Select>
-                     <Select
-                        value={String(reader.font_family || 'sans')}
-                        onChange={(e) =>
-                           patchReader({ font_family: e.target.value })
-                        }
-                        className="w-28"
-                     >
-                        <option value="sans">Sans</option>
-                        <option value="serif">Serif</option>
-                        <option value="mono">Mono</option>
-                     </Select>
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                     <label className="flex flex-col gap-1">
+                        <span className="text-[11.5px] font-medium text-(--fnx-muted)">
+                           {translate(zh, 'settings.studio.lbl_reader_paper')}
+                        </span>
+                        <Select
+                           value={
+                              String(reader.theme || 'auto') === 'light'
+                                 ? 'paper'
+                                 : String(reader.theme || 'auto')
+                           }
+                           onChange={(e) => patchReader({ theme: e.target.value })}
+                           className="h-8 w-full text-[12.5px]"
+                        >
+                           <option value="auto">{translate(zh, 'settings.studio.auto')}</option>
+                           <option value="paper">{translate(zh, 'settings.studio.paper')}</option>
+                           <option value="sepia">
+                              {translate(zh, 'settings.studio.sepia')}
+                           </option>
+                           <option value="dark">{translate(zh, 'settings.studio.dark')}</option>
+                        </Select>
+                     </label>
+                     <label className="flex flex-col gap-1">
+                        <span className="text-[11.5px] font-medium text-(--fnx-muted)">
+                           {translate(zh, 'settings.studio.lbl_reader_font')}
+                        </span>
+                        <Select
+                           value={String(reader.font_family || 'sans')}
+                           onChange={(e) =>
+                              patchReader({ font_family: e.target.value })
+                           }
+                           className="h-8 w-full text-[12.5px]"
+                        >
+                           <option value="sans">Sans</option>
+                           <option value="serif">Serif</option>
+                           <option value="mono">Mono</option>
+                        </Select>
+                     </label>
                   </div>
                </SettingRow>
             </SettingCard>
@@ -1049,52 +985,42 @@ export const StudioSection: React.FC = () => {
          {/* Collapsible Developer CSS & JSON Studio */}
          <DisclosureSection
             title={
-               zh
-                  ? '开发者自定义样式 (userChrome.css · pages_css · JSON)'
-                  : 'Developer CSS & Raw JSON Studio'
+               translate(zh, 'settings.studio.developer_css_raw_json_studio')
             }
             desc={
-               zh
-                  ? '无限制覆写浏览器外壳与内置页面样式，或直接编辑原始 styles.json。'
-                  : 'Write unrestricted custom CSS for browser chrome & internal pages, or edit raw styles.json.'
+               translate(zh, 'settings.studio.write_unrestricted_custom_css_for_browser')
             }
             badge={
-               hasCustomCss ? (zh ? '已启用 CSS' : 'CSS Active') : undefined
+               hasCustomCss ? (translate(zh, 'settings.studio.css_active')) : undefined
             }
          >
-            <div className="space-y-3 rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-4">
+            <div className="space-y-3 rounded-(--r-lg) border border-(--fnx-hairline) bg-(--fnx-surface)/40 p-4">
                <p className="text-[12px] text-(--fnx-muted)">
-                  {zh
-                     ? '此处 CSS 注入在无层级样式表末尾，天然覆盖 Tailwind 样式，无需滥用 !important；可针对 [data-fnx="..."] 语义区域精确调整。'
-                     : 'Injected as unlayered CSS so your rules cleanly override Tailwind utilities without !important. Target stable [data-fnx="..."] hooks.'}
+                  {translate(zh, 'settings.studio.injected_as_unlayered_css_so_your_rules_cl')}
                </p>
-               <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+               <div className="space-y-3">
                   <div>
                      <label className="mb-1 block text-[12px] font-medium text-(--fnx-secondary)">
-                        {zh
-                           ? '浏览器外壳 CSS (tokens.chrome_css)'
-                           : 'Browser Chrome CSS (tokens.chrome_css)'}
+                        {translate(zh, 'settings.studio.browser_chrome_css_tokens_chrome_css')}
                      </label>
                      <textarea
-                        rows={6}
+                        rows={5}
                         value={chromeCss}
                         onChange={(e) => setChromeCss(e.target.value)}
                         placeholder="/* userChrome.css — e.g. #__fynexo_topbar__ { ... } */"
-                        className="w-full rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) p-2.5 font-mono text-[12px] text-(--fnx-fg) outline-none focus:border-(--fnx-accent)"
+                        className="w-full rounded-(--r-md) border border-(--fnx-hairline) bg-(--fnx-surface) p-2.5 font-mono text-[12px] text-(--fnx-fg) outline-none focus:border-(--fnx-accent)"
                      />
                   </div>
                   <div>
                      <label className="mb-1 block text-[12px] font-medium text-(--fnx-secondary)">
-                        {zh
-                           ? '所有内置页面 CSS (tokens.pages_css)'
-                           : 'Internal Pages CSS (tokens.pages_css)'}
+                        {translate(zh, 'settings.studio.internal_pages_css_tokens_pages_css')}
                      </label>
                      <textarea
-                        rows={6}
+                        rows={5}
                         value={pagesCss}
                         onChange={(e) => setPagesCss(e.target.value)}
                         placeholder="/* Applied to NewTab, Settings, Bookmarks, History, Downloads */"
-                        className="w-full rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) p-2.5 font-mono text-[12px] text-(--fnx-fg) outline-none focus:border-(--fnx-accent)"
+                        className="w-full rounded-(--r-md) border border-(--fnx-hairline) bg-(--fnx-surface) p-2.5 font-mono text-[12px] text-(--fnx-fg) outline-none focus:border-(--fnx-accent)"
                      />
                   </div>
                </div>
@@ -1106,11 +1032,11 @@ export const StudioSection: React.FC = () => {
                         setPagesCss('');
                         patchTokens(
                            { chrome_css: '', pages_css: '' },
-                           zh ? '已清空自定义 CSS' : 'Cleared custom CSS',
+                           translate(zh, 'settings.studio.cleared_custom_css'),
                         );
                      }}
                   >
-                     {zh ? '清空 CSS' : 'Clear CSS'}
+                     {translate(zh, 'settings.studio.clear_css')}
                   </Button>
                   <Button
                      size="sm"
@@ -1118,42 +1044,40 @@ export const StudioSection: React.FC = () => {
                      onClick={() =>
                         patchTokens(
                            { chrome_css: chromeCss, pages_css: pagesCss },
-                           zh
-                              ? '已应用并保存自定义 CSS'
-                              : 'Applied & saved custom CSS',
+                           translate(zh, 'settings.studio.applied_saved_custom_css'),
                         )
                      }
                   >
                      <Save className="h-3.5 w-3.5" />
-                     {zh ? '应用 CSS' : 'Apply CSS'}
+                     {translate(zh, 'settings.studio.apply_css')}
                   </Button>
                </div>
             </div>
 
-            <div className="space-y-2.5 rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-4">
+            <div className="space-y-2.5 rounded-(--r-lg) border border-(--fnx-hairline) bg-(--fnx-surface)/40 p-4">
                <div className="text-[12.5px] font-medium text-(--fnx-secondary)">
-                  {zh ? '原始 styles.json 编辑器' : 'Raw styles.json Editor'}
+                  {translate(zh, 'settings.studio.raw_styles_json_editor')}
                </div>
                <textarea
                   rows={10}
                   value={rawJson}
                   onChange={(e) => setRawJson(e.target.value)}
                   spellCheck={false}
-                  className="w-full rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) p-2.5 font-mono text-[11.5px] leading-relaxed text-(--fnx-fg) outline-none focus:border-(--fnx-accent)"
+                  className="w-full rounded-(--r-md) border border-(--fnx-hairline) bg-(--fnx-surface) p-2.5 font-mono text-[11.5px] leading-relaxed text-(--fnx-fg) outline-none focus:border-(--fnx-accent)"
                />
                {jsonError && (
-                  <div className="text-[12px] text-[#f87171]">{jsonError}</div>
+                  <div className="text-[12px] text-(--fnx-danger)">{jsonError}</div>
                )}
                <div className="flex justify-end gap-2">
                   <Button
                      size="sm"
                      onClick={() => setRawJson(JSON.stringify(styles, null, 2))}
                   >
-                     {zh ? '还原编辑器' : 'Revert'}
+                     {translate(zh, 'settings.studio.revert')}
                   </Button>
                   <Button size="sm" variant="primary" onClick={applyRawJson}>
                      <Save className="h-3.5 w-3.5" />
-                     {zh ? '应用并保存 JSON' : 'Apply & save'}
+                     {translate(zh, 'settings.studio.apply_save')}
                   </Button>
                </div>
             </div>

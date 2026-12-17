@@ -10,6 +10,7 @@ import {
    formatHost,
    formatTimeAgo,
    getBootPayload,
+   getPlatform,
    isZhLocale,
    normalizeUrlInput,
    sendIpc,
@@ -25,21 +26,23 @@ import type {
    NewTabPrefs,
    ThemeColors,
 } from '@/lib/types';
+import { translate } from '@/lib/i18n';
 
 const DEFAULT_NEWTAB_TITLE = 'Fynexo';
 const DEFAULT_NEWTAB_SUBTITLE =
    'Modular studio browser · Deeply customizable UI & workflows';
 
 function greetingForHour(hour: number, zh: boolean): string {
-   if (hour >= 5 && hour < 12) return zh ? '早上好' : 'Good morning';
-   if (hour >= 12 && hour < 14) return zh ? '中午好' : 'Good afternoon';
-   if (hour >= 14 && hour < 18) return zh ? '下午好' : 'Good afternoon';
-   if (hour >= 18 && hour < 23) return zh ? '晚上好' : 'Good evening';
-   return zh ? '夜深了' : 'Good night';
+   if (hour >= 5 && hour < 12) return translate(zh, 'newtab.good_morning');
+   if (hour >= 12 && hour < 14) return translate(zh, 'newtab.good_afternoon');
+   if (hour >= 14 && hour < 18) return translate(zh, 'newtab.good_afternoon_2');
+   if (hour >= 18 && hour < 23) return translate(zh, 'newtab.good_evening');
+   return translate(zh, 'newtab.good_night');
 }
 
 export const NewTabApp: React.FC = () => {
    const initial = useMemo(() => getBootPayload(), []);
+   const isMobile = getPlatform() === 'mobile';
    const [config, setConfig] = useState<AppConfig>(initial.config || {});
    const [styles, setStyles] = useState<ComponentStyles>(initial.styles || {});
    const [activeTheme, setActiveTheme] = useState<ThemeColors>(
@@ -186,7 +189,7 @@ export const NewTabApp: React.FC = () => {
       e.preventDefault();
       const url = normalizeUrlInput(addUrl);
       if (!url) {
-         showToast(zh ? '请输入有效网址' : 'Enter a valid URL');
+         showToast(translate(zh, 'newtab.enter_a_valid_url'));
          return;
       }
       const title = addTitle.trim() || formatHost(url);
@@ -194,7 +197,7 @@ export const NewTabApp: React.FC = () => {
       setAddTitle('');
       setAddUrl('');
       setAddBarOpen(false);
-      showToast(zh ? '已添加到常用网站' : 'Shortcut saved');
+      showToast(translate(zh, 'newtab.shortcut_saved'));
    };
 
    // Clock values
@@ -214,7 +217,7 @@ export const NewTabApp: React.FC = () => {
       month: 'short',
       day: 'numeric',
    });
-   const longDate = zh ? `${wk} ${md}` : `${wk}, ${md}`;
+   const longDate = translate(zh, 'newtab.text', { v0: wk, v1: md });
 
    const rawTitle = String(nt.title ?? '').trim();
    const rawSub = String(nt.subtitle ?? '').trim();
@@ -230,9 +233,15 @@ export const NewTabApp: React.FC = () => {
            : 'justify-center';
 
    const fixedCols = Number(nt.shortcuts_columns) || 0;
-   const gridStyle: React.CSSProperties | undefined =
+   const effectiveCols =
       fixedCols >= 2 && fixedCols <= 6
-         ? { gridTemplateColumns: `repeat(${fixedCols}, minmax(0, 1fr))` }
+         ? isMobile
+            ? Math.min(fixedCols, 4)
+            : fixedCols
+         : 0;
+   const gridStyle: React.CSSProperties | undefined =
+      effectiveCols >= 2
+         ? { gridTemplateColumns: `repeat(${effectiveCols}, minmax(0, 1fr))` }
          : undefined;
 
    const showOnboarding =
@@ -256,12 +265,12 @@ export const NewTabApp: React.FC = () => {
                {(showClock || showGreeting) && (
                   <div
                      data-fnx="newtab-clock"
-                     className="flex flex-col items-center gap-1.5 select-none"
+                     className="fnx-anim-rise flex flex-col items-center gap-1.5 select-none"
                   >
                      {showClock && (
                         <div className="inline-flex items-baseline justify-center text-[clamp(52px,6.2vw,68px)] font-light leading-[0.94] tracking-[-0.04em] text-[var(--nt-fg)] tabular-nums">
                            <span>{hhStr}</span>
-                           <span className="mx-[0.04em] inline-block -translate-y-[0.06em] text-[var(--nt-accent)] opacity-92">
+                           <span className="fnx-colon-pulse mx-[0.04em] inline-block -translate-y-[0.06em] text-[var(--nt-accent)] opacity-92">
                               :
                            </span>
                            <span>{mmStr}</span>
@@ -311,15 +320,17 @@ export const NewTabApp: React.FC = () => {
                   </div>
                )}
 
-               <SearchOmnibox
-                  config={config}
-                  bookmarks={bookmarks}
-                  historyItems={historyItems}
-                  recentSearches={recentSearches}
-                  zh={zh}
-                  onConfigPatch={patchConfig}
-                  autoFocus={!showOnboarding}
-               />
+               <div className="fnx-anim-rise fnx-stagger-1 w-full">
+                  <SearchOmnibox
+                     config={config}
+                     bookmarks={bookmarks}
+                     historyItems={historyItems}
+                     recentSearches={recentSearches}
+                     zh={zh}
+                     onConfigPatch={patchConfig}
+                     autoFocus={!showOnboarding}
+                  />
+               </div>
             </section>
 
             {/* InPrivate Banner */}
@@ -334,18 +345,14 @@ export const NewTabApp: React.FC = () => {
                   <div className="min-w-0 flex-1">
                      <div className="flex items-center gap-2">
                         <span className="text-[var(--t-sm)] font-semibold text-[var(--nt-fg)]">
-                           {zh
-                              ? '无痕浏览模式已开启'
-                              : 'InPrivate Session Active'}
+                           {translate(zh, 'newtab.inprivate_session_active')}
                         </span>
                         <span className="rounded-full bg-[color-mix(in_srgb,var(--fnx-incog-accent)_20%,transparent)] px-2 py-0.5 text-[10px] font-medium text-[var(--fnx-incog-accent)]">
-                           {zh ? '会话隔离' : 'Isolated'}
+                           {translate(zh, 'newtab.isolated')}
                         </span>
                      </div>
                      <p className="mt-0.5 text-[var(--t-xs)] text-[var(--nt-dim)]">
-                        {zh
-                           ? '无痕窗口内的浏览历史、搜索建议缓存、自动填表与关闭标签均不会写入本地磁盘。'
-                           : 'Browsing history, search queries, form entries, and closed tabs are not saved to disk.'}
+                        {translate(zh, 'newtab.browsing_history_search_queries_form_entri')}
                      </p>
                   </div>
                   <Button
@@ -359,7 +366,7 @@ export const NewTabApp: React.FC = () => {
                         });
                      }}
                   >
-                     {zh ? '退出无痕' : 'Exit'}
+                     {translate(zh, 'newtab.exit')}
                   </Button>
                </section>
             )}
@@ -368,27 +375,23 @@ export const NewTabApp: React.FC = () => {
             {nt.show_shortcuts !== false && (
                <section
                   data-fnx="newtab-shortcuts"
-                  className="flex flex-col gap-3"
+                  className="fnx-anim-rise fnx-stagger-2 flex flex-col gap-3"
                >
                   <div className="flex items-center justify-between">
                      <span className="text-[var(--t-xs)] font-medium text-[var(--nt-faint)]">
-                        {zh ? '常用网站' : 'Shortcuts'}
+                        {translate(zh, 'newtab.shortcuts')}
                      </span>
                      <div className="flex items-center gap-1">
                         <Button
                            size="sm"
                            variant="ghost"
-                           className="sm:hidden"
+                           className={isMobile ? '' : 'sm:hidden'}
                            active={bmEditMode}
                            onClick={() => setBmEditMode((v) => !v)}
                         >
                            {bmEditMode
-                              ? zh
-                                 ? '完成'
-                                 : 'Done'
-                              : zh
-                                ? '编辑'
-                                : 'Edit'}
+                              ? translate(zh, 'newtab.done')
+                              : translate(zh, 'newtab.edit')}
                         </Button>
                         <Button
                            size="sm"
@@ -400,7 +403,7 @@ export const NewTabApp: React.FC = () => {
                               })
                            }
                         >
-                           {zh ? '管理' : 'Manage'}
+                           {translate(zh, 'newtab.manage')}
                         </Button>
                         <Button
                            size="sm"
@@ -409,7 +412,7 @@ export const NewTabApp: React.FC = () => {
                            onClick={() => setAddBarOpen((v) => !v)}
                         >
                            <Plus className="h-3.5 w-3.5" />
-                           <span>{zh ? '添加' : 'Add'}</span>
+                           <span>{translate(zh, 'newtab.add')}</span>
                         </Button>
                      </div>
                   </div>
@@ -417,21 +420,19 @@ export const NewTabApp: React.FC = () => {
                   {addBarOpen && (
                      <form
                         onSubmit={handleSaveShortcut}
-                        className="flex flex-col gap-2 sm:flex-row"
+                        className="fnx-anim-pop flex flex-col gap-2 sm:flex-row"
                      >
                         <Input
                            value={addTitle}
                            onChange={(e) => setAddTitle(e.target.value)}
-                           placeholder={zh ? '名称（可选）' : 'Name (optional)'}
+                           placeholder={translate(zh, 'newtab.name_optional')}
                            className="sm:max-w-[180px]"
                         />
                         <Input
                            value={addUrl}
                            onChange={(e) => setAddUrl(e.target.value)}
                            placeholder={
-                              zh
-                                 ? '网址 (例如 github.com)'
-                                 : 'URL (e.g. github.com)'
+                              translate(zh, 'newtab.url_e_g_github_com')
                            }
                            autoFocus
                         />
@@ -440,16 +441,14 @@ export const NewTabApp: React.FC = () => {
                            variant="primary"
                            className="shrink-0"
                         >
-                           {zh ? '保存' : 'Save'}
+                           {translate(zh, 'newtab.save')}
                         </Button>
                      </form>
                   )}
 
                   {bookmarks.length === 0 ? (
                      <div className="rounded-(--r-lg) border border-dashed border-[var(--nt-hairline)] py-6 text-center text-[var(--t-xs)] text-[var(--nt-faint)]">
-                        {zh
-                           ? '暂无常用网站，点击右上角「添加」即可固定到这里。'
-                           : 'No shortcuts yet — click Add above to pin your favorite sites.'}
+                        {translate(zh, 'newtab.no_shortcuts_yet_click_add_above_to_pin_yo')}
                      </div>
                   ) : (
                      <div
@@ -468,7 +467,7 @@ export const NewTabApp: React.FC = () => {
                                     sendIpc({ type: 'NAVIGATE', url: bm.url });
                               }}
                               title={`${bm.title || formatHost(bm.url)}\n${bm.url}`}
-                              className="group relative flex w-full max-w-[92px] flex-col items-center gap-2 rounded-(--r-lg) px-1.5 py-2 transition-colors hover:bg-[var(--nt-hover)]/60 cursor-pointer"
+                              className="group relative flex w-full max-w-[92px] flex-col items-center gap-2 rounded-(--r-lg) px-1.5 py-2 transition-[background-color,transform] duration-150 hover:bg-[var(--nt-hover)]/60 active:scale-[0.97] cursor-pointer"
                            >
                               <SiteEmblem
                                  url={bm.url}
@@ -483,7 +482,7 @@ export const NewTabApp: React.FC = () => {
                               </span>
                               <button
                                  type="button"
-                                 aria-label={zh ? '移除' : 'Remove'}
+                                 aria-label={translate(zh, 'newtab.remove')}
                                  onClick={(e) => {
                                     e.stopPropagation();
                                     sendIpc({
@@ -521,11 +520,11 @@ export const NewTabApp: React.FC = () => {
             {nt.show_history !== false && historyItems.length > 0 && (
                <section
                   data-fnx="newtab-history"
-                  className="flex flex-col gap-2"
+                  className="fnx-anim-rise fnx-stagger-3 flex flex-col gap-2"
                >
                   <div className="flex items-center justify-between">
                      <span className="text-[var(--t-xs)] font-medium text-[var(--nt-faint)]">
-                        {zh ? '最近访问' : 'Recent'}
+                        {translate(zh, 'newtab.recent')}
                      </span>
                      <div className="flex items-center gap-1">
                         <Button
@@ -538,7 +537,7 @@ export const NewTabApp: React.FC = () => {
                               })
                            }
                         >
-                           {zh ? '全部' : 'All'}
+                           {translate(zh, 'newtab.all')}
                         </Button>
                         <Button
                            size="sm"
@@ -555,10 +554,10 @@ export const NewTabApp: React.FC = () => {
                            {clearHistArmed ? (
                               <>
                                  <Trash2 className="h-3 w-3" />
-                                 <span>{zh ? '确认清空？' : 'Confirm?'}</span>
+                                 <span>{translate(zh, 'newtab.confirm')}</span>
                               </>
                            ) : (
-                              <span>{zh ? '清空' : 'Clear'}</span>
+                              <span>{translate(zh, 'newtab.clear')}</span>
                            )}
                         </Button>
                      </div>

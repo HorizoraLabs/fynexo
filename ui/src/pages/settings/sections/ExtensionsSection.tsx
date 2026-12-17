@@ -11,16 +11,24 @@ import {
    Trash2,
    Upload,
 } from 'lucide-react';
-import { Button, Input, Select, Switch } from '@/components/Primitives';
+import {
+   Button,
+   Input,
+   Select,
+   SettingRow,
+   Switch,
+} from '@/components/Primitives';
 import { sendIpc } from '@/lib/ipc';
 import type { AppConfig, SiteRule } from '@/lib/types';
 import {
    ConfirmButton,
-   GroupLabel,
    pickJsonFile,
    SectionHeader,
+   SegmentedControl,
+   SettingCard,
    useSettings,
 } from '../SettingsContext';
+import { translate } from '@/lib/i18n';
 
 const BUILTIN_MODULES: Array<{
    key: keyof AppConfig;
@@ -132,7 +140,7 @@ export const ExtensionsSection: React.FC = () => {
                base64: b64,
             });
             showToast(
-               zh ? `正在安装扩展：${file.name}` : `Installing ${file.name}...`,
+               translate(zh, 'settings.extensions.installing', { v0: file.name }),
             );
          };
          reader.readAsDataURL(file);
@@ -164,7 +172,7 @@ export const ExtensionsSection: React.FC = () => {
          };
          saveRules(
             [...siteRules, rule],
-            zh ? `已导入脚本：${rule.name}` : `Imported script: ${rule.name}`,
+            translate(zh, 'settings.extensions.imported_script', { v0: rule.name }),
          );
       }, '.js,.user.js,text/javascript,text/plain');
    };
@@ -187,7 +195,7 @@ export const ExtensionsSection: React.FC = () => {
          ...editingRule,
          js: jsCode,
          name:
-            editingRule.name.trim() || (zh ? '未命名脚本' : 'Untitled Script'),
+            editingRule.name.trim() || (translate(zh, 'settings.extensions.untitled_script')),
          domain: editingRule.domain.trim() || '*',
       };
       const exists = siteRules.some((r) => r.id === clean.id);
@@ -196,7 +204,7 @@ export const ExtensionsSection: React.FC = () => {
          : [...siteRules, clean];
       saveRules(
          next,
-         zh ? `已保存脚本：${clean.name}` : `Saved script: ${clean.name}`,
+         translate(zh, 'settings.extensions.saved_script', { v0: clean.name }),
       );
       setEditingRule(null);
    };
@@ -204,72 +212,55 @@ export const ExtensionsSection: React.FC = () => {
    return (
       <div>
          <SectionHeader
-            title={zh ? '扩展与用户脚本' : 'Extensions & Userscripts'}
-            desc={
-               zh
-                  ? '管理 Chrome 原生扩展、轻量内置模块以及 ScriptForge 自定义 CSS/JS 注入脚本。'
-                  : 'Manage native Chrome extensions, built-in zero-bloat modules, and ScriptForge userscripts.'
-            }
+            title={translate(zh, 'settings.extensions.extensions_userscripts')}
          />
 
          {/* Sub-tabs */}
-         <div className="mb-4 flex flex-wrap gap-1.5 border-b border-(--fnx-border) pb-3">
-            {!isMobile && (
-               <button
-                  type="button"
-                  onClick={() => setTab('chrome')}
-                  className={`cursor-pointer rounded-[var(--r-md)] border px-3 py-1.5 text-[12.5px] font-medium transition-colors ${
-                     tab === 'chrome'
-                        ? 'border-(--fnx-accent) bg-[var(--fnx-accent-bg)] text-(--fnx-accent)'
-                        : 'border-(--fnx-border) bg-(--fnx-panel) text-(--fnx-secondary) hover:text-(--fnx-fg)'
-                  }`}
-               >
-                  {zh
-                     ? `Chrome 扩展 (${chromeExts.length})`
-                     : `Chrome Extensions (${chromeExts.length})`}
-               </button>
-            )}
-            <button
-               type="button"
-               onClick={() => setTab('builtin')}
-               className={`cursor-pointer rounded-[var(--r-md)] border px-3 py-1.5 text-[12.5px] font-medium transition-colors ${
-                  tab === 'builtin'
-                     ? 'border-(--fnx-accent) bg-[var(--fnx-accent-bg)] text-(--fnx-accent)'
-                     : 'border-(--fnx-border) bg-(--fnx-panel) text-(--fnx-secondary) hover:text-(--fnx-fg)'
-               }`}
-            >
-               {zh ? '内置轻量模块' : 'Built-in Modules'}
-            </button>
-            <button
-               type="button"
-               onClick={() => setTab('scripts')}
-               className={`cursor-pointer rounded-[var(--r-md)] border px-3 py-1.5 text-[12.5px] font-medium transition-colors ${
-                  tab === 'scripts'
-                     ? 'border-(--fnx-accent) bg-[var(--fnx-accent-bg)] text-(--fnx-accent)'
-                     : 'border-(--fnx-border) bg-(--fnx-panel) text-(--fnx-secondary) hover:text-(--fnx-fg)'
-               }`}
-            >
-               {zh
-                  ? `用户脚本 / 规则 (${siteRules.length})`
-                  : `Userscripts (${siteRules.length})`}
-            </button>
+         <div className="mb-5">
+            <SegmentedControl
+               value={tab}
+               options={[
+                  ...(!isMobile
+                     ? [
+                          {
+                             value: 'chrome' as const,
+                             label: translate(
+                                zh,
+                                'settings.extensions.chrome_extensions',
+                                { v0: chromeExts.length },
+                             ),
+                          },
+                       ]
+                     : []),
+                  {
+                     value: 'builtin' as const,
+                     label: translate(
+                        zh,
+                        'settings.extensions.built_in_modules',
+                     ),
+                  },
+                  {
+                     value: 'scripts' as const,
+                     label: translate(zh, 'settings.extensions.userscripts', {
+                        v0: siteRules.length,
+                     }),
+                  },
+               ]}
+               onChange={(v) => setTab(v)}
+            />
          </div>
 
          {/* Tab 1: Chrome Native Extensions */}
          {tab === 'chrome' && !isMobile && (
             <div className="space-y-4">
-               <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-4 space-y-3">
+               <div className="rounded-(--r-lg) border border-(--fnx-hairline) bg-(--fnx-surface)/40 p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                      <div>
                         <div className="text-[13px] font-medium text-(--fnx-fg)">
-                           {zh
-                              ? '从 Chrome / Edge 商店安装'
-                              : 'Install from Chrome / Edge Web Store'}
+                           {translate(zh, 'settings.extensions.install_from_chrome_edge_web_store')}
                         </div>
                         <div className="text-[11.5px] text-(--fnx-muted)">
-                           {zh
-                              ? '粘贴商店链接或 32 位扩展 ID 一键下载安装。'
-                              : 'Paste a Web Store URL or 32-char extension ID.'}
+                           {translate(zh, 'settings.extensions.paste_a_web_store_url_or_32_char_extension')}
                         </div>
                      </div>
                      <Button
@@ -282,10 +273,10 @@ export const ExtensionsSection: React.FC = () => {
                         }
                      >
                         <ExternalLink className="h-3.5 w-3.5" />
-                        {zh ? '打开商店' : 'Web Store'}
+                        {translate(zh, 'settings.extensions.web_store')}
                      </Button>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex items-center gap-2">
                      <Input
                         value={storeInput}
                         onChange={(e) => setStoreInput(e.target.value)}
@@ -293,7 +284,6 @@ export const ExtensionsSection: React.FC = () => {
                         className="h-8 flex-1 font-mono text-[12px]"
                      />
                      <Button
-                        size="sm"
                         variant="primary"
                         disabled={!storeInput.trim()}
                         onClick={() => {
@@ -303,27 +293,23 @@ export const ExtensionsSection: React.FC = () => {
                            });
                            setStoreInput('');
                            showToast(
-                              zh
-                                 ? '正在从商店下载扩展…'
-                                 : 'Downloading extension from store...',
+                              translate(zh, 'settings.extensions.downloading_extension_from_store'),
                            );
                         }}
                      >
-                        {zh ? '安装' : 'Install'}
+                        {translate(zh, 'settings.extensions.install')}
                      </Button>
                   </div>
 
-                  <div className="border-t border-(--fnx-border) pt-3">
+                  <div className="border-t border-(--fnx-hairline) pt-3">
                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                         <span className="text-[12.5px] font-medium text-(--fnx-fg)">
-                           {zh
-                              ? '导入本地 .crx / .zip 或解压目录'
-                              : 'Import local .crx / .zip or unpacked folder'}
+                           {translate(zh, 'settings.extensions.import_local_crx_zip_or_unpacked_folder')}
                         </span>
-                        <div className="flex gap-1.5">
+                        <div className="flex flex-wrap gap-1.5">
                            <Button size="sm" onClick={handleImportCrx}>
                               <Upload className="h-3.5 w-3.5" />
-                              {zh ? '选择 .crx / .zip' : 'Import .crx / .zip'}
+                              {translate(zh, 'settings.extensions.import_crx_zip')}
                            </Button>
                            <Button
                               size="sm"
@@ -332,23 +318,20 @@ export const ExtensionsSection: React.FC = () => {
                               }
                            >
                               <FolderOpen className="h-3.5 w-3.5" />
-                              {zh ? '打开扩展目录' : 'Open folder'}
+                              {translate(zh, 'settings.extensions.open_folder')}
                            </Button>
                         </div>
                      </div>
-                     <div className="flex gap-2">
+                     <div className="flex items-center gap-2">
                         <Input
                            value={unpackedDir}
                            onChange={(e) => setUnpackedDir(e.target.value)}
                            placeholder={
-                              zh
-                                 ? '粘贴包含 manifest.json 的解压目录路径…'
-                                 : 'Path to unpacked extension folder...'
+                              translate(zh, 'settings.extensions.path_to_unpacked_extension_folder')
                            }
                            className="h-8 flex-1 font-mono text-[12px]"
                         />
                         <Button
-                           size="sm"
                            disabled={!unpackedDir.trim()}
                            onClick={() => {
                               sendIpc({
@@ -358,34 +341,32 @@ export const ExtensionsSection: React.FC = () => {
                               setUnpackedDir('');
                            }}
                         >
-                           {zh ? '加载目录' : 'Load folder'}
+                           {translate(zh, 'settings.extensions.load_folder')}
                         </Button>
                      </div>
                   </div>
                </div>
 
-               <div className="space-y-2">
+               <div className="divide-y divide-(--fnx-hairline) border-t border-b border-(--fnx-hairline)">
                   {chromeExts.length === 0 ? (
-                     <div className="rounded-(--r-lg) border border-dashed border-(--fnx-border) py-10 text-center text-[13px] text-(--fnx-muted)">
-                        {zh
-                           ? '暂未安装任何 Chrome 扩展。'
-                           : 'No Chrome extensions installed yet.'}
+                     <div className="py-10 text-center text-[13px] text-(--fnx-muted)">
+                        {translate(zh, 'settings.extensions.no_chrome_extensions_installed_yet')}
                      </div>
                   ) : (
                      chromeExts.map((ext) => (
                         <div
                            key={ext.id}
-                           className="flex flex-wrap items-center justify-between gap-3 rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5"
+                           className="flex flex-wrap items-center justify-between gap-3 py-3"
                         >
-                           <div className="flex min-w-0 flex-1 items-center gap-3">
+                           <div className="flex min-w-[200px] flex-1 items-center gap-3">
                               {ext.icon_data_url ? (
                                  <img
                                     src={ext.icon_data_url}
                                     alt=""
-                                    className="h-8 w-8 rounded-[var(--r-sm)]"
+                                    className="h-8 w-8 shrink-0 rounded-[var(--r-sm)]"
                                  />
                               ) : (
-                                 <div className="flex h-8 w-8 items-center justify-center rounded-[var(--r-sm)] bg-(--fnx-surface) text-(--fnx-accent)">
+                                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--r-sm)] bg-(--fnx-surface) text-(--fnx-accent)">
                                     <Puzzle className="h-4 w-4" />
                                  </div>
                               )}
@@ -395,7 +376,7 @@ export const ExtensionsSection: React.FC = () => {
                                        {ext.name}
                                     </span>
                                     {ext.version && (
-                                       <span className="font-mono text-[11px] text-(--fnx-muted)">
+                                       <span className="shrink-0 whitespace-nowrap font-mono text-[11px] text-(--fnx-muted)">
                                           v{ext.version}
                                        </span>
                                     )}
@@ -407,7 +388,7 @@ export const ExtensionsSection: React.FC = () => {
                                  )}
                               </div>
                            </div>
-                           <div className="flex shrink-0 items-center gap-1.5">
+                           <div className="flex flex-wrap items-center gap-1.5">
                               {(ext.popup_path || ext.popup) && (
                                  <Button
                                     size="sm"
@@ -419,13 +400,15 @@ export const ExtensionsSection: React.FC = () => {
                                        })
                                     }
                                  >
-                                    {zh ? '弹窗' : 'Popup'}
+                                    {translate(zh, 'settings.extensions.popup')}
                                  </Button>
                               )}
                               {(ext.options_path || ext.options_page) && (
                                  <Button
                                     size="sm"
                                     variant="ghost"
+                                    title={translate(zh, 'settings.extensions.options')}
+                                    aria-label={translate(zh, 'settings.extensions.options')}
                                     onClick={() =>
                                        sendIpc({
                                           type: 'OPEN_CHROME_EXT_OPTIONS',
@@ -445,7 +428,8 @@ export const ExtensionsSection: React.FC = () => {
                                        id: ext.id,
                                     })
                                  }
-                                 title={zh ? '固定到工具栏' : 'Pin to toolbar'}
+                                 title={translate(zh, 'settings.extensions.pin_to_toolbar')}
+                                 aria-label={translate(zh, 'settings.extensions.pin_to_toolbar')}
                               >
                                  <Pin className="h-3.5 w-3.5" />
                               </Button>
@@ -460,7 +444,7 @@ export const ExtensionsSection: React.FC = () => {
                                  }
                               />
                               <ConfirmButton
-                                 label={zh ? '卸载' : 'Remove'}
+                                 label={translate(zh, 'settings.extensions.remove')}
                                  variant="ghost"
                                  onConfirm={() =>
                                     sendIpc({
@@ -479,27 +463,22 @@ export const ExtensionsSection: React.FC = () => {
 
          {/* Tab 2: Built-in Modules */}
          {tab === 'builtin' && (
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-               {BUILTIN_MODULES.map((m) => (
-                  <div
+            <SettingCard>
+               {BUILTIN_MODULES.filter(
+                  (m) => !(isMobile && m.key === 'ext_mouse_gestures'),
+               ).map((m) => (
+                  <SettingRow
                      key={m.key}
-                     className="flex items-start justify-between gap-3 rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5"
+                     label={zh ? m.nameZh : m.nameEn}
+                     hint={zh ? m.descZh : m.descEn}
                   >
-                     <div className="min-w-0">
-                        <div className="text-[13.5px] font-medium text-(--fnx-fg)">
-                           {zh ? m.nameZh : m.nameEn}
-                        </div>
-                        <div className="mt-0.5 text-[12px] leading-relaxed text-(--fnx-muted)">
-                           {zh ? m.descZh : m.descEn}
-                        </div>
-                     </div>
                      <Switch
                         checked={Boolean(config[m.key])}
                         onChange={(v) => updateConfig({ [m.key]: v })}
                      />
-                  </div>
+                  </SettingRow>
                ))}
-            </div>
+            </SettingCard>
          )}
 
          {/* Tab 3: ScriptForge Userscripts / Rules */}
@@ -523,11 +502,11 @@ export const ExtensionsSection: React.FC = () => {
                         }
                      >
                         <Plus className="h-3.5 w-3.5" />
-                        {zh ? '新建脚本 / CSS' : 'New Script'}
+                        {translate(zh, 'settings.extensions.new_script')}
                      </Button>
                      <Button size="sm" onClick={handleImportUserscript}>
                         <Code2 className="h-3.5 w-3.5" />
-                        {zh ? '导入 .user.js' : 'Import .user.js'}
+                        {translate(zh, 'settings.extensions.import_user_js')}
                      </Button>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -541,74 +520,89 @@ export const ExtensionsSection: React.FC = () => {
                                  filename,
                               });
                               showToast(
-                                 zh ? '已导入脚本规则' : 'Imported rules',
+                                 translate(zh, 'settings.extensions.imported_rules'),
                               );
                            })
                         }
                      >
                         <Upload className="h-3.5 w-3.5" />
-                        {zh ? '导入 .json' : 'Import'}
+                        {translate(zh, 'settings.extensions.import')}
                      </Button>
                      <Button
                         size="sm"
                         onClick={() => sendIpc({ type: 'EXPORT_RULES' })}
                      >
                         <Download className="h-3.5 w-3.5" />
-                        {zh ? '导出 .json' : 'Export'}
+                        {translate(zh, 'settings.extensions.export')}
                      </Button>
                      <ConfirmButton
-                        label={zh ? '恢复默认' : 'Reset'}
+                        label={translate(zh, 'settings.extensions.reset')}
                         onConfirm={() => sendIpc({ type: 'RESET_RULES' })}
                      />
                   </div>
                </div>
 
                {editingRule && (
-                  <div className="space-y-3 rounded-(--r-lg) border border-(--fnx-accent)/50 bg-(--fnx-panel) p-4">
-                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                        <Input
-                           value={editingRule.name}
-                           onChange={(e) =>
-                              setEditingRule({
-                                 ...editingRule,
-                                 name: e.target.value,
-                              })
-                           }
-                           placeholder={zh ? '脚本名称' : 'Script name'}
-                           className="h-8 text-[12.5px]"
-                        />
-                        <Input
-                           value={editingRule.domain}
-                           onChange={(e) =>
-                              setEditingRule({
-                                 ...editingRule,
-                                 domain: e.target.value,
-                              })
-                           }
-                           placeholder="* or github.com"
-                           className="h-8 font-mono text-[12px]"
-                        />
-                        <Select
-                           value={editingRule.run_at || 'document-idle'}
-                           onChange={(e) =>
-                              setEditingRule({
-                                 ...editingRule,
-                                 run_at: e.target.value,
-                              })
-                           }
-                           className="h-8"
-                        >
-                           <option value="document-start">
-                              document-start
-                           </option>
-                           <option value="document-end">document-end</option>
-                           <option value="document-idle">document-idle</option>
-                        </Select>
+                  <div className="space-y-3 rounded-(--r-lg) border border-(--fnx-accent)/50 bg-(--fnx-surface)/60 p-4">
+                     <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-3">
+                        <label className="flex flex-col gap-1">
+                           <span className="text-[11.5px] font-medium text-(--fnx-muted)">
+                              {translate(zh, 'settings.extensions.script_name')}
+                           </span>
+                           <Input
+                              value={editingRule.name}
+                              onChange={(e) =>
+                                 setEditingRule({
+                                    ...editingRule,
+                                    name: e.target.value,
+                                 })
+                              }
+                              placeholder={translate(zh, 'settings.extensions.script_name')}
+                              className="h-8 text-[12.5px]"
+                           />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                           <span className="text-[11.5px] font-medium text-(--fnx-muted)">
+                              {translate(zh, 'settings.extensions.lbl_domain')}
+                           </span>
+                           <Input
+                              value={editingRule.domain}
+                              onChange={(e) =>
+                                 setEditingRule({
+                                    ...editingRule,
+                                    domain: e.target.value,
+                                 })
+                              }
+                              placeholder="* or github.com"
+                              className="h-8 font-mono text-[12px]"
+                           />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                           <span className="text-[11.5px] font-medium text-(--fnx-muted)">
+                              {translate(zh, 'settings.extensions.lbl_run_at')}
+                           </span>
+                           <Select
+                              value={editingRule.run_at || 'document-idle'}
+                              onChange={(e) =>
+                                 setEditingRule({
+                                    ...editingRule,
+                                    run_at: e.target.value,
+                                 })
+                              }
+                              className="h-8 w-full text-[12px]"
+                           >
+                              <option value="document-start">
+                                 document-start
+                              </option>
+                              <option value="document-end">document-end</option>
+                              <option value="document-idle">document-idle</option>
+                           </Select>
+                        </label>
                      </div>
 
                      <div>
                         <div className="mb-1 flex items-center justify-between text-[11.5px] text-(--fnx-secondary)">
-                           <span>{zh ? '注入 CSS' : 'Injected CSS'}</span>
+                           <span>{translate(zh, 'settings.extensions.injected_css')}</span>
                         </div>
                         <textarea
                            rows={3}
@@ -620,14 +614,14 @@ export const ExtensionsSection: React.FC = () => {
                               })
                            }
                            placeholder="body { ... }"
-                           className="w-full rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) p-2 font-mono text-[12px] text-(--fnx-fg) outline-none focus:border-(--fnx-accent)"
+                           className="w-full rounded-(--r-md) border border-(--fnx-hairline) bg-(--fnx-surface) p-2 font-mono text-[12px] text-(--fnx-fg) outline-none focus:border-(--fnx-accent)"
                         />
                      </div>
 
                      <div>
                         <div className="mb-1 flex items-center justify-between text-[11.5px] text-(--fnx-secondary)">
                            <span>
-                              {zh ? '注入 JavaScript' : 'Injected JavaScript'}
+                              {translate(zh, 'settings.extensions.injected_javascript')}
                            </span>
                            <button
                               type="button"
@@ -639,7 +633,7 @@ export const ExtensionsSection: React.FC = () => {
                               }
                               className="cursor-pointer text-(--fnx-accent) hover:underline"
                            >
-                              {zh ? '插入 GM_* 模板' : 'Insert GM_* template'}
+                              {translate(zh, 'settings.extensions.insert_gm_template')}
                            </button>
                         </div>
                         <textarea
@@ -652,7 +646,7 @@ export const ExtensionsSection: React.FC = () => {
                               })
                            }
                            placeholder="// JS code..."
-                           className="w-full rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) p-2 font-mono text-[12px] text-(--fnx-fg) outline-none focus:border-(--fnx-accent)"
+                           className="w-full rounded-(--r-md) border border-(--fnx-hairline) bg-(--fnx-surface) p-2 font-mono text-[12px] text-(--fnx-fg) outline-none focus:border-(--fnx-accent)"
                         />
                      </div>
 
@@ -662,38 +656,36 @@ export const ExtensionsSection: React.FC = () => {
                            variant="ghost"
                            onClick={() => setEditingRule(null)}
                         >
-                           {zh ? '取消' : 'Cancel'}
+                           {translate(zh, 'settings.extensions.cancel')}
                         </Button>
                         <Button
                            size="sm"
                            variant="primary"
                            onClick={saveRuleDraft}
                         >
-                           {zh ? '保存脚本' : 'Save Script'}
+                           {translate(zh, 'settings.extensions.save_script')}
                         </Button>
                      </div>
                   </div>
                )}
 
-               <div className="space-y-2">
+               <div className="divide-y divide-(--fnx-hairline) border-t border-b border-(--fnx-hairline)">
                   {siteRules.length === 0 ? (
-                     <div className="rounded-(--r-lg) border border-dashed border-(--fnx-border) py-8 text-center text-[13px] text-(--fnx-muted)">
-                        {zh
-                           ? '暂无用户脚本或自定义站点样式规则。'
-                           : 'No custom userscripts or site rules yet.'}
+                     <div className="py-8 text-center text-[13px] text-(--fnx-muted)">
+                        {translate(zh, 'settings.extensions.no_custom_userscripts_or_site_rules_yet')}
                      </div>
                   ) : (
                      siteRules.map((rule) => (
                         <div
                            key={rule.id}
-                           className="flex flex-wrap items-center justify-between gap-2 rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) px-3.5 py-2.5"
+                           className="flex flex-wrap items-center justify-between gap-2 py-2.5"
                         >
-                           <div className="min-w-0 flex-1">
+                           <div className="min-w-[180px] flex-1">
                               <div className="flex items-center gap-2">
                                  <span className="truncate text-[13px] font-medium text-(--fnx-fg)">
                                     {rule.name || rule.id}
                                  </span>
-                                 <span className="rounded bg-(--fnx-surface) px-1.5 py-0.5 font-mono text-[11px] text-(--fnx-muted)">
+                                 <span className="max-w-[200px] shrink-0 truncate rounded bg-(--fnx-surface) px-1.5 py-0.5 font-mono text-[11px] text-(--fnx-muted)">
                                     {rule.domain}
                                  </span>
                               </div>
@@ -713,11 +705,13 @@ export const ExtensionsSection: React.FC = () => {
                                  variant="ghost"
                                  onClick={() => setEditingRule(rule)}
                               >
-                                 {zh ? '编辑' : 'Edit'}
+                                 {translate(zh, 'settings.extensions.edit')}
                               </Button>
                               <Button
                                  size="sm"
                                  variant="ghost"
+                                 title={translate(zh, 'settings.extensions.delete')}
+                                 aria-label={translate(zh, 'settings.extensions.delete')}
                                  onClick={() => {
                                     saveRules(
                                        siteRules.filter(
@@ -725,11 +719,11 @@ export const ExtensionsSection: React.FC = () => {
                                        ),
                                     );
                                     showToast(
-                                       zh ? '已删除规则' : 'Deleted script',
+                                       translate(zh, 'settings.extensions.deleted_script'),
                                     );
                                  }}
                               >
-                                 <Trash2 className="h-3.5 w-3.5 text-(--fnx-muted) hover:text-[#f87171]" />
+                                 <Trash2 className="h-3.5 w-3.5 text-(--fnx-muted) hover:text-(--fnx-danger)" />
                               </Button>
                            </div>
                         </div>

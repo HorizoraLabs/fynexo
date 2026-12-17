@@ -9,6 +9,7 @@ import {
    SectionHeader,
    useSettings,
 } from '../SettingsContext';
+import { translate } from '@/lib/i18n';
 
 const DEFAULT_KEYBINDS: Record<string, string> = {
    omnibox: 'Ctrl+L',
@@ -139,12 +140,8 @@ export const KeybindsSection: React.FC = () => {
          saveKeybinds(
             next,
             conflictKey
-               ? zh
-                  ? `已绑定 ${combo}（注意：与「${conflictName}」快捷键冲突）`
-                  : `Bound ${combo} (Warning: conflicts with ${conflictName})`
-               : zh
-                 ? `已绑定快捷键：${combo}`
-                 : `Bound shortcut: ${combo}`,
+               ? translate(zh, 'settings.keybinds.bound_warning_conflicts_with', { v0: combo, v1: conflictName })
+               : translate(zh, 'settings.keybinds.bound_shortcut', { v0: combo }),
          );
       };
 
@@ -158,12 +155,7 @@ export const KeybindsSection: React.FC = () => {
    return (
       <div>
          <SectionHeader
-            title={zh ? '桌面快捷键' : 'Keybinds'}
-            desc={
-               zh
-                  ? '点击任意快捷键按钮后直接按下新的组合键即可录制，按 Esc 取消录制。'
-                  : 'Click any binding and press a new key combination to record. Press Esc to cancel.'
-            }
+            title={translate(zh, 'settings.keybinds.keybinds')}
             actions={
                <>
                   <Button
@@ -176,29 +168,27 @@ export const KeybindsSection: React.FC = () => {
                               filename,
                            });
                            showToast(
-                              zh ? '已导入快捷键配置' : 'Imported keybinds',
+                              translate(zh, 'settings.keybinds.imported_keybinds'),
                            );
                         })
                      }
                   >
                      <Upload className="h-3.5 w-3.5" />
-                     {zh ? '导入 .json' : 'Import'}
+                     {translate(zh, 'settings.keybinds.import')}
                   </Button>
                   <Button
                      size="sm"
                      onClick={() => sendIpc({ type: 'EXPORT_KEYBINDS' })}
                   >
                      <Download className="h-3.5 w-3.5" />
-                     {zh ? '导出 .json' : 'Export'}
+                     {translate(zh, 'settings.keybinds.export')}
                   </Button>
                   <ConfirmButton
-                     label={zh ? '全部恢复默认' : 'Reset defaults'}
+                     label={translate(zh, 'settings.keybinds.reset_defaults')}
                      onConfirm={() => {
                         sendIpc({ type: 'RESET_KEYBINDS' });
                         showToast(
-                           zh
-                              ? '已恢复全部默认快捷键'
-                              : 'Reset all keybinds to defaults',
+                           translate(zh, 'settings.keybinds.reset_all_keybinds_to_defaults'),
                         );
                      }}
                   />
@@ -206,7 +196,7 @@ export const KeybindsSection: React.FC = () => {
             }
          />
 
-         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+         <div className="divide-y divide-(--fnx-hairline) border-t border-b border-(--fnx-hairline)">
             {KEYBIND_LABELS.map((item) => {
                const curVal =
                   keybinds[item.key] || DEFAULT_KEYBINDS[item.key] || '';
@@ -216,9 +206,9 @@ export const KeybindsSection: React.FC = () => {
                return (
                   <div
                      key={item.key}
-                     className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-panel) px-3 py-2.5"
+                     className="flex items-center justify-between gap-3 py-2.5"
                   >
-                     <span className="truncate text-[13px] text-(--fnx-fg)">
+                     <span className="min-w-0 flex-1 truncate text-[13px] text-(--fnx-fg)">
                         {zh ? item.zh : item.en}
                      </span>
                      <div className="flex shrink-0 items-center gap-1.5">
@@ -227,16 +217,14 @@ export const KeybindsSection: React.FC = () => {
                            onClick={() =>
                               setRecordingKey(isRec ? null : item.key)
                            }
-                           className={`inline-flex h-7 min-w-[84px] cursor-pointer items-center justify-center rounded-[var(--r-sm)] border px-2 font-mono text-[11.5px] transition-colors ${
+                           className={`inline-flex h-7 min-w-[92px] cursor-pointer items-center justify-center whitespace-nowrap rounded-[var(--r-sm)] border px-2.5 font-mono text-[11.5px] transition-colors ${
                               isRec
-                                 ? 'border-(--fnx-accent) bg-[var(--fnx-accent-bg)] text-(--fnx-accent)'
-                                 : 'border-(--fnx-border) bg-(--fnx-surface) text-(--fnx-fg) hover:border-[var(--fnx-border-hover)]'
+                                 ? 'border-(--fnx-accent) bg-(--fnx-accent-bg) text-(--fnx-accent)'
+                                 : 'border-(--fnx-hairline) bg-(--fnx-surface) text-(--fnx-fg) hover:border-(--fnx-hairline-hover)'
                            }`}
                         >
                            {isRec
-                              ? zh
-                                 ? '请按键…'
-                                 : 'Press keys…'
+                              ? translate(zh, 'settings.keybinds.press_keys')
                               : curVal || '—'}
                         </button>
                         {isCustom && !isRec && (
@@ -250,16 +238,12 @@ export const KeybindsSection: React.FC = () => {
                                  };
                                  saveKeybinds(
                                     next,
-                                    zh
-                                       ? `已恢复默认：${defVal}`
-                                       : `Reset to default: ${defVal}`,
+                                    translate(zh, 'settings.keybinds.reset_to_default', { v0: defVal }),
                                  );
                               }}
-                              className="cursor-pointer rounded p-1 text-(--fnx-muted) hover:bg-[var(--fnx-hover)] hover:text-(--fnx-fg)"
+                              className="cursor-pointer rounded p-1 text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
                               title={
-                                 zh
-                                    ? `恢复默认：${defVal}`
-                                    : `Reset to ${defVal}`
+                                 translate(zh, 'settings.keybinds.reset_to', { v0: defVal })
                               }
                            >
                               <RotateCcw className="h-3.5 w-3.5" />
@@ -272,21 +256,19 @@ export const KeybindsSection: React.FC = () => {
          </div>
 
          <GroupLabel>
-            {zh
-               ? '内置浏览器标准快捷键'
-               : 'Built-in Standard Browser Shortcuts'}
+            {translate(zh, 'settings.keybinds.built_in_standard_browser_shortcuts')}
          </GroupLabel>
-         <div className="grid grid-cols-1 gap-2 rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5 sm:grid-cols-2">
+         <div className="grid grid-cols-1 gap-x-8 gap-y-2.5 border-t border-b border-(--fnx-hairline) py-3 sm:grid-cols-2">
             {BUILTIN_SHORTCUTS.map((s) => (
                <div
                   key={s.keys}
                   className="flex items-center justify-between gap-2 text-[12.5px]"
                >
-                  <span className="inline-flex items-center gap-1.5 text-(--fnx-secondary)">
-                     <Keyboard className="h-3.5 w-3.5 text-(--fnx-muted)" />
-                     {zh ? s.zh : s.en}
+                  <span className="inline-flex min-w-0 items-center gap-1.5 text-(--fnx-secondary)">
+                     <Keyboard className="h-3.5 w-3.5 shrink-0 text-(--fnx-muted)" />
+                     <span className="truncate">{zh ? s.zh : s.en}</span>
                   </span>
-                  <kbd className="rounded border border-(--fnx-border) bg-(--fnx-surface) px-1.5 py-0.5 font-mono text-[11px] text-(--fnx-fg)">
+                  <kbd className="shrink-0 whitespace-nowrap rounded border border-(--fnx-hairline) bg-(--fnx-surface) px-1.5 py-0.5 font-mono text-[11px] text-(--fnx-fg)">
                      {s.keys}
                   </kbd>
                </div>

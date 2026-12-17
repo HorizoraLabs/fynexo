@@ -16,6 +16,7 @@ import {
    SettingCard,
    useSettings,
 } from '../SettingsContext';
+import { translate } from '@/lib/i18n';
 
 const DEFAULT_GESTURES: Record<string, string> = {
    L: 'go_back',
@@ -55,7 +56,6 @@ export const GeneralSection: React.FC = () => {
       updateConfig,
    } = useSettings();
 
-   const [newProfileName, setNewProfileName] = useState('');
    const [newWsName, setNewWsName] = useState('');
    const [selActLabel, setSelActLabel] = useState('');
    const [selActUrl, setSelActUrl] = useState('');
@@ -96,7 +96,6 @@ export const GeneralSection: React.FC = () => {
       setDownloadsDirDraft(config.downloads_dir || '');
    }, [config.downloads_dir]);
 
-   const zoomPct = Math.round((Number(config.default_zoom) || 1) * 100);
    const uaMode = (config.user_agent_mode || 'default') as
       | 'default'
       | 'desktop'
@@ -106,9 +105,7 @@ export const GeneralSection: React.FC = () => {
       | 'restore'
       | 'newtab'
       | 'urls';
-   const profiles = payload.profiles ?? [];
    const workspaces = payload.workspaces ?? [];
-   const activeProfileId = payload.active_profile_id || 'default';
    const gestures = { ...DEFAULT_GESTURES, ...(config.gesture_bindings ?? {}) };
    const selectionActions = config.selection_actions ?? [];
    const webPanels = config.web_panels ?? [];
@@ -129,22 +126,14 @@ export const GeneralSection: React.FC = () => {
    return (
       <div>
          <SectionHeader
-            title={zh ? '浏览与标签页' : 'Browsing & Tabs'}
-            desc={
-               zh
-                  ? '配置语言、主页、启动行为、下载、标签页交互、工作区快照与自定义快捷动作。'
-                  : 'Configure language, homepage, startup behavior, downloads, tabs, workspaces, and macros.'
-            }
+            title={translate(zh, 'settings.general.general_title')}
          />
 
-         <GroupLabel>{zh ? '启动与显示' : 'Startup & Display'}</GroupLabel>
          <SettingCard>
             <SettingRow
-               label={zh ? '界面语言' : 'Interface language'}
+               label={translate(zh, 'settings.general.interface_language')}
                hint={
-                  zh
-                     ? '实时切换菜单、起始页、偏好设置与通知语言，无需重启。'
-                     : 'Switch all menus, Start Page, and Preferences live without restarting.'
+                  translate(zh, 'settings.general.switch_all_menus_start_page_and_preference')
                }
             >
                <Select
@@ -158,15 +147,13 @@ export const GeneralSection: React.FC = () => {
             </SettingRow>
 
             <SettingRow
-               label={zh ? '新标签页主页' : 'New tab homepage'}
+               label={translate(zh, 'settings.general.new_tab_homepage')}
                hint={
-                  zh
-                     ? '新建标签页时默认加载的地址。'
-                     : 'Destination loaded when opening a fresh tab.'
+                  translate(zh, 'settings.general.destination_loaded_when_opening_a_fresh_ta')
                }
                alignTop
             >
-               <div className="flex w-full max-w-[360px] flex-col gap-2">
+               <div className="flex w-full sm:w-[340px] max-w-full flex-col gap-2">
                   <Input
                      value={homepageDraft}
                      onChange={(e) => setHomepageDraft(e.target.value)}
@@ -190,7 +177,7 @@ export const GeneralSection: React.FC = () => {
                   <div className="flex flex-wrap gap-1.5">
                      {[
                         {
-                           label: zh ? '起始页' : 'Start Page',
+                           label: translate(zh, 'settings.general.start_page'),
                            url: 'fynexo://newtab',
                         },
                         { label: 'Google', url: 'https://www.google.com' },
@@ -201,7 +188,7 @@ export const GeneralSection: React.FC = () => {
                            key={p.url}
                            type="button"
                            onClick={() => updateConfig({ homepage: p.url })}
-                           className="cursor-pointer rounded-full border border-(--fnx-border) bg-(--fnx-surface) px-2.5 py-0.5 text-[11.5px] text-(--fnx-secondary) hover:border-[var(--fnx-border-hover)] hover:text-(--fnx-fg)"
+                           className="cursor-pointer rounded-full border border-(--fnx-hairline) bg-(--fnx-surface)/60 px-2.5 py-0.5 text-[11.5px] text-(--fnx-secondary) hover:border-(--fnx-hairline-hover) hover:text-(--fnx-fg)"
                         >
                            {p.label}
                         </button>
@@ -211,15 +198,13 @@ export const GeneralSection: React.FC = () => {
             </SettingRow>
 
             <SettingRow
-               label={zh ? '启动行为与固定启动页' : 'Startup behavior'}
+               label={translate(zh, 'settings.general.startup_behavior')}
                hint={
-                  zh
-                     ? '选择启动时恢复上次会话、打开空白起始页或打开指定的一组网页。'
-                     : 'Restore previous tabs, open clean Start Page, or launch fixed startup URLs.'
+                  translate(zh, 'settings.general.restore_previous_tabs_open_clean_start_pag')
                }
                alignTop={startupMode === 'urls'}
             >
-               <div className="flex w-full max-w-[360px] flex-col gap-2">
+               <div className="flex w-full sm:w-[340px] max-w-full flex-col gap-2">
                   <Select
                      value={startupMode}
                      onChange={(e) =>
@@ -228,15 +213,13 @@ export const GeneralSection: React.FC = () => {
                      className="w-full"
                   >
                      <option value="restore">
-                        {zh
-                           ? '恢复上次打开的标签页（默认）'
-                           : 'Restore previous session'}
+                        {translate(zh, 'settings.general.restore_previous_session')}
                      </option>
                      <option value="newtab">
-                        {zh ? '打开空白起始页' : 'Open clean Start Page'}
+                        {translate(zh, 'settings.general.open_clean_start_page')}
                      </option>
                      <option value="urls">
-                        {zh ? '打开指定一组网址' : 'Open custom startup URLs'}
+                        {translate(zh, 'settings.general.open_custom_startup_urls')}
                      </option>
                   </Select>
                   {startupMode === 'urls' && (
@@ -255,7 +238,7 @@ export const GeneralSection: React.FC = () => {
                         placeholder={
                            'https://github.com\nhttps://mail.google.com'
                         }
-                        className="w-full rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) p-2 font-mono text-[12px] text-(--fnx-fg) outline-none focus:border-(--fnx-accent)"
+                        className="w-full rounded-(--r-md) border border-(--fnx-hairline) bg-(--fnx-surface) p-2 font-mono text-[12px] text-(--fnx-fg) outline-none focus:border-(--fnx-accent)"
                      />
                   )}
                </div>
@@ -264,20 +247,18 @@ export const GeneralSection: React.FC = () => {
             <SettingRow
                label="User-Agent"
                hint={
-                  zh
-                     ? '日常使用推荐“跟随系统”，按需切换桌面 / 移动端或自定义 UA。'
-                     : 'System (recommended) preserves native Client Hints; override only when needed.'
+                  translate(zh, 'settings.general.system_recommended_preserves_native_client')
                }
                alignTop={uaMode === 'custom'}
             >
-               <div className="flex w-full max-w-[360px] flex-col items-end gap-2">
+               <div className="flex w-full sm:w-[340px] max-w-full flex-col items-start sm:items-end gap-2">
                   <SegmentedControl
                      value={uaMode}
                      options={[
-                        { value: 'default', label: zh ? '系统' : 'System' },
-                        { value: 'desktop', label: zh ? '桌面' : 'Desktop' },
-                        { value: 'mobile', label: zh ? '移动' : 'Mobile' },
-                        { value: 'custom', label: zh ? '自定义' : 'Custom' },
+                        { value: 'default', label: translate(zh, 'settings.general.system') },
+                        { value: 'desktop', label: translate(zh, 'settings.general.desktop') },
+                        { value: 'mobile', label: translate(zh, 'settings.general.mobile') },
+                        { value: 'custom', label: translate(zh, 'settings.general.custom') },
                      ]}
                      onChange={(v) => updateConfig({ user_agent_mode: v })}
                   />
@@ -306,42 +287,9 @@ export const GeneralSection: React.FC = () => {
             </SettingRow>
 
             <SettingRow
-               label={zh ? '默认页面缩放' : 'Default page zoom'}
+               label={translate(zh, 'settings.general.selection_floating_toolbar')}
                hint={
-                  zh
-                     ? '应用于所有浏览标签页的基础缩放比例。'
-                     : 'Base zoom factor across browsing tabs.'
-               }
-            >
-               <div className="flex items-center gap-1.5">
-                  <Button
-                     size="sm"
-                     onClick={() => sendIpc({ type: 'SET_ZOOM', delta: -0.1 })}
-                  >
-                     −
-                  </Button>
-                  <Button
-                     size="sm"
-                     onClick={() => sendIpc({ type: 'SET_ZOOM', zoom: 1.0 })}
-                     className="min-w-[58px] font-mono"
-                  >
-                     {zoomPct}%
-                  </Button>
-                  <Button
-                     size="sm"
-                     onClick={() => sendIpc({ type: 'SET_ZOOM', delta: 0.1 })}
-                  >
-                     +
-                  </Button>
-               </div>
-            </SettingRow>
-
-            <SettingRow
-               label={zh ? '划词悬浮工具条' : 'Selection floating toolbar'}
-               hint={
-                  zh
-                     ? '选中网页文字时自动弹出翻译 / 搜索 / 复制快捷浮条。'
-                     : 'Show instant Translate / Search / Copy pill when selecting text.'
+                  translate(zh, 'settings.general.show_instant_translate_search_copy_pill_wh')
                }
             >
                <Switch
@@ -352,16 +300,14 @@ export const GeneralSection: React.FC = () => {
 
             <SettingRow
                label={
-                  zh ? '网页字体与最小字号' : 'Web page font & minimum size'
+                  translate(zh, 'settings.general.web_page_font_minimum_size')
                }
                hint={
-                  zh
-                     ? '覆盖网页正文字体或强制可读最小字号（保留代码块等宽字体）。'
-                     : 'Override body font family or enforce readable minimum font size.'
+                  translate(zh, 'settings.general.override_body_font_family_or_enforce_reada')
                }
                alignTop={fontSelectVal === '__custom__'}
             >
-               <div className="flex w-full max-w-[360px] flex-col gap-2">
+               <div className="flex w-full sm:w-[340px] max-w-full flex-col gap-2">
                   <div className="flex gap-2">
                      <Select
                         value={fontSelectVal}
@@ -378,22 +324,22 @@ export const GeneralSection: React.FC = () => {
                         className="flex-1"
                      >
                         <option value="">
-                           {zh ? '跟随网页默认' : 'Site default'}
+                           {translate(zh, 'settings.general.site_default')}
                         </option>
                         <option value={pageFontPresets[1]}>
-                           {zh ? '系统无衬线 (Modern)' : 'System Sans'}
+                           {translate(zh, 'settings.general.system_sans')}
                         </option>
                         <option value={pageFontPresets[2]}>
-                           {zh ? '清晰中文黑体' : 'Clean CJK Sans'}
+                           {translate(zh, 'settings.general.clean_cjk_sans')}
                         </option>
                         <option value={pageFontPresets[3]}>
-                           {zh ? '阅读衬线体' : 'Reading Serif'}
+                           {translate(zh, 'settings.general.reading_serif')}
                         </option>
                         <option value={pageFontPresets[4]}>
-                           {zh ? '等宽字体' : 'Monospace'}
+                           {translate(zh, 'settings.general.monospace')}
                         </option>
                         <option value="__custom__">
-                           {zh ? '自定义字体…' : 'Custom font...'}
+                           {translate(zh, 'settings.general.custom_font')}
                         </option>
                      </Select>
                      <Select
@@ -406,11 +352,11 @@ export const GeneralSection: React.FC = () => {
                         className="w-28"
                      >
                         <option value="0">
-                           {zh ? '最小: 关' : 'Min: Off'}
+                           {translate(zh, 'settings.general.min_off')}
                         </option>
                         {[12, 13, 14, 15, 16, 18].map((px) => (
                            <option key={px} value={String(px)}>
-                              {px} px
+                              {zh ? `最小 ${px} px` : `Min ${px} px`}
                            </option>
                         ))}
                      </Select>
@@ -439,51 +385,22 @@ export const GeneralSection: React.FC = () => {
                   )}
                </div>
             </SettingRow>
-
-            {!isMobile && (
-               <SettingRow
-                  label={zh ? '窗口架构模式' : 'Window architecture'}
-                  hint={
-                     zh
-                        ? '多窗口（默认）支持独立窗口与独立无痕窗口；单窗口将所有标签集中在一个窗口内。'
-                        : 'Multi-window supports independent & InPrivate windows; Single-window keeps everything in one window.'
-                  }
-               >
-                  <SegmentedControl
-                     value={
-                        (config.window_mode || 'multi') as 'multi' | 'single'
-                     }
-                     options={[
-                        {
-                           value: 'multi',
-                           label: zh ? '多窗口' : 'Multi-Window',
-                        },
-                        {
-                           value: 'single',
-                           label: zh ? '单窗口' : 'Single-Window',
-                        },
-                     ]}
-                     onChange={(v) => updateConfig({ window_mode: v })}
-                  />
-               </SettingRow>
-            )}
          </SettingCard>
 
          <GroupLabel>
-            {zh ? '下载、翻译与系统' : 'Downloads, Translation & System'}
+            {translate(zh, 'settings.general.downloads_translation_system')}
          </GroupLabel>
          <SettingCard>
             {!isMobile && (
                <>
                   <SettingRow
-                     label={zh ? '下载保存目录' : 'Downloads folder'}
+                     label={translate(zh, 'settings.general.downloads_folder')}
                      hint={
-                        zh
-                           ? '留空则默认保存到系统“下载”文件夹。'
-                           : 'Leave blank for default system Downloads folder.'
+                        translate(zh, 'settings.general.leave_blank_for_default_system_downloads_f')
                      }
+                     stacked
                   >
-                     <div className="flex w-full max-w-[420px] items-center gap-1.5">
+                     <div className="flex flex-wrap items-center gap-2">
                         <Input
                            value={downloadsDirDraft}
                            onChange={(e) =>
@@ -504,47 +421,37 @@ export const GeneralSection: React.FC = () => {
                                  (e.target as HTMLInputElement).blur();
                            }}
                            placeholder={
-                              zh
-                                 ? '系统默认下载目录'
-                                 : 'Default system Downloads folder'
+                              translate(zh, 'settings.general.default_system_downloads_folder')
                            }
-                           className="h-8 flex-1 font-mono text-[12px]"
+                           className="h-8 min-w-[200px] flex-1 font-mono text-[12px]"
                         />
                         <Button
-                           size="sm"
                            onClick={() =>
                               sendIpc({ type: 'BROWSE_DOWNLOADS_DIR' })
                            }
                         >
                            <FolderOpen className="h-3.5 w-3.5" />
-                           {zh ? '浏览' : 'Browse'}
+                           {translate(zh, 'settings.general.browse')}
                         </Button>
                         <Button
-                           size="sm"
                            onClick={() =>
                               updateConfig(
                                  { downloads_dir: '' },
-                                 zh
-                                    ? '已恢复默认下载目录'
-                                    : 'Reset downloads folder',
+                                 translate(zh, 'settings.general.reset_downloads_folder'),
                               )
                            }
                         >
-                           {zh ? '默认' : 'Default'}
+                           {translate(zh, 'settings.general.default')}
                         </Button>
                      </div>
                   </SettingRow>
 
                   <SettingRow
                      label={
-                        zh
-                           ? '每次下载前询问保存位置'
-                           : 'Ask where to save each file'
+                        translate(zh, 'settings.general.ask_where_to_save_each_file')
                      }
                      hint={
-                        zh
-                           ? '开始下载前弹出系统“另存为”对话框。'
-                           : 'Show system Save As dialog before starting downloads.'
+                        translate(zh, 'settings.general.show_system_save_as_dialog_before_starting')
                      }
                   >
                      <Switch
@@ -557,19 +464,16 @@ export const GeneralSection: React.FC = () => {
 
                   <SettingRow
                      label={
-                        zh
-                           ? '多线程分片下载加速'
-                           : 'Multi-threaded download accelerator'
+                        translate(zh, 'settings.general.multi_threaded_download_accelerator')
                      }
                      hint={
-                        zh
-                           ? '对 2MB 以上 HTTP(S) 文件启用分段并发拉取（IDM 风格）。'
-                           : 'Splits 2MB+ HTTP(S) files into parallel Range segments.'
+                        translate(zh, 'settings.general.splits_2mb_http_s_files_into_parallel_rang')
                      }
                   >
                      <div className="flex items-center gap-2">
                         <Select
                            value={String(config.download_threads || 8)}
+                           disabled={config.parallel_downloads === false}
                            onChange={(e) =>
                               updateConfig({
                                  download_threads: Number(e.target.value),
@@ -579,7 +483,7 @@ export const GeneralSection: React.FC = () => {
                         >
                            {[4, 8, 12, 16].map((n) => (
                               <option key={n} value={String(n)}>
-                                 {n} {zh ? '线程' : 'threads'}
+                                 {n} {translate(zh, 'settings.general.threads')}
                               </option>
                            ))}
                         </Select>
@@ -595,11 +499,9 @@ export const GeneralSection: React.FC = () => {
             )}
 
             <SettingRow
-               label={zh ? '网页一键翻译服务' : 'Page translation service'}
+               label={translate(zh, 'settings.general.page_translation_service')}
                hint={
-                  zh
-                     ? '浏览器菜单中“翻译此页”使用的翻译引擎。'
-                     : 'Provider used by Translate Page in the browser menu.'
+                  translate(zh, 'settings.general.provider_used_by_translate_page_in_the_bro')
                }
             >
                <Select
@@ -612,7 +514,7 @@ export const GeneralSection: React.FC = () => {
                   <option value="google">Google Translate</option>
                   <option value="bing">Bing Translator</option>
                   <option value="youdao">
-                     {zh ? '有道翻译' : 'Youdao Translate'}
+                     {translate(zh, 'settings.general.youdao_translate')}
                   </option>
                </Select>
             </SettingRow>
@@ -620,7 +522,7 @@ export const GeneralSection: React.FC = () => {
             {!isMobile && (
                <SettingRow
                   label={
-                     zh ? '默认浏览器与版本更新' : 'Default browser & updates'
+                     translate(zh, 'settings.general.default_browser_updates')
                   }
                   hint={
                      updateStatus?.message ||
@@ -629,27 +531,18 @@ export const GeneralSection: React.FC = () => {
                            ? `检查更新失败：${updateStatus.error || '网络错误'}`
                            : `Update check failed: ${updateStatus.error || 'network error'}`
                         : updateStatus?.status === 'no_release'
-                          ? zh
-                             ? `当前版本 v${updateStatus.current_version || payload.app_version || '0.1.0'}（暂未发布正式 Release）`
-                             : `Current v${updateStatus.current_version || payload.app_version || '0.1.0'} (no published release yet)`
+                          ? translate(zh, 'settings.general.current_v_no_published_release_yet', { v0: updateStatus.current_version || payload.app_version || '0.1.0' })
                           : updateStatus?.status === 'manual'
-                            ? zh
-                               ? '请前往 Releases 页面手动检查新版本。'
-                               : 'Visit the Releases page to check for updates.'
+                            ? translate(zh, 'settings.general.visit_the_releases_page_to_check_for_updat')
                             : updateStatus?.status === 'up_to_date'
-                              ? zh
-                                 ? `当前已是最新版本 v${updateStatus.current_version || payload.app_version || '0.1.0'}`
-                                 : `Up to date (v${updateStatus.current_version || payload.app_version || '0.1.0'})`
+                              ? translate(zh, 'settings.general.up_to_date_v', { v0: updateStatus.current_version || payload.app_version || '0.1.0' })
                               : updateStatus?.status === 'update_available'
-                                ? zh
-                                   ? `发现新版本 v${updateStatus.latest_version}`
-                                   : `New version available: v${updateStatus.latest_version}`
-                                : zh
-                                  ? '将 Fynexo 注册到 Windows 默认应用（用户级，无需管理员权限）。'
-                                  : 'Register Fynexo in Windows Default Apps (per-user, no admin required).')
+                                ? translate(zh, 'settings.general.new_version_available_v', { v0: updateStatus.latest_version })
+                                : translate(zh, 'settings.general.register_fynexo_in_windows_default_apps_pe'))
                   }
+                  stacked
                >
-                  <div className="flex flex-wrap items-center justify-end gap-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
                      <span className="rounded bg-(--fnx-surface) px-2 py-1 font-mono text-[11.5px] text-(--fnx-secondary)">
                         v{payload.app_version || '0.1.0'}
                      </span>
@@ -659,9 +552,7 @@ export const GeneralSection: React.FC = () => {
                         onClick={() => {
                            setUpdateStatus({
                               checking: true,
-                              message: zh
-                                 ? '正在检查更新…'
-                                 : 'Checking for updates...',
+                              message: translate(zh, 'settings.general.checking_for_updates'),
                            });
                            sendIpc({ type: 'CHECK_APP_UPDATE' });
                         }}
@@ -669,7 +560,7 @@ export const GeneralSection: React.FC = () => {
                         <RefreshCw
                            className={`h-3.5 w-3.5 ${updateStatus?.checking ? 'animate-spin' : ''}`}
                         />
-                        {zh ? '检查更新' : 'Check updates'}
+                        {translate(zh, 'settings.general.check_updates')}
                      </Button>
                      {updateStatus?.release_url &&
                         (updateStatus.status === 'update_available' ||
@@ -684,7 +575,7 @@ export const GeneralSection: React.FC = () => {
                                  })
                               }
                            >
-                              {zh ? '下载新版' : 'Download'}
+                              {translate(zh, 'settings.general.download')}
                            </Button>
                         )}
                      <Button
@@ -701,7 +592,7 @@ export const GeneralSection: React.FC = () => {
                         }}
                      >
                         <Sparkles className="h-3.5 w-3.5" />
-                        {zh ? '欢迎向导' : 'Welcome guide'}
+                        {translate(zh, 'settings.general.welcome_guide')}
                      </Button>
                      <Button
                         size="sm"
@@ -709,7 +600,7 @@ export const GeneralSection: React.FC = () => {
                            sendIpc({ type: 'REGISTER_DEFAULT_BROWSER' })
                         }
                      >
-                        {zh ? '设为默认浏览器' : 'Set Default'}
+                        {translate(zh, 'settings.general.set_default')}
                      </Button>
                   </div>
                </SettingRow>
@@ -718,184 +609,171 @@ export const GeneralSection: React.FC = () => {
 
          {/* Tabs & Address bar */}
          <GroupLabel>
-            {zh ? '标签页与地址栏行为' : 'Tab & Address Bar Behavior'}
+            {isMobile
+               ? translate(zh, 'settings.general.address_bar_behavior_mobile')
+               : translate(zh, 'settings.general.tab_address_bar_behavior')}
          </GroupLabel>
          <SettingCard>
             {!isMobile && (
                <>
                   <SettingRow
-                     label={
-                        zh
-                           ? '标签打开位置、关闭焦点与双击动作'
-                           : 'Tab position, close focus & double-click'
-                     }
-                     hint={
-                        zh
-                           ? '精细调整标签页新建、关闭切回与双击操作。'
-                           : 'Fine-tune new tab placement, close focus, and double-click.'
-                     }
-                     alignTop
+                     label={translate(
+                        zh,
+                        'settings.general.new_tab_position_label',
+                     )}
                   >
-                     <div className="flex flex-wrap justify-end gap-2">
-                        <Select
-                           value={config.new_tab_position || 'end'}
-                           onChange={(e) =>
-                              updateConfig({ new_tab_position: e.target.value })
-                           }
-                           className="w-36"
-                        >
-                           <option value="end">
-                              {zh ? '新标签：末尾' : 'New tab: End'}
-                           </option>
-                           <option value="after_active">
-                              {zh
-                                 ? '新标签：当前右侧'
-                                 : 'New tab: After active'}
-                           </option>
-                        </Select>
-                        <Select
-                           value={config.close_tab_focus || 'right'}
-                           onChange={(e) =>
-                              updateConfig({ close_tab_focus: e.target.value })
-                           }
-                           className="w-36"
-                        >
-                           <option value="right">
-                              {zh ? '关闭聚焦：右侧' : 'Close focus: Right'}
-                           </option>
-                           <option value="left">
-                              {zh ? '关闭聚焦：左侧' : 'Close focus: Left'}
-                           </option>
-                           <option value="mru">
-                              {zh ? '关闭聚焦：最近使用' : 'Close focus: MRU'}
-                           </option>
-                        </Select>
-                        <Select
-                           value={config.tab_dblclick_action || 'none'}
-                           onChange={(e) =>
-                              updateConfig({
-                                 tab_dblclick_action: e.target.value,
-                              })
-                           }
-                           className="w-36"
-                        >
-                           <option value="none">
-                              {zh ? '双击：无动作' : 'Dbl-click: Off'}
-                           </option>
-                           <option value="close">
-                              {zh ? '双击：关闭标签' : 'Dbl-click: Close'}
-                           </option>
-                           <option value="reload">
-                              {zh ? '双击：刷新' : 'Dbl-click: Reload'}
-                           </option>
-                           <option value="duplicate">
-                              {zh ? '双击：复制标签' : 'Dbl-click: Duplicate'}
-                           </option>
-                           <option value="pin">
-                              {zh ? '双击：固定标签' : 'Dbl-click: Pin'}
-                           </option>
-                           <option value="mute">
-                              {zh ? '双击：静音' : 'Dbl-click: Mute'}
-                           </option>
-                        </Select>
-                     </div>
+                     <Select
+                        value={config.new_tab_position || 'end'}
+                        onChange={(e) =>
+                           updateConfig({ new_tab_position: e.target.value })
+                        }
+                        className="w-48"
+                     >
+                        <option value="end">
+                           {translate(zh, 'settings.general.opt_end')}
+                        </option>
+                        <option value="after_active">
+                           {translate(zh, 'settings.general.opt_after_active')}
+                        </option>
+                     </Select>
                   </SettingRow>
 
                   <SettingRow
-                     label={
-                        zh
-                           ? '滚轮切换标签 / 悬停预览卡片'
-                           : 'Wheel tab switch & hover preview'
-                     }
-                     hint={
-                        zh
-                           ? '在标签栏滚动鼠标滚轮快速切换，或悬停查看标题与域名预览。'
-                           : 'Switch tabs via mouse wheel and show hover preview cards.'
-                     }
+                     label={translate(
+                        zh,
+                        'settings.general.close_tab_focus_label',
+                     )}
                   >
-                     <div className="flex items-center gap-4 text-[12px] text-(--fnx-secondary)">
-                        <label className="inline-flex items-center gap-1.5">
-                           <span>{zh ? '滚轮切标签' : 'Wheel'}</span>
-                           <Switch
-                              checked={Boolean(config.wheel_switch_tabs)}
-                              onChange={(v) =>
-                                 updateConfig({ wheel_switch_tabs: v })
-                              }
-                           />
-                        </label>
-                        <label className="inline-flex items-center gap-1.5">
-                           <span>{zh ? '悬停预览' : 'Hover'}</span>
-                           <Switch
-                              checked={config.tab_hover_preview !== false}
-                              onChange={(v) =>
-                                 updateConfig({ tab_hover_preview: v })
-                              }
-                           />
-                        </label>
-                     </div>
+                     <Select
+                        value={config.close_tab_focus || 'right'}
+                        onChange={(e) =>
+                           updateConfig({ close_tab_focus: e.target.value })
+                        }
+                        className="w-48"
+                     >
+                        <option value="right">
+                           {translate(zh, 'settings.general.opt_focus_right')}
+                        </option>
+                        <option value="left">
+                           {translate(zh, 'settings.general.opt_focus_left')}
+                        </option>
+                        <option value="mru">
+                           {translate(zh, 'settings.general.opt_focus_mru')}
+                        </option>
+                     </Select>
+                  </SettingRow>
+
+                  <SettingRow
+                     label={translate(
+                        zh,
+                        'settings.general.tab_dblclick_label',
+                     )}
+                  >
+                     <Select
+                        value={config.tab_dblclick_action || 'none'}
+                        onChange={(e) =>
+                           updateConfig({
+                              tab_dblclick_action: e.target.value,
+                           })
+                        }
+                        className="w-48"
+                     >
+                        <option value="none">
+                           {translate(zh, 'settings.general.opt_dbl_off')}
+                        </option>
+                        <option value="close">
+                           {translate(zh, 'settings.general.opt_dbl_close')}
+                        </option>
+                        <option value="reload">
+                           {translate(zh, 'settings.general.opt_dbl_reload')}
+                        </option>
+                        <option value="duplicate">
+                           {translate(zh, 'settings.general.opt_dbl_duplicate')}
+                        </option>
+                        <option value="pin">
+                           {translate(zh, 'settings.general.opt_dbl_pin')}
+                        </option>
+                        <option value="mute">
+                           {translate(zh, 'settings.general.opt_dbl_mute')}
+                        </option>
+                     </Select>
+                  </SettingRow>
+
+                  <SettingRow
+                     label={translate(zh, 'settings.general.wheel_switch_tabs')}
+                  >
+                     <Switch
+                        checked={Boolean(config.wheel_switch_tabs)}
+                        onChange={(v) => updateConfig({ wheel_switch_tabs: v })}
+                     />
+                  </SettingRow>
+
+                  <SettingRow
+                     label={translate(
+                        zh,
+                        'settings.general.tab_hover_preview_card',
+                     )}
+                  >
+                     <Switch
+                        checked={config.tab_hover_preview !== false}
+                        onChange={(v) => updateConfig({ tab_hover_preview: v })}
+                     />
                   </SettingRow>
                </>
             )}
 
             <SettingRow
-               label={
-                  zh
-                     ? '地址栏显示与搜索建议'
-                     : 'Address bar display & live suggestions'
-               }
-               hint={
-                  zh
-                     ? '控制完整 URL 显示、实时搜索联想、HTTPS 锁图标与快捷键提示。'
-                     : 'Toggle full URLs, live suggestions, HTTPS lock icon, and hints.'
-               }
-               alignTop
+               label={translate(zh, 'settings.general.address_bar_show_full_url')}
             >
-               <div className="flex flex-wrap justify-end gap-x-4 gap-y-2 text-[12px] text-(--fnx-secondary)">
-                  <label className="inline-flex items-center gap-1.5">
-                     <span>{zh ? '完整 URL' : 'Full URL'}</span>
-                     <Switch
-                        checked={Boolean(config.show_full_url)}
-                        onChange={(v) => updateConfig({ show_full_url: v })}
-                     />
-                  </label>
-                  <label className="inline-flex items-center gap-1.5">
-                     <span>{zh ? '搜索联想' : 'Suggestions'}</span>
-                     <Switch
-                        checked={config.search_suggestions_enabled !== false}
-                        onChange={(v) =>
-                           updateConfig({ search_suggestions_enabled: v })
-                        }
-                     />
-                  </label>
-                  <label className="inline-flex items-center gap-1.5">
-                     <span>{zh ? '安全锁' : 'Lock'}</span>
-                     <Switch
-                        checked={config.show_addr_lock !== false}
-                        onChange={(v) => updateConfig({ show_addr_lock: v })}
-                     />
-                  </label>
-                  <label className="inline-flex items-center gap-1.5">
-                     <span>{zh ? '快捷键提示' : 'Hint'}</span>
-                     <Switch
-                        checked={config.show_addr_hint !== false}
-                        onChange={(v) => updateConfig({ show_addr_hint: v })}
-                     />
-                  </label>
-               </div>
+               <Switch
+                  checked={Boolean(config.show_full_url)}
+                  onChange={(v) => updateConfig({ show_full_url: v })}
+               />
+            </SettingRow>
+
+            <SettingRow
+               label={translate(
+                  zh,
+                  'settings.general.address_bar_live_suggestions',
+               )}
+            >
+               <Switch
+                  checked={config.search_suggestions_enabled !== false}
+                  onChange={(v) =>
+                     updateConfig({ search_suggestions_enabled: v })
+                  }
+               />
             </SettingRow>
 
             {!isMobile && (
                <>
                   <SettingRow
+                     label={translate(zh, 'settings.general.address_bar_lock_icon')}
+                  >
+                     <Switch
+                        checked={config.show_addr_lock !== false}
+                        onChange={(v) => updateConfig({ show_addr_lock: v })}
+                     />
+                  </SettingRow>
+
+                  <SettingRow
+                     label={translate(
+                        zh,
+                        'settings.general.address_bar_shortcut_hints',
+                     )}
+                  >
+                     <Switch
+                        checked={config.show_addr_hint !== false}
+                        onChange={(v) => updateConfig({ show_addr_hint: v })}
+                     />
+                  </SettingRow>
+
+                  <SettingRow
                      label={
-                        zh
-                           ? '关闭多标签窗口前确认'
-                           : 'Confirm before closing window'
+                        translate(zh, 'settings.general.confirm_before_closing_window')
                      }
                      hint={
-                        zh
-                           ? '当窗口打开多个标签页时，关闭前弹出二次确认防止误关。'
-                           : 'Ask for confirmation when closing a window with multiple tabs.'
+                        translate(zh, 'settings.general.ask_for_confirmation_when_closing_a_window')
                      }
                   >
                      <Switch
@@ -907,232 +785,141 @@ export const GeneralSection: React.FC = () => {
                   </SettingRow>
 
                   <SettingRow
-                     label={
-                        zh
-                           ? '开发者工具 (F12) 与页面求值'
-                           : 'Developer Tools (F12) & JS Eval'
-                     }
-                     hint={
-                        zh
-                           ? '选择 F12 打开方式，以及是否允许内置控制台执行页面脚本。'
-                           : 'Choose DevTools mode and Console JS Eval access.'
-                     }
+                     label={translate(
+                        zh,
+                        'settings.general.developer_tools_f12',
+                     )}
+                     hint={translate(
+                        zh,
+                        'settings.general.developer_tools_f12_hint',
+                     )}
                   >
-                     <div className="flex items-center gap-2">
-                        <Select
-                           value={
-                              config.devtools_mode === 'native'
-                                 ? 'window'
-                                 : config.devtools_mode || 'docked'
-                           }
-                           onChange={(e) =>
-                              updateConfig({ devtools_mode: e.target.value })
-                           }
-                           className="w-36"
-                        >
-                           <option value="docked">
-                              {zh ? '内置抽屉' : 'Docked'}
-                           </option>
-                           <option value="window">
-                              {zh ? '独立窗口' : 'Native Window'}
-                           </option>
-                        </Select>
-                        <Switch
-                           checked={Boolean(config.allow_page_eval)}
-                           onChange={(v) =>
-                              updateConfig({ allow_page_eval: v })
-                           }
-                           aria-label="Allow Console JS Eval"
-                        />
-                     </div>
+                     <Select
+                        value={
+                           config.devtools_mode === 'window'
+                              ? 'window'
+                              : config.devtools_mode === 'drawer'
+                                ? 'drawer'
+                                : 'docked'
+                        }
+                        onChange={(e) =>
+                           updateConfig({ devtools_mode: e.target.value })
+                        }
+                        className="w-44"
+                     >
+                        <option value="docked">
+                           {translate(zh, 'settings.general.docked')}
+                        </option>
+                        <option value="window">
+                           {translate(zh, 'settings.general.native_window')}
+                        </option>
+                        <option value="drawer">
+                           {translate(zh, 'settings.general.drawer')}
+                        </option>
+                     </Select>
                   </SettingRow>
                </>
             )}
+
+            <SettingRow
+               label={translate(
+                  zh,
+                  'settings.general.allow_console_js_eval',
+               )}
+               hint={translate(
+                  zh,
+                  'settings.general.allow_console_js_eval_hint',
+               )}
+            >
+               <Switch
+                  checked={Boolean(config.allow_page_eval)}
+                  onChange={(v) => updateConfig({ allow_page_eval: v })}
+                  ariaLabel={translate(
+                     zh,
+                     'settings.general.allow_console_js_eval',
+                  )}
+               />
+            </SettingRow>
          </SettingCard>
 
          {/* Profiles & Workspaces (Collapsible) */}
          {!isMobile && (
             <DisclosureSection
-               title={
-                  zh
-                     ? '多用户配置文件与工作区快照'
-                     : 'Profiles & Workspace Snapshots'
-               }
+               title={translate(zh, 'settings.general.workspace_snapshots')}
                desc={
-                  zh
-                     ? '隔离工作与个人数据，或将当前打开的一组标签页存为快照随时恢复。'
-                     : 'Isolate work/personal profiles or save & restore named tab workspace snapshots.'
+                  translate(zh, 'settings.general.save_restore_named_tab_workspace_snapshots')
                }
-               badge={`${profiles.length} / ${workspaces.length}`}
+               badge={`${workspaces.length}`}
             >
-               <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-                  {/* Profiles */}
-                  <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
-                     <div className="mb-2.5 text-[13px] font-medium text-(--fnx-fg)">
-                        {zh ? '浏览器配置文件' : 'Browser Profiles'}
-                     </div>
-                     <div className="space-y-1.5">
-                        {profiles.map((p) => (
+               <div className="space-y-3">
+                  <div className="divide-y divide-(--fnx-hairline) border-b border-(--fnx-hairline)">
+                     {workspaces.length === 0 ? (
+                        <div className="pb-3 text-[12px] text-(--fnx-muted)">
+                           {translate(zh, 'settings.general.no_saved_workspaces_yet')}
+                        </div>
+                     ) : (
+                        workspaces.map((w) => (
                            <div
-                              key={p.id}
-                              className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) px-2.5 py-1.5"
+                              key={w.name}
+                              className="flex items-center justify-between gap-2 py-2 first:pt-0"
                            >
-                              <div className="flex items-center gap-2">
-                                 <span
-                                    className="h-2.5 w-2.5 rounded-full"
-                                    style={{
-                                       background:
-                                          p.avatar_color || 'var(--fnx-accent)',
-                                    }}
-                                 />
-                                 <span className="text-[12.5px] font-medium text-(--fnx-fg)">
-                                    {p.name}
-                                 </span>
-                                 {p.id === activeProfileId && (
-                                    <span className="rounded bg-[var(--fnx-accent-bg)] px-1.5 py-0.5 text-[10px] text-(--fnx-accent)">
-                                       {zh ? '当前' : 'Active'}
-                                    </span>
-                                 )}
-                              </div>
-                              <div className="flex items-center gap-1">
+                              <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-(--fnx-fg)">
+                                 {w.name}
+                              </span>
+                              <div className="flex shrink-0 items-center gap-1">
                                  <Button
                                     size="sm"
                                     variant="ghost"
                                     onClick={() =>
                                        sendIpc({
-                                          type: 'LAUNCH_PROFILE',
-                                          id: p.id,
+                                          type: 'LOAD_WORKSPACE',
+                                          name: w.name,
                                        })
                                     }
                                  >
-                                    {zh ? '启动' : 'Launch'}
+                                    {translate(zh, 'settings.general.restore')}
                                  </Button>
-                                 {p.id !== 'default' &&
-                                    p.id !== activeProfileId && (
-                                       <Button
-                                          size="sm"
-                                          variant="ghost"
-                                          onClick={() =>
-                                             sendIpc({
-                                                type: 'DELETE_PROFILE',
-                                                id: p.id,
-                                             })
-                                          }
-                                       >
-                                          <Trash2 className="h-3.5 w-3.5 text-(--fnx-muted) hover:text-[#f87171]" />
-                                       </Button>
-                                    )}
+                                 <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() =>
+                                       sendIpc({
+                                          type: 'DELETE_WORKSPACE',
+                                          name: w.name,
+                                       })
+                                    }
+                                 >
+                                    <Trash2 className="h-3.5 w-3.5 text-(--fnx-muted) hover:text-(--fnx-danger)" />
+                                 </Button>
                               </div>
                            </div>
-                        ))}
-                     </div>
-                     <div className="mt-2.5 flex gap-2">
-                        <Input
-                           value={newProfileName}
-                           onChange={(e) => setNewProfileName(e.target.value)}
-                           placeholder={
-                              zh ? '新配置名（如 工作）' : 'New profile name'
-                           }
-                           className="h-8 flex-1 text-[12px]"
-                        />
-                        <Button
-                           size="sm"
-                           disabled={!newProfileName.trim()}
-                           onClick={() => {
-                              sendIpc({
-                                 type: 'CREATE_PROFILE',
-                                 name: newProfileName.trim(),
-                              });
-                              setNewProfileName('');
-                           }}
-                        >
-                           <Plus className="h-3.5 w-3.5" />
-                           {zh ? '新建' : 'New'}
-                        </Button>
-                     </div>
+                        ))
+                     )}
                   </div>
-
-                  {/* Workspaces */}
-                  <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
-                     <div className="mb-2.5 text-[13px] font-medium text-(--fnx-fg)">
-                        {zh ? '工作区标签快照' : 'Workspace Snapshots'}
-                     </div>
-                     <div className="space-y-1.5">
-                        {workspaces.length === 0 ? (
-                           <div className="text-[12px] text-(--fnx-muted)">
-                              {zh
-                                 ? '暂无已保存的工作区，可将当前打开的所有标签页一键存档。'
-                                 : 'No saved workspaces yet.'}
-                           </div>
-                        ) : (
-                           workspaces.map((w) => (
-                              <div
-                                 key={w.name}
-                                 className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) px-2.5 py-1.5"
-                              >
-                                 <span className="truncate text-[12.5px] font-medium text-(--fnx-fg)">
-                                    {w.name}
-                                 </span>
-                                 <div className="flex items-center gap-1">
-                                    <Button
-                                       size="sm"
-                                       variant="ghost"
-                                       onClick={() =>
-                                          sendIpc({
-                                             type: 'LOAD_WORKSPACE',
-                                             name: w.name,
-                                          })
-                                       }
-                                    >
-                                       {zh ? '恢复' : 'Restore'}
-                                    </Button>
-                                    <Button
-                                       size="sm"
-                                       variant="ghost"
-                                       onClick={() =>
-                                          sendIpc({
-                                             type: 'DELETE_WORKSPACE',
-                                             name: w.name,
-                                          })
-                                       }
-                                    >
-                                       <Trash2 className="h-3.5 w-3.5 text-(--fnx-muted) hover:text-[#f87171]" />
-                                    </Button>
-                                 </div>
-                              </div>
-                           ))
-                        )}
-                     </div>
-                     <div className="mt-2.5 flex gap-2">
-                        <Input
-                           value={newWsName}
-                           onChange={(e) => setNewWsName(e.target.value)}
-                           placeholder={
-                              zh
-                                 ? '工作区名称（如 前端开发）'
-                                 : 'Workspace name'
-                           }
-                           className="h-8 flex-1 text-[12px]"
-                        />
-                        <Button
-                           size="sm"
-                           disabled={!newWsName.trim()}
-                           onClick={() => {
-                              sendIpc({
-                                 type: 'SAVE_WORKSPACE',
-                                 name: newWsName.trim(),
-                              });
-                              setNewWsName('');
-                              showToast(
-                                 zh
-                                    ? '已保存当前工作区快照'
-                                    : 'Saved workspace snapshot',
-                              );
-                           }}
-                        >
-                           {zh ? '保存当前标签' : 'Save tabs'}
-                        </Button>
-                     </div>
+                  <div className="flex items-center gap-2">
+                     <Input
+                        value={newWsName}
+                        onChange={(e) => setNewWsName(e.target.value)}
+                        placeholder={
+                           translate(zh, 'settings.general.workspace_name')
+                        }
+                        className="h-8 flex-1 text-[12px]"
+                     />
+                     <Button
+                        disabled={!newWsName.trim()}
+                        onClick={() => {
+                           sendIpc({
+                              type: 'SAVE_WORKSPACE',
+                              name: newWsName.trim(),
+                           });
+                           setNewWsName('');
+                           showToast(
+                              translate(zh, 'settings.general.saved_workspace_snapshot'),
+                           );
+                        }}
+                     >
+                        {translate(zh, 'settings.general.save_tabs')}
+                     </Button>
                   </div>
                </div>
             </DisclosureSection>
@@ -1141,57 +928,50 @@ export const GeneralSection: React.FC = () => {
          {/* Power customization (Collapsible) */}
          <DisclosureSection
             title={
-               zh
-                  ? '高级自定义（手势 · 划词 · 侧边网页 · 命令链）'
-                  : 'Power Customization (Gestures, Selection Actions, Web Panels & Chains)'
+               isMobile
+                  ? translate(zh, 'settings.general.power_customization_mobile_title')
+                  : translate(zh, 'settings.general.power_customization_gestures_selection_act')
             }
             desc={
-               zh
-                  ? '配置右键鼠标手势、划词快捷按钮、固定侧边网页和一键宏命令链。'
-                  : 'Configure right-click mouse gestures, selection actions, pinned web panels, and command chains.'
+               isMobile
+                  ? translate(zh, 'settings.general.power_customization_mobile_desc')
+                  : translate(zh, 'settings.general.configure_right_click_mouse_gestures_selec')
             }
-            badge={
-               selectionActions.length +
+            badge={(() => {
+               const total =
+                  selectionActions.length +
                   webPanels.length +
-                  commandChains.length >
-               0
-                  ? String(
-                       selectionActions.length +
-                          webPanels.length +
-                          commandChains.length,
-                    )
-                  : undefined
-            }
+                  (isMobile ? 0 : commandChains.length);
+               return total > 0 ? String(total) : undefined;
+            })()}
          >
             <div className="space-y-3">
                {/* Mouse Gestures */}
                {!isMobile && (
-                  <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
+                  <div className="rounded-(--r-lg) border border-(--fnx-hairline) bg-(--fnx-surface)/40 p-3.5">
                      <div className="mb-2.5 flex items-center justify-between">
                         <div className="text-[13px] font-medium text-(--fnx-fg)">
-                           {zh
-                              ? '右键鼠标手势映射'
-                              : 'Right-click Mouse Gestures'}
+                           {translate(zh, 'settings.general.right_click_mouse_gestures')}
                         </div>
                         <Button
                            size="sm"
                            onClick={() =>
                               updateConfig(
                                  { gesture_bindings: {} },
-                                 zh ? '已恢复默认手势' : 'Reset gestures',
+                                 translate(zh, 'settings.general.reset_gestures'),
                               )
                            }
                         >
-                           {zh ? '重置默认' : 'Reset'}
+                           {translate(zh, 'settings.general.reset')}
                         </Button>
                      </div>
-                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                         {Object.keys(DEFAULT_GESTURES).map((seq) => (
                            <div
                               key={seq}
-                              className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) px-2.5 py-1.5"
+                              className="flex items-center justify-between gap-2 rounded-(--r-md) border border-(--fnx-hairline) bg-(--fnx-surface)/65 px-2.5 py-1.5"
                            >
-                              <kbd className="font-mono text-[12px] font-semibold text-(--fnx-accent)">
+                              <kbd className="shrink-0 font-mono text-[12px] font-semibold text-(--fnx-accent)">
                                  {seq}
                               </kbd>
                               <Select
@@ -1204,7 +984,7 @@ export const GeneralSection: React.FC = () => {
                                        },
                                     })
                                  }
-                                 className="h-7 w-32 text-[11.5px]"
+                                 className="h-7 min-w-0 flex-1 text-[12px]"
                               >
                                  {GESTURE_ACTIONS.map((a) => (
                                     <option key={a.v} value={a.v}>
@@ -1219,17 +999,15 @@ export const GeneralSection: React.FC = () => {
                )}
 
                {/* Custom Selection Actions */}
-               <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
+               <div className="rounded-(--r-lg) border border-(--fnx-hairline) bg-(--fnx-surface)/40 p-3.5">
                   <div className="mb-2 text-[13px] font-medium text-(--fnx-fg)">
-                     {zh
-                        ? '自定义划词快捷按钮 ({selection})'
-                        : 'Custom Selection Toolbar Actions ({selection})'}
+                     {translate(zh, 'settings.general.custom_selection_toolbar_actions_selection')}
                   </div>
                   <div className="space-y-1.5">
                      {selectionActions.map((act) => (
                         <div
                            key={act.id}
-                           className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) px-2.5 py-1.5 text-[12px]"
+                           className="flex items-center justify-between gap-2 rounded-(--r-md) border border-(--fnx-hairline) bg-(--fnx-surface)/65 px-2.5 py-1.5 text-[12px]"
                         >
                            <span className="font-medium text-(--fnx-fg)">
                               {act.label}
@@ -1246,19 +1024,19 @@ export const GeneralSection: React.FC = () => {
                                     ),
                                  })
                               }
-                              className="cursor-pointer text-(--fnx-muted) hover:text-[#f87171]"
+                              className="cursor-pointer text-(--fnx-muted) hover:text-(--fnx-danger)"
                            >
                               ×
                            </button>
                         </div>
                      ))}
                   </div>
-                  <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-[140px_1fr_auto]">
+                  <div className="mt-2.5 grid grid-cols-1 items-center gap-2 sm:grid-cols-[140px_1fr_auto]">
                      <Input
                         value={selActLabel}
                         onChange={(e) => setSelActLabel(e.target.value)}
                         placeholder={
-                           zh ? '按钮名（如 DeepL）' : 'Label (e.g. DeepL)'
+                           translate(zh, 'settings.general.label_e_g_deepl')
                         }
                         className="h-8 text-[12px]"
                      />
@@ -1269,7 +1047,6 @@ export const GeneralSection: React.FC = () => {
                         className="h-8 font-mono text-[12px]"
                      />
                      <Button
-                        size="sm"
                         disabled={!selActLabel.trim() || !selActUrl.trim()}
                         onClick={() => {
                            updateConfig({
@@ -1286,18 +1063,16 @@ export const GeneralSection: React.FC = () => {
                            setSelActUrl('');
                         }}
                      >
-                        {zh ? '+ 添加' : '+ Add'}
+                        {translate(zh, 'settings.general.add')}
                      </Button>
                   </div>
                </div>
 
                {/* Side Panel Web Panels */}
-               <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
+               <div className="rounded-(--r-lg) border border-(--fnx-hairline) bg-(--fnx-surface)/40 p-3.5">
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                      <div className="text-[13px] font-medium text-(--fnx-fg)">
-                        {zh
-                           ? '侧边栏固定网页面板与停靠方向'
-                           : 'Side Panel Custom Web Panels & Dock Side'}
+                        {translate(zh, 'settings.general.side_panel_custom_web_panels_dock_side')}
                      </div>
                      <SegmentedControl
                         value={
@@ -1306,8 +1081,8 @@ export const GeneralSection: React.FC = () => {
                               | 'right'
                         }
                         options={[
-                           { value: 'left', label: zh ? '左侧' : 'Left' },
-                           { value: 'right', label: zh ? '右侧' : 'Right' },
+                           { value: 'left', label: translate(zh, 'settings.general.left') },
+                           { value: 'right', label: translate(zh, 'settings.general.right') },
                         ]}
                         onChange={(v) => updateConfig({ side_panel_side: v })}
                      />
@@ -1316,7 +1091,7 @@ export const GeneralSection: React.FC = () => {
                      {webPanels.map((wp) => (
                         <div
                            key={wp.id}
-                           className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) px-2.5 py-1.5 text-[12px]"
+                           className="flex items-center justify-between gap-2 rounded-(--r-md) border border-(--fnx-hairline) bg-(--fnx-surface)/65 px-2.5 py-1.5 text-[12px]"
                         >
                            <span className="font-medium text-(--fnx-fg)">
                               {wp.label}
@@ -1333,19 +1108,19 @@ export const GeneralSection: React.FC = () => {
                                     ),
                                  })
                               }
-                              className="cursor-pointer text-(--fnx-muted) hover:text-[#f87171]"
+                              className="cursor-pointer text-(--fnx-muted) hover:text-(--fnx-danger)"
                            >
                               ×
                            </button>
                         </div>
                      ))}
                   </div>
-                  <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-[140px_1fr_auto]">
+                  <div className="mt-2.5 grid grid-cols-1 items-center gap-2 sm:grid-cols-[140px_1fr_auto]">
                      <Input
                         value={wpLabel}
                         onChange={(e) => setWpLabel(e.target.value)}
                         placeholder={
-                           zh ? '名称（如 AI 助手）' : 'Name (e.g. Notes)'
+                           translate(zh, 'settings.general.name_e_g_notes')
                         }
                         className="h-8 text-[12px]"
                      />
@@ -1356,7 +1131,6 @@ export const GeneralSection: React.FC = () => {
                         className="h-8 font-mono text-[12px]"
                      />
                      <Button
-                        size="sm"
                         disabled={!wpLabel.trim() || !wpUrl.trim()}
                         onClick={() => {
                            updateConfig({
@@ -1373,112 +1147,109 @@ export const GeneralSection: React.FC = () => {
                            setWpUrl('');
                         }}
                      >
-                        {zh ? '+ 固定面板' : '+ Pin Panel'}
+                        {translate(zh, 'settings.general.pin_panel')}
                      </Button>
                   </div>
                </div>
 
-               {/* Command Chains */}
-               <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                     <div className="text-[13px] font-medium text-(--fnx-fg)">
-                        {zh
-                           ? '一键宏命令链 (Ctrl+K 触发)'
-                           : 'Command Chains (Macros in Ctrl+K)'}
-                     </div>
-                     <Button
-                        size="sm"
-                        onClick={() =>
-                           updateConfig({
-                              command_chains: [
-                                 ...commandChains,
-                                 {
-                                    id: `chain_${Date.now().toString(36)}`,
-                                    name: zh
-                                       ? '专注阅读流'
-                                       : 'Zen Reading Chain',
-                                    pinned_to_topbar: true,
-                                    steps: [
-                                       'toggle_reader',
-                                       'toggle_side_panel',
-                                    ],
-                                 },
-                              ],
-                           })
-                        }
-                     >
-                        {zh ? '+ 示例宏命令' : '+ Zen Reading Chain'}
-                     </Button>
-                  </div>
-                  <div className="space-y-1.5">
-                     {commandChains.map((ch) => (
-                        <div
-                           key={ch.id}
-                           className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) px-2.5 py-1.5 text-[12px]"
-                        >
-                           <span className="font-medium text-(--fnx-fg)">
-                              {ch.name}
-                           </span>
-                           <span className="flex-1 truncate font-mono text-[11px] text-(--fnx-muted)">
-                              {(ch.steps ?? []).join(' → ')}
-                           </span>
-                           <button
-                              type="button"
-                              onClick={() =>
-                                 updateConfig({
-                                    command_chains: commandChains.filter(
-                                       (x) => x.id !== ch.id,
-                                    ),
-                                 })
-                              }
-                              className="cursor-pointer text-(--fnx-muted) hover:text-[#f87171]"
-                           >
-                              ×
-                           </button>
+               {/* Command Chains (desktop only) */}
+               {!isMobile && (
+                  <div className="rounded-(--r-lg) border border-(--fnx-hairline) bg-(--fnx-surface)/40 p-3.5">
+                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-[13px] font-medium text-(--fnx-fg)">
+                           {translate(zh, 'settings.general.command_chains_macros_in_ctrl_k')}
                         </div>
-                     ))}
+                        <Button
+                           size="sm"
+                           onClick={() =>
+                              updateConfig({
+                                 command_chains: [
+                                    ...commandChains,
+                                    {
+                                       id: `chain_${Date.now().toString(36)}`,
+                                       name: translate(zh, 'settings.general.zen_reading_chain'),
+                                       pinned_to_topbar: true,
+                                       steps: [
+                                          'toggle_reader',
+                                          'toggle_side_panel',
+                                       ],
+                                    },
+                                 ],
+                              })
+                           }
+                        >
+                           {translate(zh, 'settings.general.zen_reading_chain_2')}
+                        </Button>
+                     </div>
+                     <div className="space-y-1.5">
+                        {commandChains.map((ch) => (
+                           <div
+                              key={ch.id}
+                              className="flex items-center justify-between gap-2 rounded-(--r-md) border border-(--fnx-hairline) bg-(--fnx-surface)/65 px-2.5 py-1.5 text-[12px]"
+                           >
+                              <span className="font-medium text-(--fnx-fg)">
+                                 {ch.name}
+                              </span>
+                              <span className="flex-1 truncate font-mono text-[11px] text-(--fnx-muted)">
+                                 {(ch.steps ?? []).join(' → ')}
+                              </span>
+                              <button
+                                 type="button"
+                                 onClick={() =>
+                                    updateConfig({
+                                       command_chains: commandChains.filter(
+                                          (x) => x.id !== ch.id,
+                                       ),
+                                    })
+                                 }
+                                 className="cursor-pointer text-(--fnx-muted) hover:text-(--fnx-danger)"
+                              >
+                                 ×
+                              </button>
+                           </div>
+                        ))}
+                     </div>
+                     <div className="mt-2.5 grid grid-cols-1 items-center gap-2 sm:grid-cols-[150px_1fr_auto]">
+                        <Input
+                           value={chainName}
+                           onChange={(e) => setChainName(e.target.value)}
+                           placeholder={translate(zh, 'settings.general.chain_name')}
+                           className="h-8 text-[12px]"
+                        />
+                        <Input
+                           value={chainSteps}
+                           onChange={(e) => setChainSteps(e.target.value)}
+                           placeholder="toggle_reader, toggle_force_dark"
+                           className="h-8 font-mono text-[12px]"
+                        />
+                        <Button
+                           disabled={!chainName.trim() || !chainSteps.trim()}
+                           onClick={() => {
+                              const steps = chainSteps
+                                 .split(',')
+                                 .map((s) => s.trim())
+                                 .filter(Boolean);
+                              if (!steps.length) return;
+                              updateConfig({
+                                 command_chains: [
+                                    ...commandChains,
+                                    {
+                                       id: `chain_${Date.now().toString(36)}`,
+                                       name: chainName.trim(),
+                                       steps,
+                                       pinned_to_topbar: false,
+                                    },
+                                 ],
+                              });
+                              setChainName('');
+                              setChainSteps('');
+                           }}
+                        >
+                           {translate(zh, 'settings.general.save_chain')}
+                        </Button>
+                     </div>
                   </div>
-                  <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-[150px_1fr_auto]">
-                     <Input
-                        value={chainName}
-                        onChange={(e) => setChainName(e.target.value)}
-                        placeholder={zh ? '命令链名称' : 'Chain name'}
-                        className="h-8 text-[12px]"
-                     />
-                     <Input
-                        value={chainSteps}
-                        onChange={(e) => setChainSteps(e.target.value)}
-                        placeholder="toggle_reader, toggle_force_dark"
-                        className="h-8 font-mono text-[12px]"
-                     />
-                     <Button
-                        size="sm"
-                        disabled={!chainName.trim() || !chainSteps.trim()}
-                        onClick={() => {
-                           const steps = chainSteps
-                              .split(',')
-                              .map((s) => s.trim())
-                              .filter(Boolean);
-                           if (!steps.length) return;
-                           updateConfig({
-                              command_chains: [
-                                 ...commandChains,
-                                 {
-                                    id: `chain_${Date.now().toString(36)}`,
-                                    name: chainName.trim(),
-                                    steps,
-                                    pinned_to_topbar: false,
-                                 },
-                              ],
-                           });
-                           setChainName('');
-                           setChainSteps('');
-                        }}
-                     >
-                        {zh ? '+ 保存命令链' : '+ Save Chain'}
-                     </Button>
-                  </div>
-               </div>
+               )}
             </div>
          </DisclosureSection>
       </div>

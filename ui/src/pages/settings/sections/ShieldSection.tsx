@@ -28,6 +28,7 @@ import {
    SettingCard,
    useSettings,
 } from '../SettingsContext';
+import { translate } from '@/lib/i18n';
 
 const BUILTIN_SUB_LABELS: Record<string, { zh: string; en: string }> = {
    peter_lowe: {
@@ -99,15 +100,13 @@ export const ShieldSection: React.FC = () => {
       if (pinMode === 'set') {
          if (!/^[A-Za-z0-9]{4,12}$/.test(p1)) {
             showToast(
-               zh
-                  ? 'PIN 需为 4–12 位字母或数字'
-                  : 'PIN must be 4–12 alphanumeric characters',
+               translate(zh, 'settings.shield.pin_must_be_4_12_alphanumeric_characters'),
             );
             return;
          }
          if (p1 !== pin2.trim()) {
             showToast(
-               zh ? '两次输入的 PIN 不一致' : 'PIN entries do not match',
+               translate(zh, 'settings.shield.pin_entries_do_not_match'),
             );
             return;
          }
@@ -150,12 +149,10 @@ export const ShieldSection: React.FC = () => {
    return (
       <div>
          <SectionHeader
-            title={zh ? '广告拦截与安全' : 'Ad Blocker & Safety'}
-            desc={
-               zh
-                  ? `已累计拦截 ${totalBlocked.toLocaleString()} 次广告与追踪请求。管理内容安全过滤与订阅源，高级规则可在下方按需展开。`
-                  : `${totalBlocked.toLocaleString()} ads & trackers blocked. Manage content safety and filter lists; expand advanced rules below.`
-            }
+            title={translate(zh, 'settings.shield.ad_blocker_safety')}
+            badge={translate(zh, 'settings.shield.blocked_badge', {
+               v0: totalBlocked.toLocaleString(),
+            })}
             actions={
                <>
                   <Button
@@ -168,20 +165,20 @@ export const ShieldSection: React.FC = () => {
                               filename,
                            });
                            showToast(
-                              zh ? '已导入拦截规则' : 'Imported adblock rules',
+                              translate(zh, 'settings.shield.imported_adblock_rules'),
                            );
                         })
                      }
                   >
                      <Upload className="h-3.5 w-3.5" />
-                     {zh ? '导入 .json' : 'Import'}
+                     {translate(zh, 'settings.shield.import')}
                   </Button>
                   <Button
                      size="sm"
                      onClick={() => sendIpc({ type: 'EXPORT_ADBLOCK' })}
                   >
                      <Download className="h-3.5 w-3.5" />
-                     {zh ? '导出 .json' : 'Export'}
+                     {translate(zh, 'settings.shield.export')}
                   </Button>
                </>
             }
@@ -190,12 +187,10 @@ export const ShieldSection: React.FC = () => {
          <SettingCard>
             <SettingRow
                label={
-                  zh ? '网络级广告与追踪拦截' : 'Network ad & tracker shield'
+                  translate(zh, 'settings.shield.network_ad_tracker_shield')
                }
                hint={
-                  zh
-                     ? '在请求发出前拦截广告、分析追踪脚本与恶意域名。'
-                     : 'Block ad networks, analytics trackers, and telemetry before requests leave.'
+                  translate(zh, 'settings.shield.block_ad_networks_analytics_trackers_and_t')
                }
             >
                <Switch
@@ -206,12 +201,10 @@ export const ShieldSection: React.FC = () => {
 
             <SettingRow
                label={
-                  zh ? '白名单优先严格模式' : 'Allowlist-first 3rd-party shield'
+                  translate(zh, 'settings.shield.allowlist_first_3rd_party_shield')
                }
                hint={
-                  zh
-                     ? '拦截未知第三方脚本与埋点请求，仅放行同站、常见 CDN 或已信任站点。'
-                     : 'Blocks unknown 3rd-party scripts/pings unless same-site, verified CDN, or whitelisted.'
+                  translate(zh, 'settings.shield.blocks_unknown_3rd_party_scripts_pings_unl')
                }
             >
                <Switch
@@ -224,14 +217,10 @@ export const ShieldSection: React.FC = () => {
 
             <SettingRow
                label={
-                  zh
-                     ? '智能弹窗 / 后台诱导页拦截'
-                     : 'Smart popup & popunder blocker'
+                  translate(zh, 'settings.shield.smart_popup_popunder_blocker')
                }
                hint={
-                  zh
-                     ? '拦截点击劫持、空页诱导与高频突发广告弹窗，不影响正常登录授权窗口。'
-                     : 'Blocks click-hijack and burst popups while preserving normal OAuth windows.'
+                  translate(zh, 'settings.shield.blocks_click_hijack_and_burst_popups_while')
                }
             >
                <Switch
@@ -242,18 +231,12 @@ export const ShieldSection: React.FC = () => {
 
             <SettingRow
                label={
-                  zh
-                     ? '18+ 与赌博内容安全过滤'
-                     : '18+ & Gambling Content Filter'
+                  translate(zh, 'settings.shield.18_gambling_content_filter')
                }
                hint={
                   shieldLocked
-                     ? zh
-                        ? '当前已由安全 PIN 锁定，解锁后方可调整。'
-                        : 'Locked by Shield Safety PIN — unlock to change.'
-                     : zh
-                       ? '适中模式（推荐）拦截赌博与未认证高风险站点；严格模式仅允许安全内容。'
-                       : 'Moderate blocks gambling & unverified 18+; Strict allows safe sites only.'
+                     ? translate(zh, 'settings.shield.locked_by_shield_safety_pin_unlock_to_chan')
+                     : translate(zh, 'settings.shield.moderate_blocks_gambling_unverified_18_str')
                }
             >
                <div
@@ -269,9 +252,9 @@ export const ShieldSection: React.FC = () => {
                            | 'strict'
                      }
                      options={[
-                        { value: 'off', label: zh ? '关闭' : 'Off' },
-                        { value: 'moderate', label: zh ? '适中' : 'Moderate' },
-                        { value: 'strict', label: zh ? '严格' : 'Strict' },
+                        { value: 'off', label: translate(zh, 'settings.shield.off') },
+                        { value: 'moderate', label: translate(zh, 'settings.shield.moderate') },
+                        { value: 'strict', label: translate(zh, 'settings.shield.strict') },
                      ]}
                      onChange={(v) => updateConfig({ content_filter_mode: v })}
                   />
@@ -279,26 +262,20 @@ export const ShieldSection: React.FC = () => {
             </SettingRow>
 
             <SettingRow
-               label={zh ? '护盾安全 PIN 锁（可选）' : 'Shield Safety PIN Lock'}
+               label={translate(zh, 'settings.shield.shield_safety_pin_lock')}
                hint={
                   pinSet
                      ? pinUnlocked
-                        ? zh
-                           ? '已设置 PIN（当前已临时解锁）。'
-                           : 'PIN is set (currently unlocked).'
-                        : zh
-                          ? '已锁定内容过滤与站点黑名单设置。'
-                          : 'Content filter & site blacklist are currently locked.'
-                     : zh
-                       ? '为内容过滤和黑名单设置本地 PIN 保护，防止误改。'
-                       : 'Protect Content Filter and Blacklist changes with a local PIN.'
+                        ? translate(zh, 'settings.shield.pin_is_set_currently_unlocked')
+                        : translate(zh, 'settings.shield.content_filter_site_blacklist_are_currentl')
+                     : translate(zh, 'settings.shield.protect_content_filter_and_blacklist_chang')
                }
             >
                <div className="flex flex-wrap items-center gap-1.5">
                   {!pinSet ? (
                      <Button size="sm" onClick={() => setPinMode('set')}>
                         <Lock className="h-3.5 w-3.5" />
-                        {zh ? '设置 PIN' : 'Set PIN'}
+                        {translate(zh, 'settings.shield.set_pin')}
                      </Button>
                   ) : shieldLocked ? (
                      <Button
@@ -307,7 +284,7 @@ export const ShieldSection: React.FC = () => {
                         onClick={() => setPinMode('unlock')}
                      >
                         <Unlock className="h-3.5 w-3.5" />
-                        {zh ? '输入 PIN 解锁' : 'Unlock'}
+                        {translate(zh, 'settings.shield.unlock')}
                      </Button>
                   ) : (
                      <>
@@ -316,7 +293,7 @@ export const ShieldSection: React.FC = () => {
                            onClick={() => sendIpc({ type: 'SHIELD_LOCK_PIN' })}
                         >
                            <Lock className="h-3.5 w-3.5" />
-                           {zh ? '立即锁定' : 'Lock now'}
+                           {translate(zh, 'settings.shield.lock_now')}
                         </Button>
                         <Button
                            size="sm"
@@ -325,7 +302,7 @@ export const ShieldSection: React.FC = () => {
                               sendIpc({ type: 'SHIELD_REMOVE_PIN' })
                            }
                         >
-                           {zh ? '移除 PIN' : 'Remove PIN'}
+                           {translate(zh, 'settings.shield.remove_pin')}
                         </Button>
                      </>
                   )}
@@ -334,7 +311,7 @@ export const ShieldSection: React.FC = () => {
          </SettingCard>
 
          {pinMode !== 'none' && (
-            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-(--r-lg) border border-(--fnx-accent)/50 bg-(--fnx-panel) p-3.5">
+            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-(--r-lg) border border-(--fnx-accent)/50 bg-(--fnx-surface)/60 p-3.5">
                <ShieldAlert className="h-4 w-4 text-(--fnx-accent)" />
                <Input
                   type="password"
@@ -342,12 +319,8 @@ export const ShieldSection: React.FC = () => {
                   onChange={(e) => setPin1(e.target.value)}
                   placeholder={
                      pinMode === 'set'
-                        ? zh
-                           ? '输入新 PIN（≥4位）'
-                           : 'New PIN (4+ chars)'
-                        : zh
-                          ? '输入当前 PIN'
-                          : 'Enter PIN'
+                        ? translate(zh, 'settings.shield.new_pin_4_chars')
+                        : translate(zh, 'settings.shield.enter_pin')
                   }
                   className="h-8 w-44 text-[12.5px]"
                />
@@ -356,15 +329,14 @@ export const ShieldSection: React.FC = () => {
                      type="password"
                      value={pin2}
                      onChange={(e) => setPin2(e.target.value)}
-                     placeholder={zh ? '再次确认 PIN' : 'Confirm PIN'}
+                     placeholder={translate(zh, 'settings.shield.confirm_pin')}
                      className="h-8 w-44 text-[12.5px]"
                   />
                )}
-               <Button size="sm" variant="primary" onClick={submitPin}>
-                  {zh ? '确认' : 'Confirm'}
+               <Button variant="primary" onClick={submitPin}>
+                  {translate(zh, 'settings.shield.confirm')}
                </Button>
                <Button
-                  size="sm"
                   variant="ghost"
                   onClick={() => {
                      setPinMode('none');
@@ -372,47 +344,43 @@ export const ShieldSection: React.FC = () => {
                      setPin2('');
                   }}
                >
-                  {zh ? '取消' : 'Cancel'}
+                  {translate(zh, 'settings.shield.cancel')}
                </Button>
             </div>
          )}
 
-         {/* Filter subscriptions (primary visible section) */}
+         {/* Filter subscriptions (flat hairline list) */}
          <GroupLabel>
-            {zh ? '过滤规则订阅源' : 'Filter List Subscriptions'}
+            {translate(zh, 'settings.shield.filter_list_subscriptions')}
          </GroupLabel>
-         <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+         <div className="border-t border-b border-(--fnx-hairline)">
+            <div className="flex flex-wrap items-center justify-between gap-2 py-3">
                <span className="inline-flex items-center gap-1.5 text-[12.5px] text-(--fnx-secondary)">
                   <Shield className="h-3.5 w-3.5 text-(--fnx-accent)" />
-                  {zh
-                     ? `共 ${subscriptions.length} 个订阅源`
-                     : `${subscriptions.length} filter subscriptions`}
+                  {translate(zh, 'settings.shield.filter_subscriptions', { v0: subscriptions.length })}
                </span>
                <Button
                   size="sm"
                   onClick={() => {
                      sendIpc({ type: 'ADBLOCK_UPDATE_SUBSCRIPTIONS' });
                      showToast(
-                        zh
-                           ? '正在后台拉取最新规则列表…'
-                           : 'Updating all filter lists...',
+                        translate(zh, 'settings.shield.updating_all_filter_lists'),
                      );
                   }}
                >
                   <RefreshCw className="h-3.5 w-3.5" />
-                  {zh ? '全部更新' : 'Update all lists'}
+                  {translate(zh, 'settings.shield.update_all_lists')}
                </Button>
             </div>
 
-            <div className="space-y-2">
+            <div className="divide-y divide-(--fnx-hairline) border-t border-(--fnx-hairline)">
                {subscriptions.map((sub) => (
                   <div
                      key={sub.id}
-                     className="flex items-center justify-between gap-3 rounded-[var(--r-md)] border border-(--fnx-border) bg-(--fnx-surface) px-3 py-2"
+                     className="flex items-center justify-between gap-3 py-2.5"
                   >
                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                            <span className="truncate text-[13px] font-medium text-(--fnx-fg)">
                               {BUILTIN_SUB_LABELS[sub.id]
                                  ? zh
@@ -421,13 +389,13 @@ export const ShieldSection: React.FC = () => {
                                  : sub.name}
                            </span>
                            {sub.rule_count != null && (
-                              <span className="font-mono text-[11px] text-(--fnx-muted)">
+                              <span className="shrink-0 whitespace-nowrap font-mono text-[11px] text-(--fnx-muted)">
                                  {sub.rule_count.toLocaleString()}{' '}
-                                 {zh ? '条' : 'rules'}
+                                 {translate(zh, 'settings.shield.rules')}
                               </span>
                            )}
                            {sub.last_updated ? (
-                              <span className="text-[11px] text-(--fnx-muted)">
+                              <span className="shrink-0 whitespace-nowrap text-[11px] text-(--fnx-muted)">
                                  · {formatTimeAgo(sub.last_updated, zh)}
                               </span>
                            ) : null}
@@ -436,7 +404,7 @@ export const ShieldSection: React.FC = () => {
                            {sub.url}
                         </div>
                         {sub.last_error && (
-                           <div className="mt-0.5 text-[11px] text-[#f87171]">
+                           <div className="mt-0.5 text-[11px] text-(--fnx-danger)">
                               {sub.last_error}
                            </div>
                         )}
@@ -463,7 +431,7 @@ export const ShieldSection: React.FC = () => {
                                  })
                               }
                            >
-                              <Trash2 className="h-3.5 w-3.5 text-(--fnx-muted) hover:text-[#f87171]" />
+                              <Trash2 className="h-3.5 w-3.5 text-(--fnx-muted) hover:text-(--fnx-danger)" />
                            </Button>
                         )}
                      </div>
@@ -471,66 +439,63 @@ export const ShieldSection: React.FC = () => {
                ))}
             </div>
 
-            <div className="mt-3 grid grid-cols-1 gap-2 border-t border-(--fnx-border) pt-3 sm:grid-cols-[140px_1fr_110px_auto]">
-               <Input
-                  value={subName}
-                  onChange={(e) => setSubName(e.target.value)}
-                  placeholder={zh ? '订阅名称' : 'List name'}
-                  className="h-8 text-[12px]"
-               />
+            <div className="space-y-2 border-t border-(--fnx-hairline) py-3">
                <Input
                   value={subUrl}
                   onChange={(e) => setSubUrl(e.target.value)}
                   placeholder="https://easylist.to/easylist/easylist.txt"
                   className="h-8 font-mono text-[12px]"
                />
-               <Select
-                  value={subKind}
-                  onChange={(e) => setSubKind(e.target.value)}
-                  className="h-8"
-               >
-                  <option value="adblock">
-                     {zh ? '广告与追踪' : 'Adblock / Trackers'}
-                  </option>
-                  <option value="gambling">
-                     {zh ? '赌博拦截' : 'Gambling'}
-                  </option>
-                  <option value="adult">
-                     {zh ? '成人内容 (18+)' : 'Adult (18+)'}
-                  </option>
-               </Select>
-               <Button
-                  size="sm"
-                  variant="primary"
-                  disabled={!subUrl.trim()}
-                  onClick={() => {
-                     sendIpc({
-                        type: 'ADBLOCK_ADD_SUBSCRIPTION',
-                        name: subName.trim() || 'Custom List',
-                        url: subUrl.trim(),
-                        kind: subKind,
-                     });
-                     setSubName('');
-                     setSubUrl('');
-                  }}
-               >
-                  <Plus className="h-3.5 w-3.5" />
-                  {zh ? '订阅' : 'Subscribe'}
-               </Button>
+               <div className="grid grid-cols-1 items-center gap-2 sm:grid-cols-[1fr_180px_auto]">
+                  <Input
+                     value={subName}
+                     onChange={(e) => setSubName(e.target.value)}
+                     placeholder={translate(zh, 'settings.shield.list_name')}
+                     className="h-8 text-[12px]"
+                  />
+                  <Select
+                     value={subKind}
+                     onChange={(e) => setSubKind(e.target.value)}
+                     className="h-8 w-full min-w-0 text-[12px]"
+                  >
+                     <option value="adblock">
+                        {translate(zh, 'settings.shield.adblock_trackers')}
+                     </option>
+                     <option value="gambling">
+                        {translate(zh, 'settings.shield.gambling')}
+                     </option>
+                     <option value="adult">
+                        {translate(zh, 'settings.shield.adult_18')}
+                     </option>
+                  </Select>
+                  <Button
+                     variant="primary"
+                     disabled={!subUrl.trim()}
+                     onClick={() => {
+                        sendIpc({
+                           type: 'ADBLOCK_ADD_SUBSCRIPTION',
+                           name: subName.trim() || 'Custom List',
+                           url: subUrl.trim(),
+                           kind: subKind,
+                        });
+                        setSubName('');
+                        setSubUrl('');
+                     }}
+                  >
+                     <Plus className="h-3.5 w-3.5" />
+                     {translate(zh, 'settings.shield.subscribe')}
+                  </Button>
+               </div>
             </div>
          </div>
 
          {/* Collapsible Advanced Domain Lists & Hidden Elements */}
          <DisclosureSection
             title={
-               zh
-                  ? '高级站点规则与页面元素屏蔽'
-                  : 'Site Allowlists, Blacklist & Hidden Elements'
+               translate(zh, 'settings.shield.site_allowlists_blacklist_hidden_elements')
             }
             desc={
-               zh
-                  ? '管理广告白名单、自定义拦截/黑名单域名、弹窗放行以及已隐藏的页面元素。'
-                  : 'Manage adblock allowlist, custom blocked/blacklisted domains, popup exceptions, and hidden page elements.'
+               translate(zh, 'settings.shield.manage_adblock_allowlist_custom_blocked_bl')
             }
             badge={
                whitelisted.length +
@@ -551,16 +516,16 @@ export const ShieldSection: React.FC = () => {
                   : undefined
             }
          >
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-               <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
+            <div className="divide-y divide-(--fnx-hairline)">
+               <div className="pb-4">
                   <div className="mb-2 text-[13px] font-medium text-(--fnx-fg)">
-                     {zh ? '广告拦截白名单' : 'Adblock Whitelist'}
+                     {translate(zh, 'settings.shield.adblock_whitelist')}
                   </div>
                   <DomainTagEditor
                      items={whitelisted}
                      placeholder="example.com"
-                     addLabel={zh ? '+ 放行' : '+ Allow'}
-                     emptyText={zh ? '暂无放行域名' : 'No whitelisted domains'}
+                     addLabel={translate(zh, 'settings.shield.allow')}
+                     emptyText={translate(zh, 'settings.shield.no_whitelisted_domains')}
                      onAdd={(d) => addDomainList('whitelisted_domains', d)}
                      onRemove={(d) =>
                         removeDomainList('whitelisted_domains', d)
@@ -568,16 +533,16 @@ export const ShieldSection: React.FC = () => {
                   />
                </div>
 
-               <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
+               <div className="py-4">
                   <div className="mb-2 text-[13px] font-medium text-(--fnx-fg)">
-                     {zh ? '自定义拦截域名' : 'Custom Blocked Domains'}
+                     {translate(zh, 'settings.shield.custom_blocked_domains')}
                   </div>
                   <DomainTagEditor
                      items={customBlocked}
                      placeholder="ads.example.com"
-                     addLabel={zh ? '+ 拦截' : '+ Block'}
+                     addLabel={translate(zh, 'settings.shield.block')}
                      emptyText={
-                        zh ? '暂无自定义拦截域名' : 'No custom blocked domains'
+                        translate(zh, 'settings.shield.no_custom_blocked_domains')
                      }
                      onAdd={(d) => addDomainList('custom_blocked_domains', d)}
                      onRemove={(d) =>
@@ -586,144 +551,135 @@ export const ShieldSection: React.FC = () => {
                   />
                </div>
 
-               <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
+               <div className="py-4">
                   <div className="mb-2 text-[13px] font-medium text-(--fnx-fg)">
-                     {zh ? '整站访问黑名单' : 'Site Blacklist'}
+                     {translate(zh, 'settings.shield.site_blacklist')}
                   </div>
                   <DomainTagEditor
                      items={siteBlacklist}
                      placeholder="distraction.com"
-                     addLabel={zh ? '+ 拉黑' : '+ Blacklist'}
-                     emptyText={zh ? '暂无黑名单网站' : 'No blacklisted sites'}
+                     addLabel={translate(zh, 'settings.shield.blacklist')}
+                     emptyText={translate(zh, 'settings.shield.no_blacklisted_sites')}
                      disabled={shieldLocked}
                      onAdd={(d) => addDomainList('site_blacklist', d)}
                      onRemove={(d) => removeDomainList('site_blacklist', d)}
                   />
                </div>
 
-               <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
+               <div className="py-4">
                   <div className="mb-2 text-[13px] font-medium text-(--fnx-fg)">
-                     {zh
-                        ? '内容过滤放行 & 弹窗信任域名'
-                        : 'Content Filter & Popup Allowlist'}
+                     {translate(zh, 'settings.shield.content_filter_allowlist')}
                   </div>
-                  <div className="space-y-3">
-                     <DomainTagEditor
-                        items={contentAllow}
-                        placeholder={
-                           zh
-                              ? '内容过滤放行域名'
-                              : 'Content filter allowlist domain'
-                        }
-                        addLabel={zh ? '+ 放行' : '+ Allow'}
-                        emptyText={
-                           zh
-                              ? '无内容过滤放行项'
-                              : 'No content-filter exceptions'
-                        }
-                        disabled={shieldLocked}
-                        onAdd={(d) =>
-                           addDomainList('content_filter_allowlist', d)
-                        }
-                        onRemove={(d) =>
-                           removeDomainList('content_filter_allowlist', d)
-                        }
-                     />
-                     <div className="border-t border-(--fnx-border) pt-2.5">
-                        <DomainTagEditor
-                           items={popupAllow}
-                           placeholder={
-                              zh ? '允许弹窗域名' : 'Allow popups for domain'
-                           }
-                           addLabel={zh ? '+ 信任弹窗' : '+ Trust'}
-                           emptyText={
-                              zh ? '无弹窗白名单' : 'No popup-allowed sites'
-                           }
-                           onAdd={(d) =>
-                              addDomainList('popup_allowed_domains', d)
-                           }
-                           onRemove={(d) =>
-                              removeDomainList('popup_allowed_domains', d)
-                           }
-                        />
-                     </div>
-                  </div>
-               </div>
-            </div>
-
-            <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5">
-               <div className="mb-2.5 text-[13px] font-medium text-(--fnx-fg)">
-                  {zh ? '已隐藏的页面元素' : 'Hidden Page Elements'}
-               </div>
-               <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-[180px_1fr_auto]">
-                  <Input
-                     value={cosHost}
-                     onChange={(e) => setCosHost(e.target.value)}
+                  <DomainTagEditor
+                     items={contentAllow}
                      placeholder={
-                        zh ? '域名（空=全局）' : 'Host (empty = global)'
+                        translate(zh, 'settings.shield.content_filter_allowlist_domain')
                      }
-                     className="h-8 font-mono text-[12px]"
+                     addLabel={translate(zh, 'settings.shield.allow')}
+                     emptyText={
+                        translate(zh, 'settings.shield.no_content_filter_exceptions')
+                     }
+                     disabled={shieldLocked}
+                     onAdd={(d) =>
+                        addDomainList('content_filter_allowlist', d)
+                     }
+                     onRemove={(d) =>
+                        removeDomainList('content_filter_allowlist', d)
+                     }
                   />
-                  <Input
-                     value={cosSel}
-                     onChange={(e) => setCosSel(e.target.value)}
-                     placeholder=".ad-banner, #promo-popup"
-                     className="h-8 font-mono text-[12px]"
-                  />
-                  <Button
-                     size="sm"
-                     disabled={!cosSel.trim()}
-                     onClick={() => {
-                        sendIpc({
-                           type: 'ADBLOCK_ADD_COSMETIC_RULE',
-                           host: cosHost.trim(),
-                           selector: cosSel.trim(),
-                        });
-                        setCosHost('');
-                        setCosSel('');
-                     }}
-                  >
-                     {zh ? '+ 隐藏元素' : '+ Hide'}
-                  </Button>
                </div>
 
-               {cosmeticRules.length === 0 ? (
-                  <div className="text-[12px] text-(--fnx-muted)">
-                     {zh
-                        ? '暂无自定义元素屏蔽规则，可在网页中右键使用“拦截此元素”快速添加。'
-                        : 'No hidden-element rules yet. Right-click any ad element on a page to hide it.'}
+               <div className="py-4">
+                  <div className="mb-2 text-[13px] font-medium text-(--fnx-fg)">
+                     {translate(zh, 'settings.shield.popup_allowlist')}
                   </div>
-               ) : (
-                  <div className="space-y-1.5">
-                     {cosmeticRules.map((rule) => (
-                        <div
-                           key={rule}
-                           className="flex items-center justify-between gap-2 rounded-[var(--r-sm)] border border-(--fnx-border) bg-(--fnx-surface) px-2.5 py-1.5 font-mono text-[11.5px]"
-                        >
-                           <span className="truncate text-(--fnx-fg)">
-                              {rule}
-                           </span>
-                           <button
-                              type="button"
-                              onClick={() => {
-                                 sendIpc({
-                                    type: 'ADBLOCK_REMOVE_COSMETIC_RULE',
-                                    rule,
-                                 });
-                                 showToast(
-                                    zh
-                                       ? '已移除元素屏蔽规则'
-                                       : 'Removed element-blocking rule',
-                                 );
-                              }}
-                              className="cursor-pointer text-(--fnx-muted) hover:text-[#f87171]"
+                  <DomainTagEditor
+                     items={popupAllow}
+                     placeholder={
+                        translate(zh, 'settings.shield.allow_popups_for_domain')
+                     }
+                     addLabel={translate(zh, 'settings.shield.trust')}
+                     emptyText={
+                        translate(zh, 'settings.shield.no_popup_allowed_sites')
+                     }
+                     onAdd={(d) =>
+                        addDomainList('popup_allowed_domains', d)
+                     }
+                     onRemove={(d) =>
+                        removeDomainList('popup_allowed_domains', d)
+                     }
+                  />
+               </div>
+
+               <div className="pt-4">
+                  <div className="mb-2.5 text-[13px] font-medium text-(--fnx-fg)">
+                     {translate(zh, 'settings.shield.hidden_page_elements')}
+                  </div>
+                  <div className="mb-3 grid grid-cols-1 items-center gap-2 lg:grid-cols-[180px_1fr_auto]">
+                     <Input
+                        value={cosHost}
+                        onChange={(e) => setCosHost(e.target.value)}
+                        placeholder={
+                           translate(zh, 'settings.shield.host_empty_global')
+                        }
+                        className="h-8 font-mono text-[12px]"
+                     />
+                     <Input
+                        value={cosSel}
+                        onChange={(e) => setCosSel(e.target.value)}
+                        placeholder=".ad-banner, #promo-popup"
+                        className="h-8 font-mono text-[12px]"
+                     />
+                     <Button
+                        disabled={!cosSel.trim()}
+                        onClick={() => {
+                           sendIpc({
+                              type: 'ADBLOCK_ADD_COSMETIC_RULE',
+                              host: cosHost.trim(),
+                              selector: cosSel.trim(),
+                           });
+                           setCosHost('');
+                           setCosSel('');
+                        }}
+                     >
+                        {translate(zh, 'settings.shield.hide')}
+                     </Button>
+                  </div>
+
+                  {cosmeticRules.length === 0 ? (
+                     <div className="text-[12px] text-(--fnx-muted)">
+                        {translate(zh, 'settings.shield.no_hidden_element_rules_yet_right_click_an')}
+                     </div>
+                  ) : (
+                     <div className="divide-y divide-(--fnx-hairline) border-t border-(--fnx-hairline)">
+                        {cosmeticRules.map((rule) => (
+                           <div
+                              key={rule}
+                              className="flex items-center justify-between gap-2 py-2 font-mono text-[11.5px]"
                            >
-                              ×
-                           </button>
-                        </div>
-                     ))}
-                  </div>
-               )}
+                              <span className="min-w-0 flex-1 truncate text-(--fnx-fg)">
+                                 {rule}
+                              </span>
+                              <button
+                                 type="button"
+                                 onClick={() => {
+                                    sendIpc({
+                                       type: 'ADBLOCK_REMOVE_COSMETIC_RULE',
+                                       rule,
+                                    });
+                                    showToast(
+                                       translate(zh, 'settings.shield.removed_element_blocking_rule'),
+                                    );
+                                 }}
+                                 className="shrink-0 cursor-pointer text-(--fnx-muted) hover:text-(--fnx-danger)"
+                              >
+                                 ×
+                              </button>
+                           </div>
+                        ))}
+                     </div>
+                  )}
+               </div>
             </div>
          </DisclosureSection>
       </div>

@@ -17,6 +17,7 @@ import {
    fillQueryTemplate,
    formatHost,
    getBootPayload,
+   getPlatform,
    isZhLocale,
    sendIpc,
    syncDocLangAndTitle,
@@ -30,6 +31,7 @@ import type {
    HistoryItem,
    ThemeColors,
 } from '@/lib/types';
+import { translate } from '@/lib/i18n';
 
 type TimeRange = 'all' | 'today' | 'yesterday' | 'week' | 'month';
 
@@ -43,8 +45,8 @@ function startOfDaySec(daysAgo = 0): number {
 function dayGroupKey(ts: number, zh: boolean): string {
    const today = startOfDaySec(0);
    const yesterday = startOfDaySec(1);
-   if (ts >= today) return zh ? '今天' : 'Today';
-   if (ts >= yesterday) return zh ? '昨天' : 'Yesterday';
+   if (ts >= today) return translate(zh, 'history.today');
+   if (ts >= yesterday) return translate(zh, 'history.yesterday');
    const d = new Date(ts * 1000);
    return d.toLocaleDateString(zh ? 'zh-CN' : 'en-US', {
       year:
@@ -62,6 +64,7 @@ function formatClock(ts: number): string {
 
 export const HistoryApp: React.FC = () => {
    const initial = useMemo(() => getBootPayload(), []);
+   const isMobile = getPlatform() === 'mobile';
    const [config, setConfig] = useState<AppConfig>(initial.config || {});
    const [styles, setStyles] = useState<ComponentStyles>(initial.styles || {});
    const [activeTheme, setActiveTheme] = useState<ThemeColors>(
@@ -192,7 +195,7 @@ export const HistoryApp: React.FC = () => {
       setSelected(new Set());
       setSelectMode(false);
       showToast(
-         zh ? `已删除 ${urls.length} 条记录` : `Removed ${urls.length} items`,
+         translate(zh, 'history.removed_items', { v0: urls.length }),
       );
    };
 
@@ -207,34 +210,32 @@ export const HistoryApp: React.FC = () => {
    return (
       <div
          data-fnx="history-page"
-         className="mx-auto flex min-h-dvh w-full max-w-[960px] flex-col gap-5 px-4 py-7 sm:px-6"
+         className="fnx-anim-rise mx-auto flex min-h-dvh w-full max-w-[960px] flex-col gap-5 px-4 py-7 sm:px-6"
       >
          {/* Header */}
          <header className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-               <div className="flex h-9 w-9 items-center justify-center rounded-[var(--r-md)] border border-[var(--fnx-hairline)] bg-(--fnx-surface) text-(--fnx-accent)">
+               <div className="flex h-9 w-9 items-center justify-center rounded-[var(--r-md)] border border-(--fnx-hairline) bg-(--fnx-surface) text-(--fnx-accent)">
                   <Clock className="h-[18px] w-[18px]" />
                </div>
                <div>
                   <div className="flex items-center gap-2">
                      <h1 className="text-[var(--t-xl)] font-semibold tracking-tight text-(--fnx-fg)">
-                        {zh ? '浏览历史' : 'History'}
+                        {translate(zh, 'history.history')}
                      </h1>
-                     <span className="rounded-full border border-[var(--fnx-hairline)] bg-(--fnx-surface) px-2 py-0.5 font-mono text-[var(--t-2xs)] text-(--fnx-muted)">
+                     <span className="rounded-full border border-(--fnx-hairline) bg-(--fnx-surface) px-2 py-0.5 font-mono text-[var(--t-2xs)] text-(--fnx-muted)">
                         {historyItems.length}
                      </span>
                   </div>
                   <p className="text-[var(--t-xs)] text-(--fnx-muted)">
-                     {zh
-                        ? '按时间检索访问记录、搜索历史，或恢复刚关闭的标签页'
-                        : 'Search visited pages by date, re-run searches, or reopen closed tabs'}
+                     {translate(zh, 'history.search_visited_pages_by_date_re_run_search')}
                   </p>
                </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
                <Button onClick={() => sendIpc({ type: 'REOPEN_CLOSED_TAB' })}>
                   <RotateCcw className="h-3.5 w-3.5" />
-                  <span>{zh ? '恢复关闭标签' : 'Reopen closed'}</span>
+                  <span>{translate(zh, 'history.reopen_closed')}</span>
                </Button>
                <Button
                   active={selectMode}
@@ -245,7 +246,7 @@ export const HistoryApp: React.FC = () => {
                   }}
                >
                   <CheckSquare className="h-3.5 w-3.5" />
-                  <span>{zh ? '批量管理' : 'Select'}</span>
+                  <span>{translate(zh, 'history.select')}</span>
                </Button>
                <Button
                   variant={clearArmed ? 'danger' : 'default'}
@@ -258,19 +259,15 @@ export const HistoryApp: React.FC = () => {
                      setClearArmed(false);
                      sendIpc({ type: 'CLEAR_HISTORY' });
                      showToast(
-                        zh ? '已清空浏览历史' : 'Browsing history cleared',
+                        translate(zh, 'history.browsing_history_cleared'),
                      );
                   }}
                >
                   <Trash2 className="h-3.5 w-3.5" />
                   <span>
                      {clearArmed
-                        ? zh
-                           ? '确认清空？'
-                           : 'Confirm clear?'
-                        : zh
-                          ? '清空全部'
-                          : 'Clear all'}
+                        ? translate(zh, 'history.confirm_clear')
+                        : translate(zh, 'history.clear_all')}
                   </span>
                </Button>
             </div>
@@ -281,11 +278,11 @@ export const HistoryApp: React.FC = () => {
             <div className="flex flex-wrap items-center gap-1.5">
                {(
                   [
-                     ['all', zh ? '全部' : 'All'],
-                     ['today', zh ? '今天' : 'Today'],
-                     ['yesterday', zh ? '昨天' : 'Yesterday'],
-                     ['week', zh ? '近 7 天' : '7 days'],
-                     ['month', zh ? '近 30 天' : '30 days'],
+                     ['all', translate(zh, 'history.all')],
+                     ['today', translate(zh, 'history.today')],
+                     ['yesterday', translate(zh, 'history.yesterday')],
+                     ['week', translate(zh, 'history.7_days')],
+                     ['month', translate(zh, 'history.30_days')],
                   ] as const
                ).map(([key, label]) => (
                   <Button
@@ -307,14 +304,14 @@ export const HistoryApp: React.FC = () => {
                   ref={searchRef}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder={zh ? '搜索标题或域名...' : 'Search history...'}
+                  placeholder={translate(zh, 'history.search_history')}
                   className="pl-8.5 pr-7"
                />
                {query && (
                   <button
                      type="button"
                      onClick={() => setQuery('')}
-                     aria-label={zh ? '清除搜索' : 'Clear search'}
+                     aria-label={translate(zh, 'history.clear_search')}
                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-(--fnx-muted) hover:text-(--fnx-fg) cursor-pointer"
                   >
                      <X className="h-3.5 w-3.5" />
@@ -327,9 +324,7 @@ export const HistoryApp: React.FC = () => {
          {selectMode && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-md)] border border-(--fnx-accent)/40 bg-[var(--fnx-accent-soft)] px-3.5 py-2">
                <span className="text-[var(--t-xs)] font-medium text-(--fnx-fg)">
-                  {zh
-                     ? `已选择 ${selected.size} 项`
-                     : `${selected.size} selected`}
+                  {translate(zh, 'history.selected', { v0: selected.size })}
                </span>
                <div className="flex items-center gap-2">
                   <Button
@@ -342,12 +337,8 @@ export const HistoryApp: React.FC = () => {
                      }}
                   >
                      {selected.size === visibleItems.length
-                        ? zh
-                           ? '取消全选'
-                           : 'Deselect all'
-                        : zh
-                          ? '全选当前'
-                          : 'Select visible'}
+                        ? translate(zh, 'history.deselect_all')
+                        : translate(zh, 'history.select_visible')}
                   </Button>
                   <Button
                      size="sm"
@@ -356,7 +347,7 @@ export const HistoryApp: React.FC = () => {
                      onClick={handleBatchDelete}
                   >
                      <Trash2 className="h-3.5 w-3.5" />
-                     <span>{zh ? '删除所选' : 'Delete selected'}</span>
+                     <span>{translate(zh, 'history.delete_selected')}</span>
                   </Button>
                </div>
             </div>
@@ -366,25 +357,25 @@ export const HistoryApp: React.FC = () => {
          {recentSearches.length > 0 && !query && (
             <section
                data-fnx="history-searches"
-               className="rounded-(--r-lg) border border-[var(--fnx-hairline)] bg-(--fnx-panel) p-3.5"
+               className="rounded-(--r-lg) border border-(--fnx-hairline) bg-(--fnx-panel) p-3.5"
             >
                <div className="mb-2 flex items-center justify-between">
                   <span className="text-[var(--t-xs)] font-semibold text-(--fnx-secondary)">
-                     {zh ? '最近搜索' : 'Recent searches'}
+                     {translate(zh, 'history.recent_searches')}
                   </span>
                   <Button
                      size="sm"
                      variant="ghost"
                      onClick={() => sendIpc({ type: 'CLEAR_SEARCHES' })}
                   >
-                     {zh ? '清空搜索' : 'Clear'}
+                     {translate(zh, 'history.clear')}
                   </Button>
                </div>
                <div className="flex flex-wrap gap-1.5">
                   {recentSearches.map((sq) => (
                      <div
                         key={sq}
-                        className="inline-flex items-center gap-1 rounded-full border border-[var(--fnx-hairline)] bg-(--fnx-surface) pl-2.5 pr-1 py-1 text-[var(--t-xs)] text-(--fnx-secondary) hover:border-[var(--fnx-hairline-hover)]"
+                        className="inline-flex items-center gap-1 rounded-full border border-(--fnx-hairline) bg-(--fnx-surface) pl-2.5 pr-1 py-1 text-[var(--t-xs)] text-(--fnx-secondary) hover:border-(--fnx-hairline-hover)"
                      >
                         <button
                            type="button"
@@ -395,11 +386,11 @@ export const HistoryApp: React.FC = () => {
                         </button>
                         <button
                            type="button"
-                           aria-label={zh ? '移除搜索词' : 'Remove search'}
+                           aria-label={translate(zh, 'history.remove_search')}
                            onClick={() =>
                               sendIpc({ type: 'REMOVE_SEARCH', query: sq })
                            }
-                           className="rounded-full p-0.5 text-(--fnx-muted) hover:bg-[var(--fnx-hover)] hover:text-(--fnx-fg) cursor-pointer"
+                           className="rounded-full p-0.5 text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg) cursor-pointer"
                         >
                            <X className="h-3 w-3" />
                         </button>
@@ -412,16 +403,12 @@ export const HistoryApp: React.FC = () => {
          {/* Date-grouped History List */}
          <div data-fnx="history-list" className="flex flex-col gap-5">
             {grouped.length === 0 ? (
-               <div className="flex flex-col items-center justify-center rounded-(--r-lg) border border-dashed border-[var(--fnx-hairline)] bg-(--fnx-surface)/50 px-6 py-14 text-center">
+               <div className="flex flex-col items-center justify-center rounded-(--r-lg) border border-dashed border-(--fnx-hairline) bg-(--fnx-surface)/50 px-6 py-14 text-center">
                   <Clock className="mb-3 h-7 w-7 text-(--fnx-muted) opacity-60" />
                   <div className="text-[var(--t-md)] font-medium text-(--fnx-fg)">
                      {query
-                        ? zh
-                           ? '没有找到匹配的历史记录'
-                           : 'No matching history entries'
-                        : zh
-                          ? '暂无浏览历史'
-                          : 'No browsing history yet'}
+                        ? translate(zh, 'history.no_matching_history_entries')
+                        : translate(zh, 'history.no_browsing_history_yet')}
                   </div>
                </div>
             ) : (
@@ -443,18 +430,16 @@ export const HistoryApp: React.FC = () => {
                                  urls: items.map((i) => i.url),
                               });
                               showToast(
-                                 zh
-                                    ? `已删除「${dayLabel}」的记录`
-                                    : `Cleared ${dayLabel}`,
+                                 translate(zh, 'history.cleared', { v0: dayLabel }),
                               );
                            }}
                         >
                            <Trash2 className="h-3 w-3" />
-                           <span>{zh ? '清空当天' : 'Clear day'}</span>
+                           <span>{translate(zh, 'history.clear_day')}</span>
                         </Button>
                      </div>
 
-                     <div className="overflow-hidden rounded-(--r-lg) border border-[var(--fnx-hairline)] bg-(--fnx-panel) divide-y divide-[var(--fnx-divider)]">
+                     <div className="overflow-hidden rounded-(--r-lg) border border-(--fnx-hairline) bg-(--fnx-panel) divide-y divide-[var(--fnx-divider)]">
                         {items.map((h, idx) => {
                            const isSel = selected.has(h.url);
                            const isBm = bookmarkedUrls.has(h.url);
@@ -469,7 +454,7 @@ export const HistoryApp: React.FC = () => {
                                           url: h.url,
                                        });
                                  }}
-                                 className={`group flex items-center justify-between gap-3 px-3.5 py-2.5 transition-colors hover:bg-[var(--fnx-hover)] cursor-pointer ${
+                                 className={`group flex items-center justify-between gap-3 px-3.5 py-2.5 transition-colors hover:bg-(--fnx-hover) cursor-pointer ${
                                     isSel ? 'bg-[var(--fnx-accent-soft)]' : ''
                                  }`}
                               >
@@ -503,7 +488,11 @@ export const HistoryApp: React.FC = () => {
                                  </div>
                                  {!selectMode && (
                                     <div
-                                       className="flex shrink-0 items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-opacity"
+                                       className={`flex shrink-0 items-center gap-1 transition-opacity ${
+                                          isMobile
+                                             ? 'opacity-100'
+                                             : 'opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100'
+                                       }`}
                                        onClick={(e) => e.stopPropagation()}
                                     >
                                        <Button
@@ -511,12 +500,8 @@ export const HistoryApp: React.FC = () => {
                                           variant="ghost"
                                           title={
                                              isBm
-                                                ? zh
-                                                   ? '取消收藏'
-                                                   : 'Remove bookmark'
-                                                : zh
-                                                  ? '收藏到书签'
-                                                  : 'Bookmark'
+                                                ? translate(zh, 'history.remove_bookmark')
+                                                : translate(zh, 'history.bookmark')
                                           }
                                           onClick={() =>
                                              sendIpc({
@@ -535,9 +520,7 @@ export const HistoryApp: React.FC = () => {
                                           size="sm"
                                           variant="ghost"
                                           title={
-                                             zh
-                                                ? '后台新标签打开'
-                                                : 'Open in new tab'
+                                             translate(zh, 'history.open_in_new_tab')
                                           }
                                           onClick={() =>
                                              sendIpc({
@@ -554,7 +537,7 @@ export const HistoryApp: React.FC = () => {
                                           size="sm"
                                           variant="ghost"
                                           title={
-                                             zh ? '删除该条记录' : 'Delete item'
+                                             translate(zh, 'history.delete_item')
                                           }
                                           onClick={() =>
                                              sendIpc({
@@ -578,9 +561,7 @@ export const HistoryApp: React.FC = () => {
             {filtered.length > visibleItems.length && (
                <div className="flex justify-center pt-1">
                   <Button onClick={() => setLimit((n) => n + 150)}>
-                     {zh
-                        ? `加载更多（剩余 ${filtered.length - visibleItems.length} 条）`
-                        : `Load more (${filtered.length - visibleItems.length} remaining)`}
+                     {translate(zh, 'history.load_more_remaining', { v0: filtered.length - visibleItems.length })}
                   </Button>
                </div>
             )}

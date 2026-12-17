@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Button, Switch } from '@/components/Primitives';
-import { sendIpc } from '@/lib/ipc';
+import { getPlatform, sendIpc } from '@/lib/ipc';
 import type { AppConfig } from '@/lib/types';
+import { translate } from '@/lib/i18n';
 
 interface DetectedBrowser {
   id: string;
@@ -34,6 +35,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
   onPatchConfig,
   onDone,
 }) => {
+  const isMobile = getPlatform() === 'mobile';
   const [step, setStep] = useState(0);
   const [browsers, setBrowsers] = useState<DetectedBrowser[]>([]);
   const [scanned, setScanned] = useState(false);
@@ -43,6 +45,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
   const [chkEng, setChkEng] = useState(true);
 
   useEffect(() => {
+    if (isMobile) return;
     window.__fynexo_on_detected_browsers__ = (list) => {
       setScanned(true);
       setBrowsers(Array.isArray(list) ? list : []);
@@ -50,13 +53,11 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
     window.__fynexo_on_browser_import_done__ = (summary) => {
       if (!summary) return;
       setImportStatus(
-        zh
-          ? `已完成从 ${summary.browser || ''} 导入：${summary.bookmarks_imported || 0} 条书签、${summary.history_imported || 0} 条历史、${summary.search_engines_imported || 0} 个搜索引擎`
-          : `Imported from ${summary.browser || ''}: ${summary.bookmarks_imported || 0} bookmarks, ${summary.history_imported || 0} history, ${summary.search_engines_imported || 0} search engines`,
+        translate(zh, 'newtab.onboardingmodal.imported_from_bookmarks_history_search_eng', { v0: summary.browser || '', v1: summary.bookmarks_imported || 0, v2: summary.history_imported || 0, v3: summary.search_engines_imported || 0 }),
       );
     };
     sendIpc({ type: 'DETECT_BROWSER_PROFILES' });
-  }, [zh]);
+  }, [zh, isMobile]);
 
   const finish = () => {
     onPatchConfig({ onboarding_completed: true });
@@ -74,10 +75,10 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-[var(--t-xs)] font-medium text-[var(--nt-dim)]">
             <span className="h-2 w-2 rounded-full bg-[var(--nt-accent)]" />
-            <span>{zh ? `第 ${step + 1} / 3 步` : `Step ${step + 1} of 3`}</span>
+            <span>{translate(zh, 'newtab.onboardingmodal.step_of_3', { v0: step + 1 })}</span>
           </div>
           <Button size="sm" variant="ghost" onClick={finish}>
-            {zh ? '跳过' : 'Skip'}
+            {translate(zh, 'newtab.onboardingmodal.skip')}
           </Button>
         </div>
 
@@ -95,24 +96,24 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
         <div>
           <h2 className="text-[var(--t-xl)] font-semibold text-[var(--nt-fg)]">
             {step === 0
-              ? (zh ? '欢迎使用 Fynexo' : 'Welcome to Fynexo')
+              ? (translate(zh, 'newtab.onboardingmodal.welcome_to_fynexo'))
               : step === 1
-                ? (zh ? '隐私保护与数据迁移' : 'Privacy & Data Import')
-                : (zh ? '搜索与效率快捷键' : 'Search & Power Shortcuts')}
+                ? (translate(zh, 'newtab.onboardingmodal.privacy_data_import'))
+                : (translate(zh, 'newtab.onboardingmodal.search_power_shortcuts'))}
           </h2>
           <p className="mt-1 text-[var(--t-xs)] text-[var(--nt-dim)]">
             {step === 0
-              ? (zh ? '30 秒完成语言与主题偏好，所有更改立即生效。' : 'Tailor your language and theme palette — changes apply live.')
+              ? (translate(zh, 'newtab.onboardingmodal.tailor_your_language_and_theme_palette_cha'))
               : step === 1
-                ? (zh ? '默认开启智能历史隐私过滤，也支持一键导入现有浏览器数据。' : 'Smart history privacy is built in, plus one-click browser data import.')
-                : (zh ? '选择默认搜索引擎，记住这三个高频快捷键即可上手。' : 'Pick your default search engine and three high-leverage shortcuts.')}
+                ? (translate(zh, 'newtab.onboardingmodal.smart_history_privacy_is_built_in_plus_one'))
+                : (translate(zh, 'newtab.onboardingmodal.pick_your_default_search_engine_and_three'))}
           </p>
         </div>
 
         {step === 0 && (
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">
-              <span className="text-[var(--t-xs)] font-medium text-[var(--nt-dim)]">{zh ? '界面语言' : 'Interface Language'}</span>
+              <span className="text-[var(--t-xs)] font-medium text-[var(--nt-dim)]">{translate(zh, 'newtab.onboardingmodal.interface_language')}</span>
               <div className="grid grid-cols-2 gap-2">
                 {(['zh', 'en'] as const).map((lang) => (
                   <Button
@@ -129,7 +130,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
               </div>
             </div>
             <div className="flex flex-col gap-1.5">
-              <span className="text-[var(--t-xs)] font-medium text-[var(--nt-dim)]">{zh ? '外观主题' : 'Theme Palette'}</span>
+              <span className="text-[var(--t-xs)] font-medium text-[var(--nt-dim)]">{translate(zh, 'newtab.onboardingmodal.theme_palette')}</span>
               <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
                 {THEME_OPTIONS.map((t) => {
                   const active = String(config.theme || 'dark') === t.id;
@@ -162,10 +163,10 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
             <div className="flex items-center justify-between gap-3 rounded-[var(--r-md)] border border-[var(--nt-hairline)] bg-[var(--nt-bg)] p-3">
               <div>
                 <div className="text-[var(--t-xs)] font-semibold text-[var(--nt-fg)]">
-                  {zh ? '智能历史隐私过滤' : 'Smart Privacy History Filter'}
+                  {translate(zh, 'newtab.onboardingmodal.smart_privacy_history_filter')}
                 </div>
                 <div className="text-[var(--t-2xs)] text-[var(--nt-dim)]">
-                  {zh ? '自动过滤敏感站点，不写入历史与会话恢复。' : 'Automatically omit sensitive sites from history and session restore.'}
+                  {translate(zh, 'newtab.onboardingmodal.automatically_omit_sensitive_sites_from_hi')}
                 </div>
               </div>
               <Switch
@@ -177,10 +178,11 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
               />
             </div>
 
+            {!isMobile && (
             <div className="flex flex-col gap-2 rounded-[var(--r-md)] border border-[var(--nt-hairline)] bg-[var(--nt-bg)] p-3">
               <div className="flex items-center justify-between">
                 <span className="text-[var(--t-xs)] font-semibold text-[var(--nt-fg)]">
-                  {zh ? '一键迁移浏览器数据' : 'One-Click Browser Migration'}
+                  {translate(zh, 'newtab.onboardingmodal.one_click_browser_migration')}
                 </span>
                 <div className="flex gap-1.5">
                   <Button
@@ -190,7 +192,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                       sendIpc({ type: 'DETECT_BROWSER_PROFILES' });
                     }}
                   >
-                    {zh ? '扫描' : 'Scan'}
+                    {translate(zh, 'newtab.onboardingmodal.scan')}
                   </Button>
                   {browsers.length >= 2 && (
                     <Button
@@ -206,7 +208,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                         })
                       }
                     >
-                      {zh ? '全部导入' : 'Import All'}
+                      {translate(zh, 'newtab.onboardingmodal.import_all')}
                     </Button>
                   )}
                 </div>
@@ -214,23 +216,23 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
               <div className="flex flex-wrap gap-3 text-[var(--t-2xs)] text-[var(--nt-dim)]">
                 <label className="inline-flex items-center gap-1.5 cursor-pointer">
                   <input type="checkbox" checked={chkBm} onChange={(e) => setChkBm(e.target.checked)} />
-                  {zh ? '书签' : 'Bookmarks'}
+                  {translate(zh, 'newtab.onboardingmodal.bookmarks')}
                 </label>
                 <label className="inline-flex items-center gap-1.5 cursor-pointer">
                   <input type="checkbox" checked={chkHist} onChange={(e) => setChkHist(e.target.checked)} />
-                  {zh ? '历史' : 'History'}
+                  {translate(zh, 'newtab.onboardingmodal.history')}
                 </label>
                 <label className="inline-flex items-center gap-1.5 cursor-pointer">
                   <input type="checkbox" checked={chkEng} onChange={(e) => setChkEng(e.target.checked)} />
-                  {zh ? '搜索引擎' : 'Engines'}
+                  {translate(zh, 'newtab.onboardingmodal.engines')}
                 </label>
               </div>
               <div className="flex max-h-32 flex-col gap-1.5 overflow-y-auto pt-1">
                 {browsers.length === 0 ? (
                   <div className="text-[var(--t-2xs)] text-[var(--nt-faint)]">
                     {scanned
-                      ? (zh ? '未检测到本机浏览器配置（稍后可在设置页手动导入）' : 'No local browser profiles detected.')
-                      : (zh ? '正在检测本机浏览器...' : 'Scanning installed browsers...')}
+                      ? (translate(zh, 'newtab.onboardingmodal.no_local_browser_profiles_detected'))
+                      : (translate(zh, 'newtab.onboardingmodal.scanning_installed_browsers'))}
                   </div>
                 ) : (
                   browsers.map((prof) => (
@@ -250,7 +252,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                           })
                         }
                       >
-                        {zh ? '导入' : 'Import'}
+                        {translate(zh, 'newtab.onboardingmodal.import')}
                       </Button>
                     </div>
                   ))
@@ -258,13 +260,14 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
               </div>
               {importStatus && <div className="text-[var(--t-2xs)] text-[var(--fnx-success)]">{importStatus}</div>}
             </div>
+            )}
           </div>
         )}
 
         {step === 2 && (
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">
-              <span className="text-[var(--t-xs)] font-medium text-[var(--nt-dim)]">{zh ? '默认搜索引擎' : 'Default Search Engine'}</span>
+              <span className="text-[var(--t-xs)] font-medium text-[var(--nt-dim)]">{translate(zh, 'newtab.onboardingmodal.default_search_engine')}</span>
               <div className="grid grid-cols-2 gap-2">
                 {(['google', 'bing', 'baidu', 'duckduckgo'] as const).map((id) => (
                   <Button
@@ -280,11 +283,12 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 ))}
               </div>
             </div>
+            {!isMobile && (
             <div className="grid grid-cols-3 gap-2">
               {[
-                ['Ctrl+K', zh ? '命令面板' : 'Command Palette'],
-                ['Ctrl+Shift+N', zh ? '无痕窗口' : 'InPrivate Window'],
-                ['Alt+Shift+H', zh ? '老板键隐藏' : 'Boss Key'],
+                ['Ctrl+K', translate(zh, 'newtab.onboardingmodal.command_palette')],
+                ['Ctrl+Shift+N', translate(zh, 'newtab.onboardingmodal.inprivate_window')],
+                ['Alt+Shift+H', translate(zh, 'newtab.onboardingmodal.boss_key')],
               ].map(([kbd, desc]) => (
                 <div key={kbd} className="flex flex-col items-center gap-1 rounded-[var(--r-md)] border border-[var(--nt-hairline)] bg-[var(--nt-bg)] p-2.5 text-center">
                   <kbd className="rounded-[var(--r-xs)] border border-[var(--nt-hairline-hover)] px-1.5 py-0.5 font-mono text-[var(--t-2xs)] text-[var(--nt-fg)]">
@@ -294,15 +298,16 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 </div>
               ))}
             </div>
+            )}
           </div>
         )}
 
         <div className="flex items-center justify-between pt-2">
           <Button variant="ghost" className={step === 0 ? 'invisible' : ''} onClick={() => setStep((s) => Math.max(0, s - 1))}>
-            {zh ? '上一步' : 'Back'}
+            {translate(zh, 'newtab.onboardingmodal.back')}
           </Button>
           <Button variant="primary" onClick={() => (step < 2 ? setStep((s) => s + 1) : finish())}>
-            {step < 2 ? (zh ? '继续' : 'Continue') : (zh ? '开始浏览' : 'Get Started')}
+            {step < 2 ? (translate(zh, 'newtab.onboardingmodal.continue')) : (translate(zh, 'newtab.onboardingmodal.get_started'))}
           </Button>
         </div>
       </div>

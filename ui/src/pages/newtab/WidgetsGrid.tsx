@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/Primitives';
 import { sendIpc } from '@/lib/ipc';
 import type { AppConfig, NewTabPrefs } from '@/lib/types';
+import { translate } from '@/lib/i18n';
 
 interface WidgetsGridProps {
    nt: NewTabPrefs;
@@ -45,9 +46,7 @@ export const WidgetsGrid: React.FC<WidgetsGridProps> = ({
             if (prev > 1) return prev - 1;
             setRunning(false);
             onToast(
-               zh
-                  ? '番茄钟计时完成，休息一下吧！'
-                  : 'Pomodoro timer complete — take a break!',
+               translate(zh, 'newtab.widgetsgrid.pomodoro_timer_complete_take_a_break'),
             );
             return 0;
          });
@@ -96,16 +95,12 @@ export const WidgetsGrid: React.FC<WidgetsGridProps> = ({
             <div className="flex flex-col gap-2 rounded-(--r-lg) border border-[var(--nt-hairline)] bg-[var(--nt-surface)] p-3.5">
                <div className="flex items-center justify-between">
                   <span className="text-[var(--t-xs)] font-semibold text-[var(--nt-fg)]">
-                     {zh ? '快捷便签' : 'Quick Notes'}
+                     {translate(zh, 'newtab.widgetsgrid.quick_notes')}
                   </span>
                   <span className="text-[var(--t-2xs)] text-[var(--nt-faint)]">
                      {notesSaving
-                        ? zh
-                           ? '保存中...'
-                           : 'Saving...'
-                        : zh
-                          ? '已同步'
-                          : 'Saved'}
+                        ? translate(zh, 'newtab.widgetsgrid.saving')
+                        : translate(zh, 'newtab.widgetsgrid.saved')}
                   </span>
                </div>
                <textarea
@@ -113,9 +108,7 @@ export const WidgetsGrid: React.FC<WidgetsGridProps> = ({
                   onChange={(e) => handleNotesChange(e.target.value)}
                   spellCheck={false}
                   placeholder={
-                     zh
-                        ? '随手记录想法、临时链接或待办事项...'
-                        : 'Jot down quick notes, links, or to-dos...'
+                     translate(zh, 'newtab.widgetsgrid.jot_down_quick_notes_links_or_to_dos')
                   }
                   className="min-h-[84px] w-full resize-none rounded-[var(--r-md)] border border-[var(--nt-hairline)] bg-[var(--nt-bg)] p-2.5 text-[var(--t-xs)] text-[var(--nt-fg)] placeholder:text-[var(--nt-faint)] outline-none focus:border-[var(--nt-accent)]"
                />
@@ -126,7 +119,7 @@ export const WidgetsGrid: React.FC<WidgetsGridProps> = ({
             <div className="flex flex-col justify-between gap-2 rounded-(--r-lg) border border-[var(--nt-hairline)] bg-[var(--nt-surface)] p-3.5">
                <div className="flex items-center justify-between gap-2">
                   <span className="text-[var(--t-xs)] font-semibold text-[var(--nt-fg)]">
-                     {zh ? '专注番茄钟' : 'Focus Timer'}
+                     {translate(zh, 'newtab.widgetsgrid.focus_timer')}
                   </span>
                   <div className="flex items-center gap-1">
                      {[25, 15, 5].map((m) => (
@@ -152,9 +145,7 @@ export const WidgetsGrid: React.FC<WidgetsGridProps> = ({
                <div className="flex items-center justify-between py-2">
                   <span className="font-mono text-2xl font-semibold tracking-tight text-[var(--nt-fg)] tabular-nums">
                      {remainSec === 0
-                        ? zh
-                           ? '完成!'
-                           : 'Done!'
+                        ? translate(zh, 'newtab.widgetsgrid.done')
                         : `${mm}:${ss}`}
                   </span>
                   <div className="flex items-center gap-1.5">
@@ -167,12 +158,8 @@ export const WidgetsGrid: React.FC<WidgetsGridProps> = ({
                         }}
                      >
                         {running
-                           ? zh
-                              ? '暂停'
-                              : 'Pause'
-                           : zh
-                             ? '开始'
-                             : 'Start'}
+                           ? translate(zh, 'newtab.widgetsgrid.pause')
+                           : translate(zh, 'newtab.widgetsgrid.start')}
                      </Button>
                      <Button
                         size="sm"
@@ -181,7 +168,7 @@ export const WidgetsGrid: React.FC<WidgetsGridProps> = ({
                            setRemainSec(pomoMins * 60);
                         }}
                      >
-                        {zh ? '重置' : 'Reset'}
+                        {translate(zh, 'newtab.widgetsgrid.reset')}
                      </Button>
                   </div>
                </div>
@@ -192,7 +179,7 @@ export const WidgetsGrid: React.FC<WidgetsGridProps> = ({
             <div className="flex flex-col justify-between gap-2 rounded-(--r-lg) border border-[var(--nt-hairline)] bg-[var(--nt-surface)] p-3.5">
                <div className="flex items-center justify-between">
                   <span className="text-[var(--t-xs)] font-semibold text-[var(--nt-fg)]">
-                     {zh ? '安全与状态' : 'Session Shield'}
+                     {translate(zh, 'newtab.widgetsgrid.session_shield')}
                   </span>
                   <Button
                      size="sm"
@@ -204,7 +191,7 @@ export const WidgetsGrid: React.FC<WidgetsGridProps> = ({
                         })
                      }
                   >
-                     {zh ? '工作台' : 'Studio'}
+                     {translate(zh, 'newtab.widgetsgrid.studio')}
                   </Button>
                </div>
                <div className="grid grid-cols-3 gap-2 pt-1 text-center">
@@ -213,7 +200,7 @@ export const WidgetsGrid: React.FC<WidgetsGridProps> = ({
                         {blockedAds}
                      </div>
                      <div className="text-[var(--t-2xs)] text-[var(--nt-dim)]">
-                        {zh ? '已拦截广告' : 'Ads Blocked'}
+                        {translate(zh, 'newtab.widgetsgrid.ads_blocked')}
                      </div>
                   </div>
                   <div className="rounded-[var(--r-md)] bg-[var(--nt-bg)] py-2">
@@ -221,7 +208,7 @@ export const WidgetsGrid: React.FC<WidgetsGridProps> = ({
                         {bookmarksCount}
                      </div>
                      <div className="text-[var(--t-2xs)] text-[var(--nt-dim)]">
-                        {zh ? '常用网站' : 'Shortcuts'}
+                        {translate(zh, 'newtab.widgetsgrid.shortcuts')}
                      </div>
                   </div>
                   <div className="rounded-[var(--r-md)] bg-[var(--nt-bg)] py-2">
@@ -229,7 +216,7 @@ export const WidgetsGrid: React.FC<WidgetsGridProps> = ({
                         {themeLabel}
                      </div>
                      <div className="text-[var(--t-2xs)] text-[var(--nt-dim)]">
-                        {zh ? '当前主题' : 'Theme'}
+                        {translate(zh, 'newtab.widgetsgrid.theme')}
                      </div>
                   </div>
                </div>

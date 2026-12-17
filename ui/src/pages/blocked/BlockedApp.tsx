@@ -11,6 +11,7 @@ import { Button } from '@/components/Primitives';
 import { isZhLocale, sendIpc, syncDocLangAndTitle } from '@/lib/ipc';
 import { applyThemeAndTokens } from '@/lib/theme';
 import type { BootPayload, ThemeColors } from '@/lib/types';
+import { translate } from '@/lib/i18n';
 
 interface BlockedBootPayload {
    reason?:
@@ -34,7 +35,7 @@ export const BlockedApp: React.FC = () => {
 
    const zh = Boolean(boot.zh);
    const reason = boot.reason || 'blacklist';
-   const host = (boot.host || '').trim() || (zh ? '未知域名' : 'Unknown host');
+   const host = (boot.host || '').trim() || (translate(zh, 'blocked.unknown_host'));
    const targetUrl = boot.target_url || '';
    const pinLocked = Boolean(boot.pin_locked);
 
@@ -66,59 +67,35 @@ export const BlockedApp: React.FC = () => {
    const meta = (() => {
       if (reason === 'gambling') {
          return {
-            badge: zh
-               ? '内容过滤 · 赌博与高风险站点'
-               : 'Content Filter · Gambling Blocked',
-            title: zh
-               ? '已拦截赌博或高风险网站'
-               : 'Gambling & high-risk site blocked',
-            desc: zh
-               ? 'Fynexo 内容安全过滤器已阻止访问此赌博/博彩类站点。如需调整策略，可在设置中更改内容过滤等级。'
-               : 'Fynexo Content Safety Filter blocked access to this gambling/betting website. You can adjust filter rules in Settings.',
+            badge: translate(zh, 'blocked.content_filter_gambling_blocked'),
+            title: translate(zh, 'blocked.gambling_high_risk_site_blocked'),
+            desc: translate(zh, 'blocked.fynexo_content_safety_filter_blocked_acces'),
             tone: '#ef4444',
             allowAction: '' as '' | 'allow_content' | 'remove_blacklist',
          };
       }
       if (reason === 'adult_unverified') {
          return {
-            badge: zh
-               ? '内容过滤 · 适中模式（仅已验证 18+）'
-               : 'Content Filter · Moderate (Verified Only)',
-            title: zh
-               ? '已拦截未验证的 18+ 网站'
-               : 'Unverified 18+ site blocked',
-            desc: zh
-               ? '当前内容过滤为「适中（默认）」模式，仅放行安全网站、已验证的主流 18+ 平台以及你的过滤白名单。如果确认此站点安全，可将其加入过滤白名单。'
-               : 'Content Filter is set to Moderate (default), allowing safe sites, verified mainstream 18+ platforms, and your allowlist. If you trust this site, you can add it to your allowlist.',
+            badge: translate(zh, 'blocked.content_filter_moderate_verified_only'),
+            title: translate(zh, 'blocked.unverified_18_site_blocked'),
+            desc: translate(zh, 'blocked.content_filter_is_set_to_moderate_default'),
             tone: '#f59e0b',
             allowAction: 'allow_content' as const,
          };
       }
       if (reason === 'adult_strict') {
          return {
-            badge: zh
-               ? '内容过滤 · 严格模式（仅限安全站点）'
-               : 'Content Filter · Strict (Safe Only)',
-            title: zh
-               ? '严格模式已拦截此 18+ 网站'
-               : '18+ site blocked by Strict Filter',
-            desc: zh
-               ? '当前内容过滤为「严格（仅限安全网站）」模式，所有 18+ 及赌博网站均不可访问。如需修改，请前往设置。'
-               : 'Content Filter is set to Strict (Safe Sites Only). All 18+ and gambling websites are blocked. Change this mode in Settings if needed.',
+            badge: translate(zh, 'blocked.content_filter_strict_safe_only'),
+            title: translate(zh, 'blocked.18_site_blocked_by_strict_filter'),
+            desc: translate(zh, 'blocked.content_filter_is_set_to_strict_safe_sites'),
             tone: '#ef4444',
             allowAction: '' as const,
          };
       }
       return {
-         badge: zh
-            ? '站点黑名单 · 已禁止访问'
-            : 'Site Blacklist · Access Denied',
-         title: zh
-            ? '此网站已被加入黑名单'
-            : 'This website is on your Blacklist',
-         desc: zh
-            ? '该域名位于你的 Fynexo 站点黑名单中，已彻底阻断页面加载与子资源请求。'
-            : 'This domain is on your Fynexo Site Blacklist. Both page navigation and background requests are completely blocked.',
+         badge: translate(zh, 'blocked.site_blacklist_access_denied'),
+         title: translate(zh, 'blocked.this_website_is_on_your_blacklist'),
+         desc: translate(zh, 'blocked.this_domain_is_on_your_fynexo_site_blackli'),
          tone: '#ef4444',
          allowAction: 'remove_blacklist' as const,
       };
@@ -138,7 +115,7 @@ export const BlockedApp: React.FC = () => {
          className="flex min-h-screen items-center justify-center bg-(--fnx-bg) p-6 text-(--fnx-fg)"
       >
          <main
-            className="w-full max-w-123 rounded-(--r-xl) border border-(--fnx-border) bg-(--fnx-panel) p-7 shadow-2xl"
+            className="fnx-anim-rise w-full max-w-123 rounded-(--r-xl) border border-(--fnx-border) bg-(--fnx-panel) p-7 shadow-2xl"
             style={{ borderTopWidth: '2px', borderTopColor: meta.tone }}
          >
             <div className="flex items-center gap-3">
@@ -183,7 +160,7 @@ export const BlockedApp: React.FC = () => {
             <div className="mt-5 flex flex-wrap items-center gap-2">
                <Button variant="primary" onClick={handleGoBack}>
                   <ArrowLeft className="h-3.5 w-3.5" />
-                  {zh ? '返回上一页' : 'Go Back'}
+                  {translate(zh, 'blocked.go_back')}
                </Button>
                <Button
                   onClick={() =>
@@ -191,7 +168,7 @@ export const BlockedApp: React.FC = () => {
                   }
                >
                   <Home className="h-3.5 w-3.5" />
-                  {zh ? '返回起始页' : 'Back to Start Page'}
+                  {translate(zh, 'blocked.back_to_start_page')}
                </Button>
                <Button
                   onClick={() =>
@@ -202,7 +179,7 @@ export const BlockedApp: React.FC = () => {
                   }
                >
                   <Settings className="h-3.5 w-3.5" />
-                  {zh ? '管理护盾设置' : 'Manage Shield'}
+                  {translate(zh, 'blocked.manage_shield')}
                </Button>
 
                {!pinLocked && meta.allowAction === 'allow_content' && (
@@ -218,9 +195,7 @@ export const BlockedApp: React.FC = () => {
                         window.setTimeout(() => setBusy(false), 2000);
                      }}
                   >
-                     {zh
-                        ? '加入过滤白名单并继续访问'
-                        : 'Add to Allowlist & Continue'}
+                     {translate(zh, 'blocked.add_to_allowlist_continue')}
                   </Button>
                )}
 
@@ -238,7 +213,7 @@ export const BlockedApp: React.FC = () => {
                         window.setTimeout(() => setBusy(false), 2000);
                      }}
                   >
-                     {zh ? '从黑名单移除并访问' : 'Remove from Blacklist'}
+                     {translate(zh, 'blocked.remove_from_blacklist')}
                   </Button>
                )}
             </div>
@@ -247,9 +222,7 @@ export const BlockedApp: React.FC = () => {
                <div className="mt-4 flex items-start gap-2 rounded-(--r-md) border border-(--fnx-border) bg-(--fnx-surface) px-3 py-2.5 text-[12px] leading-relaxed text-(--fnx-muted)">
                   <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                   <span>
-                     {zh
-                        ? '已启用安全过滤 PIN 锁：如需修改白名单或解除黑名单，请前往设置验证 PIN 后操作。'
-                        : 'Shield PIN lock is active. Verify your PIN in Settings to modify filters or blacklist.'}
+                     {translate(zh, 'blocked.shield_pin_lock_is_active_verify_your_pin')}
                   </span>
                </div>
             )}

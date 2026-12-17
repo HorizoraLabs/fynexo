@@ -4,6 +4,7 @@ import { Button, Input } from '@/components/Primitives';
 import type {
    AdblockConfig,
    AppConfig,
+   AutofillProfile,
    BootPayload,
    ComponentStyles,
    DetectedBrowserProfile,
@@ -11,8 +12,10 @@ import type {
    SiteRule,
    VaultEntry,
 } from '@/lib/types';
+import { translate } from '@/lib/i18n';
 
 export type SectionId =
+   | 'sec-account'
    | 'sec-appearance'
    | 'sec-styles'
    | 'sec-general'
@@ -61,6 +64,7 @@ export interface SettingsContextValue {
    perfTelemetry: PerfTelemetry | null;
    vaultEntries: VaultEntry[];
    vaultNeverHosts: string[];
+   autofillProfiles: AutofillProfile[];
    vaultLoaded: boolean;
    generatedPassword: string;
    clearGeneratedPassword: () => void;
@@ -85,18 +89,21 @@ export function useSettings(): SettingsContextValue {
 
 export const SectionHeader: React.FC<{
    title: string;
-   desc?: React.ReactNode;
+   badge?: React.ReactNode;
    actions?: React.ReactNode;
-}> = ({ title, desc, actions }) => (
-   <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-(--fnx-border) pb-4">
-      <div className="min-w-0 flex-1">
-         <h2 className="text-[19px] font-semibold tracking-tight text-(--fnx-fg)">
+}> = ({ title, badge, actions }) => (
+   <div
+      data-fnx="section-header"
+      className="flex flex-wrap items-center justify-between gap-4 pb-6"
+   >
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+         <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-(--fnx-fg)">
             {title}
-         </h2>
-         {desc && (
-            <p className="mt-1 text-[12.5px] leading-relaxed text-(--fnx-secondary)">
-               {desc}
-            </p>
+         </h1>
+         {badge && (
+            <span className="rounded-full border border-(--fnx-hairline) bg-(--fnx-surface) px-2.5 py-0.5 font-mono text-[11px] font-medium text-(--fnx-secondary)">
+               {badge}
+            </span>
          )}
       </div>
       {actions && (
@@ -108,17 +115,25 @@ export const SectionHeader: React.FC<{
 export const GroupLabel: React.FC<{ children: React.ReactNode }> = ({
    children,
 }) => (
-   <div className="mt-7 mb-2 px-0.5 text-[12px] font-medium text-(--fnx-muted) first:mt-0">
+   <div
+      data-fnx="group-label"
+      className="mt-7 mb-2 text-[12.5px] font-medium text-(--fnx-muted) first:mt-0"
+   >
       {children}
    </div>
 );
 
 export const SettingCard: React.FC<{
    children: React.ReactNode;
+   flush?: boolean;
    className?: string;
-}> = ({ children, className = '' }) => (
+}> = ({ children, flush = false, className = '' }) => (
    <div
-      className={`rounded-(--r-lg) border border-[var(--fnx-hairline)] bg-(--fnx-panel)/75 px-4 py-1 ${className}`}
+      className={`${
+         flush
+            ? '[&>*:first-child]:pt-0 [&>*:last-child]:border-b-0 [&>*:last-child]:pb-0'
+            : 'border-t border-(--fnx-hairline)'
+      } ${className}`}
    >
       {children}
    </div>
@@ -156,7 +171,7 @@ export const ConfirmButton: React.FC<{
             }
          }}
       >
-         {armed ? confirmLabel || (zh ? '确认？' : 'Confirm?') : label}
+         {armed ? confirmLabel || (translate(zh, 'settings.settingscontext.confirm')) : label}
       </Button>
    );
 };
@@ -171,7 +186,7 @@ export function SegmentedControl<T extends string>({
    onChange: (val: T) => void;
 }) {
    return (
-      <div className="inline-flex rounded-[var(--r-md)] border border-[var(--fnx-hairline)] bg-(--fnx-surface) p-0.5">
+      <div className="inline-flex max-w-full overflow-x-auto rounded-(--r-md) border border-(--fnx-hairline) bg-(--fnx-surface) p-[3px]">
          {options.map((opt) => {
             const active = opt.value === value;
             return (
@@ -179,9 +194,9 @@ export function SegmentedControl<T extends string>({
                   key={opt.value}
                   type="button"
                   onClick={() => onChange(opt.value)}
-                  className={`cursor-pointer rounded-[calc(var(--r-md)-2px)] px-2.5 py-1 text-[12px] font-medium transition-colors ${
+                  className={`cursor-pointer whitespace-nowrap rounded-[calc(var(--r-md)-2px)] px-3 py-1 text-[12.5px] font-medium transition-colors ${
                      active
-                        ? 'bg-[var(--fnx-elevated)] text-(--fnx-fg) shadow-xs'
+                        ? 'bg-(--fnx-elevated) text-(--fnx-fg) shadow-xs'
                         : 'text-(--fnx-secondary) hover:text-(--fnx-fg)'
                   }`}
                >
@@ -238,7 +253,6 @@ export const DomainTagEditor: React.FC<{
                className="h-8 flex-1 font-mono text-[12px]"
             />
             <Button
-               size="sm"
                onClick={submit}
                disabled={disabled || !draft.trim()}
             >
@@ -252,15 +266,15 @@ export const DomainTagEditor: React.FC<{
                {items.map((dom) => (
                   <span
                      key={dom}
-                     className="inline-flex items-center gap-1.5 rounded-[var(--r-sm)] border border-(--fnx-border) bg-(--fnx-surface) px-2 py-0.5 font-mono text-[11.5px] text-(--fnx-fg)"
+                     className="inline-flex max-w-full items-center gap-1.5 rounded-(--r-sm) border border-(--fnx-hairline) bg-(--fnx-surface) px-2 py-0.5 font-mono text-[11.5px] text-(--fnx-fg)"
                   >
-                     <span>{dom}</span>
+                     <span className="break-all">{dom}</span>
                      {!disabled && (
                         <button
                            type="button"
                            onClick={() => onRemove(dom)}
                            aria-label={`Remove ${dom}`}
-                           className="cursor-pointer text-(--fnx-muted) hover:text-[#f87171]"
+                           className="shrink-0 cursor-pointer text-(--fnx-muted) hover:text-(--fnx-danger)"
                         >
                            ×
                         </button>
@@ -291,13 +305,14 @@ export const DisclosureSection: React.FC<{
    const [open, setOpen] = useState(defaultOpen);
    return (
       <div
-         className={`mt-5 overflow-hidden rounded-(--r-lg) border border-[var(--fnx-hairline)] bg-(--fnx-panel)/75 ${className}`}
+         data-fnx="disclosure"
+         className={`mt-6 overflow-hidden rounded-(--r-lg) border border-(--fnx-hairline) bg-(--fnx-surface)/45 ${className}`}
       >
          <button
             type="button"
             onClick={() => setOpen((v) => !v)}
             aria-expanded={open}
-            className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--fnx-hover)]"
+            className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-(--fnx-hover)"
          >
             <div className="min-w-0 flex-1">
                <div className="flex flex-wrap items-center gap-2">
@@ -305,7 +320,7 @@ export const DisclosureSection: React.FC<{
                      {title}
                   </span>
                   {badge && (
-                     <span className="rounded-full border border-(--fnx-border) bg-(--fnx-surface) px-2 py-0.5 font-mono text-[10.5px] text-(--fnx-secondary)">
+                     <span className="rounded-full border border-(--fnx-hairline) bg-(--fnx-surface) px-2 py-0.5 font-mono text-[10.5px] text-(--fnx-secondary)">
                         {badge}
                      </span>
                   )}
@@ -323,7 +338,7 @@ export const DisclosureSection: React.FC<{
             />
          </button>
          {open && (
-            <div className="border-t border-(--fnx-border) bg-(--fnx-bg)/35 p-4 space-y-4">
+            <div className="border-t border-(--fnx-hairline) bg-(--fnx-bg)/35 p-4 space-y-4">
                {children}
             </div>
          )}

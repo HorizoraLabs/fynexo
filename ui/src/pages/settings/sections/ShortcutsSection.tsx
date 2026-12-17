@@ -1,21 +1,41 @@
 import React, { useState } from 'react';
 import { Download, ExternalLink, Plus, Trash2, Upload } from 'lucide-react';
-import { Button, Input } from '@/components/Primitives';
+import {
+   Button,
+   Input,
+   Select,
+   SettingRow,
+   Switch,
+} from '@/components/Primitives';
 import { SiteEmblem } from '@/components/SiteEmblem';
 import { normalizeUrlInput, sendIpc } from '@/lib/ipc';
+import type { ComponentStyles } from '@/lib/types';
 import {
    ConfirmButton,
+   GroupLabel,
    pickJsonFile,
    SectionHeader,
+   SettingCard,
    useSettings,
 } from '../SettingsContext';
+import { translate } from '@/lib/i18n';
 
 export const ShortcutsSection: React.FC = () => {
-   const { payload, zh, showToast } = useSettings();
+   const { payload, styles, zh, isMobile, showToast, updateStyles } =
+      useSettings();
    const bookmarks = payload.bookmarks ?? [];
+   const nt = styles.newtab ?? {};
    const [title, setTitle] = useState('');
    const [url, setUrl] = useState('');
    const [folder, setFolder] = useState('');
+
+   const patchNewTab = (
+      patch: Partial<NonNullable<ComponentStyles['newtab']>>,
+   ) =>
+      updateStyles((p) => ({
+         ...p,
+         newtab: { ...(p.newtab ?? {}), ...patch },
+      }));
 
    const addShortcut = () => {
       const cleanUrl = normalizeUrlInput(url);
@@ -28,7 +48,7 @@ export const ShortcutsSection: React.FC = () => {
          url: cleanUrl,
          folder: folder.trim(),
       });
-      showToast(zh ? `已添加书签：${label}` : `Added shortcut: ${label}`);
+      showToast(translate(zh, 'settings.shortcuts.added_shortcut', { v0: label }));
       setTitle('');
       setUrl('');
       setFolder('');
@@ -37,12 +57,7 @@ export const ShortcutsSection: React.FC = () => {
    return (
       <div>
          <SectionHeader
-            title={zh ? '书签与快捷方式' : 'Shortcuts & Bookmarks'}
-            desc={
-               zh
-                  ? '管理起始页与书签栏展示的常用站点，或打开完整书签管理器整理文件夹。'
-                  : 'Manage pinned Start Page shortcuts and bookmarks, or open the full Bookmarks manager.'
-            }
+            title={translate(zh, 'settings.shortcuts.start_page_title')}
             actions={
                <>
                   <Button
@@ -52,7 +67,7 @@ export const ShortcutsSection: React.FC = () => {
                      }
                   >
                      <ExternalLink className="h-3.5 w-3.5" />
-                     {zh ? '打开书签管理器' : 'Open Bookmarks'}
+                     {translate(zh, 'settings.shortcuts.open_bookmarks')}
                   </Button>
                   <Button
                      size="sm"
@@ -65,29 +80,27 @@ export const ShortcutsSection: React.FC = () => {
                               merge: true,
                            });
                            showToast(
-                              zh ? '已导入书签数据' : 'Imported shortcuts',
+                              translate(zh, 'settings.shortcuts.imported_shortcuts'),
                            );
                         }, '.json,.html,text/html,application/json')
                      }
                   >
                      <Upload className="h-3.5 w-3.5" />
-                     {zh ? '导入 HTML / JSON' : 'Import'}
+                     {translate(zh, 'settings.shortcuts.import')}
                   </Button>
                   <Button
                      size="sm"
                      onClick={() => sendIpc({ type: 'EXPORT_SHORTCUTS' })}
                   >
                      <Download className="h-3.5 w-3.5" />
-                     {zh ? '导出 .json' : 'Export'}
+                     {translate(zh, 'settings.shortcuts.export')}
                   </Button>
                   <ConfirmButton
-                     label={zh ? '恢复默认' : 'Reset'}
+                     label={translate(zh, 'settings.shortcuts.reset')}
                      onConfirm={() => {
                         sendIpc({ type: 'RESET_SHORTCUTS' });
                         showToast(
-                           zh
-                              ? '已恢复默认快捷方式'
-                              : 'Reset shortcuts to defaults',
+                           translate(zh, 'settings.shortcuts.reset_shortcuts_to_defaults'),
                         );
                      }}
                   />
@@ -95,56 +108,130 @@ export const ShortcutsSection: React.FC = () => {
             }
          />
 
-         {/* Add form */}
-         <div className="mb-4 grid grid-cols-1 gap-2 rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5 sm:grid-cols-[150px_1fr_120px_auto]">
-            <Input
-               value={title}
-               onChange={(e) => setTitle(e.target.value)}
-               placeholder={zh ? '标题（如 GitHub）' : 'Title (e.g. GitHub)'}
-               className="h-8 text-[12.5px]"
-            />
-            <Input
-               value={url}
-               onChange={(e) => setUrl(e.target.value)}
-               onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                     e.preventDefault();
-                     addShortcut();
-                  }
-               }}
-               placeholder="https://github.com"
-               className="h-8 font-mono text-[12px]"
-            />
-            <Input
-               value={folder}
-               onChange={(e) => setFolder(e.target.value)}
-               placeholder={zh ? '文件夹（可选）' : 'Folder (opt)'}
-               className="h-8 text-[12px]"
-            />
-            <Button
-               size="sm"
-               variant="primary"
-               onClick={addShortcut}
-               disabled={!url.trim()}
+         <SettingCard>
+            <SettingRow
+               label={translate(zh, 'settings.studio.hero_title_grid_columns')}
+               hint={translate(
+                  zh,
+                  'settings.studio.can_also_be_tweaked_live_in_the_start_page',
+               )}
             >
-               <Plus className="h-3.5 w-3.5" />
-               {zh ? '添加' : 'Add'}
-            </Button>
-         </div>
+               <div className="flex items-center gap-2">
+                  <Input
+                     value={nt.title ?? 'Fynexo'}
+                     placeholder="Fynexo"
+                     onChange={(e) => patchNewTab({ title: e.target.value })}
+                     className="h-8 w-36 text-[12.5px]"
+                  />
+                  <Select
+                     value={String(nt.shortcuts_columns ?? 0)}
+                     onChange={(e) =>
+                        patchNewTab({
+                           shortcuts_columns: Number(e.target.value),
+                        })
+                     }
+                     className="w-28"
+                  >
+                     <option value="0">
+                        {translate(zh, 'settings.studio.auto')}
+                     </option>
+                     {(isMobile ? [3, 4] : [3, 4, 5, 6]).map((n) => (
+                        <option key={n} value={String(n)}>
+                           {n} {translate(zh, 'settings.studio.cols')}
+                        </option>
+                     ))}
+                  </Select>
+               </div>
+            </SettingRow>
 
-         {/* Bookmarks list */}
-         <div className="space-y-1.5 rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3">
+            <SettingRow
+               label={translate(zh, 'settings.studio.show_clock_module')}
+            >
+               <Switch
+                  checked={nt.show_clock !== false}
+                  onChange={(v) => patchNewTab({ show_clock: v })}
+               />
+            </SettingRow>
+
+            <SettingRow
+               label={translate(zh, 'settings.studio.use_24h_clock_module')}
+            >
+               <Switch
+                  checked={nt.use_24h_clock !== false}
+                  onChange={(v) => patchNewTab({ use_24h_clock: v })}
+               />
+            </SettingRow>
+
+            <SettingRow
+               label={translate(zh, 'settings.studio.show_shortcuts_module')}
+            >
+               <Switch
+                  checked={nt.show_shortcuts !== false}
+                  onChange={(v) => patchNewTab({ show_shortcuts: v })}
+               />
+            </SettingRow>
+
+            <SettingRow
+               label={translate(zh, 'settings.studio.show_history_module')}
+            >
+               <Switch
+                  checked={nt.show_history !== false}
+                  onChange={(v) => patchNewTab({ show_history: v })}
+               />
+            </SettingRow>
+         </SettingCard>
+
+         <GroupLabel>
+            {translate(zh, 'settings.shortcuts.pinned_shortcuts')}
+         </GroupLabel>
+         {/* Add form + Bookmarks list (single unified hairline container) */}
+         <div className="divide-y divide-(--fnx-hairline) border-t border-b border-(--fnx-hairline)">
+            <div className="space-y-2 py-3.5">
+               <Input
+                  value={url}
+                  onChange={(e) => setUrl(e.target.value)}
+                  onKeyDown={(e) => {
+                     if (e.key === 'Enter') {
+                        e.preventDefault();
+                        addShortcut();
+                     }
+                  }}
+                  placeholder="https://github.com"
+                  className="h-8 font-mono text-[12px]"
+               />
+               <div className="grid grid-cols-1 items-center gap-2 sm:grid-cols-[1fr_140px_auto]">
+                  <Input
+                     value={title}
+                     onChange={(e) => setTitle(e.target.value)}
+                     placeholder={translate(zh, 'settings.shortcuts.title_e_g_github')}
+                     className="h-8 text-[12.5px]"
+                  />
+                  <Input
+                     value={folder}
+                     onChange={(e) => setFolder(e.target.value)}
+                     placeholder={translate(zh, 'settings.shortcuts.folder_opt')}
+                     className="h-8 text-[12px]"
+                  />
+                  <Button
+                     variant="primary"
+                     onClick={addShortcut}
+                     disabled={!url.trim()}
+                  >
+                     <Plus className="h-3.5 w-3.5" />
+                     {translate(zh, 'settings.shortcuts.add')}
+                  </Button>
+               </div>
+            </div>
+
             {bookmarks.length === 0 ? (
                <div className="py-8 text-center text-[13px] text-(--fnx-muted)">
-                  {zh
-                     ? '暂无快捷方式，可在上方添加。'
-                     : 'No shortcuts yet — add one above.'}
+                  {translate(zh, 'settings.shortcuts.no_shortcuts_yet_add_one_above')}
                </div>
             ) : (
                bookmarks.map((bm) => (
                   <div
                      key={`${bm.url}_${bm.title}`}
-                     className="flex items-center justify-between gap-3 rounded-[var(--r-md)] border border-transparent px-2.5 py-2 transition-colors hover:border-(--fnx-border) hover:bg-(--fnx-surface)"
+                     className="flex items-center justify-between gap-3 px-1.5 py-2.5 transition-colors hover:bg-(--fnx-surface)/55"
                   >
                      <div className="flex min-w-0 flex-1 items-center gap-2.5">
                         <SiteEmblem url={bm.url} title={bm.title} size="sm" />
@@ -154,7 +241,7 @@ export const ShortcutsSection: React.FC = () => {
                                  {bm.title || bm.url}
                               </span>
                               {bm.folder && (
-                                 <span className="rounded bg-[var(--fnx-elevated)] px-1.5 py-0.5 text-[10.5px] text-(--fnx-secondary)">
+                                 <span className="max-w-[140px] shrink-0 truncate rounded bg-[var(--fnx-elevated)] px-1.5 py-0.5 text-[10.5px] text-(--fnx-secondary)">
                                     {bm.folder}
                                  </span>
                               )}
@@ -168,6 +255,8 @@ export const ShortcutsSection: React.FC = () => {
                         <Button
                            size="sm"
                            variant="ghost"
+                           title={bm.url}
+                           aria-label={bm.url}
                            onClick={() =>
                               sendIpc({ type: 'NEW_TAB', url: bm.url })
                            }
@@ -177,14 +266,16 @@ export const ShortcutsSection: React.FC = () => {
                         <Button
                            size="sm"
                            variant="ghost"
+                           title={translate(zh, 'settings.shortcuts.removed_shortcut')}
+                           aria-label={`Remove ${bm.title || bm.url}`}
                            onClick={() => {
                               sendIpc({ type: 'REMOVE_BOOKMARK', url: bm.url });
                               showToast(
-                                 zh ? '已移除快捷方式' : 'Removed shortcut',
+                                 translate(zh, 'settings.shortcuts.removed_shortcut'),
                               );
                            }}
                         >
-                           <Trash2 className="h-3.5 w-3.5 text-(--fnx-muted) hover:text-[#f87171]" />
+                           <Trash2 className="h-3.5 w-3.5 text-(--fnx-muted) hover:text-(--fnx-danger)" />
                         </Button>
                      </div>
                   </div>
