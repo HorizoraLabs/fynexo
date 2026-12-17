@@ -13,7 +13,7 @@ export const DEFAULT_DARK_COLORS: Required<Omit<ThemeColors, 'use_custom_colors'
   accent: '#818cf8',
   accent_bg: '#22274a',
   hover: '#252a36',
-  tab_active: '#272c39',
+  tab_active: '#1f232d',
   tab_inactive: 'transparent',
 };
 

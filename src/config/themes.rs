@@ -73,7 +73,7 @@ impl Default for ThemeColors {
             accent: "#818cf8".to_string(),
             accent_bg: "#22274a".to_string(),
             hover: "#252a36".to_string(),
-            tab_active: "#272c39".to_string(),
+            tab_active: "#1f232d".to_string(),
             tab_inactive: "transparent".to_string(),
         }
     }
@@ -172,30 +172,6 @@ pub fn builtin_theme_presets() -> Vec<ThemePreset> {
     vec![
         ThemePreset::default(),
         ThemePreset {
-            id: "light".to_string(),
-            name: "Alabaster".to_string(),
-            author: "Fynexo".to_string(),
-            description: "Soft stone tray & warm daylight paper".to_string(),
-            builtin: true,
-            colors: ThemeColors {
-                bg: "#e6e7eb".to_string(),
-                panel: "#f7f7f9".to_string(),
-                surface: "#ededf1".to_string(),
-                elevated: "#ffffff".to_string(),
-                border: "#d5d6dc".to_string(),
-                border_hover: "#b8bac4".to_string(),
-                fg: "#18181b".to_string(),
-                secondary: "#4a4a54".to_string(),
-                muted: "#666673".to_string(),
-                accent: "#4f46e5".to_string(),
-                accent_bg: "#e5e7ff".to_string(),
-                hover: "#eaeaf0".to_string(),
-                tab_active: "#f7f7f9".to_string(),
-                tab_inactive: "transparent".to_string(),
-            },
-            styles: None,
-        },
-        ThemePreset {
             id: "oled".to_string(),
             name: "Carbon".to_string(),
             author: "Fynexo".to_string(),
@@ -244,25 +220,49 @@ pub fn builtin_theme_presets() -> Vec<ThemePreset> {
             styles: None,
         },
         ThemePreset {
-            id: "matrix".to_string(),
-            name: "Veridian".to_string(),
+            id: "light".to_string(),
+            name: "Alabaster".to_string(),
             author: "Fynexo".to_string(),
-            description: "Forest darkroom tray & pine studio deck".to_string(),
+            description: "Crisp cool stone tray & daylight paper".to_string(),
             builtin: true,
             colors: ThemeColors {
-                bg: "#111714".to_string(),
-                panel: "#1e2923".to_string(),
-                surface: "#17201b".to_string(),
-                elevated: "#28372f".to_string(),
-                border: "#2d3e35".to_string(),
-                border_hover: "#3f574b".to_string(),
-                fg: "#e6f5ec".to_string(),
-                secondary: "#b0cebd".to_string(),
-                muted: "#7a9c89".to_string(),
-                accent: "#34d399".to_string(),
-                accent_bg: "#18362a".to_string(),
-                hover: "#25332b".to_string(),
-                tab_active: "#1e2923".to_string(),
+                bg: "#e4e6eb".to_string(),
+                panel: "#f7f8fa".to_string(),
+                surface: "#eef0f4".to_string(),
+                elevated: "#ffffff".to_string(),
+                border: "#d4d7df".to_string(),
+                border_hover: "#b7bcc8".to_string(),
+                fg: "#18181b".to_string(),
+                secondary: "#444652".to_string(),
+                muted: "#595c69".to_string(),
+                accent: "#4f46e5".to_string(),
+                accent_bg: "#e6e8ff".to_string(),
+                hover: "#e9ebf0".to_string(),
+                tab_active: "#f7f8fa".to_string(),
+                tab_inactive: "transparent".to_string(),
+            },
+            styles: None,
+        },
+        ThemePreset {
+            id: "sand".to_string(),
+            name: "Sand".to_string(),
+            author: "Fynexo".to_string(),
+            description: "Warm parchment tray & low-glare cream deck".to_string(),
+            builtin: true,
+            colors: ThemeColors {
+                bg: "#e4dfd5".to_string(),
+                panel: "#f9f6f0".to_string(),
+                surface: "#efeae1".to_string(),
+                elevated: "#ffffff".to_string(),
+                border: "#d5cec1".to_string(),
+                border_hover: "#bdb4a3".to_string(),
+                fg: "#1f1b16".to_string(),
+                secondary: "#4b4338".to_string(),
+                muted: "#5f5649".to_string(),
+                accent: "#b45309".to_string(),
+                accent_bg: "#f5e6d3".to_string(),
+                hover: "#ece6db".to_string(),
+                tab_active: "#f9f6f0".to_string(),
                 tab_inactive: "transparent".to_string(),
             },
             styles: None,
@@ -456,12 +456,21 @@ pub fn load_all_themes() -> Vec<ThemePreset> {
             let _ = save_theme_preset(&preset);
         }
     } else {
-        #[cfg(any(target_os = "android", target_os = "ios"))]
-        {
-            for preset in builtin_theme_presets() {
-                let dest = dir.join(format!("{}.json", preset.id));
-                if !dest.exists() {
-                    let _ = save_theme_preset(&preset);
+        // Ensure newly added built-in themes (e.g. `sand`) exist on upgrades
+        for preset in builtin_theme_presets() {
+            let dest = dir.join(format!("{}.json", preset.id));
+            if !dest.exists() {
+                let _ = save_theme_preset(&preset);
+            }
+        }
+        // Retire legacy untouched built-in `matrix.json` when upgrading to 3-dark + 2-light set
+        let legacy_matrix = dir.join("matrix.json");
+        if legacy_matrix.exists() {
+            if let Ok(raw) = fs::read_to_string(&legacy_matrix) {
+                if let Ok(p) = ThemePreset::parse_flexible(&raw, Some("matrix")) {
+                    if p.builtin && p.colors.bg.eq_ignore_ascii_case("#111714") {
+                        let _ = fs::remove_file(&legacy_matrix);
+                    }
                 }
             }
         }
@@ -495,11 +504,19 @@ pub fn load_all_themes() -> Vec<ThemePreset> {
                     {
                         preset = ThemePreset::default();
                         let _ = save_theme_preset(&preset);
-                    } else if preset.builtin && preset.id == "light"
-                        && preset.colors.muted.eq_ignore_ascii_case("#767682")
+                    } else if preset.builtin && preset.id == "dark"
+                        && preset.colors.tab_active.eq_ignore_ascii_case("#272c39")
                     {
-                        preset.colors.muted = "#666673".to_string();
+                        preset.colors.tab_active = "#1f232d".to_string();
                         let _ = save_theme_preset(&preset);
+                    } else if preset.builtin && preset.id == "light"
+                        && (preset.colors.muted.eq_ignore_ascii_case("#767682")
+                            || preset.colors.muted.eq_ignore_ascii_case("#666673"))
+                    {
+                        if let Some(fresh) = builtin_theme_presets().into_iter().find(|t| t.id == "light") {
+                            preset = fresh;
+                            let _ = save_theme_preset(&preset);
+                        }
                     } else if preset.builtin && preset.id == "oled"
                         && preset.colors.muted.eq_ignore_ascii_case("#82828d")
                     {
@@ -523,7 +540,7 @@ pub fn load_all_themes() -> Vec<ThemePreset> {
         return builtin_theme_presets();
     }
 
-    let builtin_order = ["dark", "light", "oled", "nord", "matrix"];
+    let builtin_order = ["dark", "oled", "nord", "light", "sand"];
     list.sort_by(|a, b| {
         let pos_a = builtin_order.iter().position(|&k| k == a.id);
         let pos_b = builtin_order.iter().position(|&k| k == b.id);
@@ -565,7 +582,7 @@ pub fn delete_theme_preset(theme_id: &str) -> bool {
     let clean_id = sanitize_theme_id(theme_id);
     if matches!(
         clean_id.as_str(),
-        "dark" | "light" | "oled" | "nord" | "matrix"
+        "dark" | "oled" | "nord" | "light" | "sand"
     ) {
         return false;
     }

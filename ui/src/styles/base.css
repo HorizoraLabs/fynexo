@@ -45,6 +45,7 @@
   --ctrl-md: 32px;
   --ctrl-lg: 40px;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --dur-fast: 120ms;
   --dur: 180ms;
 
@@ -66,7 +67,7 @@
   --fnx-danger: #f87171;
   --fnx-on-accent: #0b0e17;
   --fnx-hover: #252a36;
-  --fnx-tab-active: #272c39;
+  --fnx-tab-active: #1f232d;
   --fnx-divider: rgba(243, 245, 249, 0.055);
   --fnx-hairline: rgba(243, 245, 249, 0.08);
   --fnx-hairline-hover: rgba(243, 245, 249, 0.15);
@@ -104,6 +105,10 @@ html[data-theme-kind="light"] {
     -webkit-tap-highlight-color: transparent;
   }
 
+  html {
+    font-size: 16px;
+  }
+
   html, body {
     width: 100%;
     min-height: 100dvh;
@@ -113,8 +118,16 @@ html[data-theme-kind="light"] {
     color: var(--fnx-fg);
     font-family: var(--font-sans);
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  body {
     font-size: var(--t-sm);
     line-height: 1.5;
+  }
+
+  html[data-fynexo-internal][data-fnx-platform="mobile"] > body {
+    padding-top: var(--fnx-host-top-offset, 0px);
+    padding-bottom: var(--fnx-host-bottom-offset, 54px);
   }
 
   button, input, select, textarea, a {
@@ -190,4 +203,155 @@ html[data-fynexo-internal="newtab"][data-theme-kind="light"]:not(.has-wallpaper)
 html[data-fynexo-internal="newtab"].is-incognito:not(.has-wallpaper):not(.zero-fx) body {
   background-image:
     radial-gradient(ellipse 68% 46% at 50% -4%, color-mix(in srgb, var(--fnx-incog-accent) 24%, transparent), transparent 70%);
+}
+
+/* GPU-composited micro-animations (respects .reduce-motion & prefers-reduced-motion) */
+@keyframes fnx-pop-in {
+  from {
+    opacity: 0.05;
+    transform: translateY(-6px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes fnx-pop-up {
+  from {
+    opacity: 0.05;
+    transform: translateY(6px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes fnx-modal-in {
+  from {
+    opacity: 0.05;
+    transform: translateY(-10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes fnx-slide-from-right {
+  from {
+    opacity: 0.05;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes fnx-slide-from-left {
+  from {
+    opacity: 0.05;
+    transform: translateX(-18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes fnx-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fnx-section-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fnx-colon-breathe {
+  0%, 100% { opacity: 0.92; }
+  50% { opacity: 0.32; }
+}
+
+@keyframes fnx-search-flash-kf {
+  0% {
+    background-color: color-mix(in srgb, var(--fnx-accent) 18%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--fnx-accent) 45%, transparent);
+  }
+  70% {
+    background-color: color-mix(in srgb, var(--fnx-accent) 10%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--fnx-accent) 22%, transparent);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: 0 0 0 1px transparent;
+  }
+}
+
+.fnx-search-flash {
+  border-radius: var(--r-md);
+  animation: fnx-search-flash-kf 1.7s ease-out both;
+}
+
+[data-fnx="section-header"] + [data-fnx="group-label"] {
+  margin-top: 0;
+}
+
+.fnx-anim-pop {
+  transform-origin: top center;
+  animation: fnx-pop-in 165ms var(--ease-spring) both;
+}
+
+.fnx-anim-pop-up {
+  transform-origin: bottom center;
+  animation: fnx-pop-up 175ms var(--ease-spring) both;
+}
+
+.fnx-anim-modal {
+  transform-origin: top center;
+  animation: fnx-modal-in 195ms var(--ease-spring) both;
+}
+
+.fnx-anim-slide-right {
+  animation: fnx-slide-from-right 200ms var(--ease-spring) both;
+}
+
+.fnx-anim-slide-left {
+  animation: fnx-slide-from-left 200ms var(--ease-spring) both;
+}
+
+.fnx-anim-rise {
+  animation: fnx-rise-in 320ms var(--ease-spring) both;
+}
+
+.fnx-anim-section {
+  animation: fnx-section-in 190ms var(--ease-spring) both;
+}
+
+.fnx-stagger-1 { animation-delay: 55ms; }
+.fnx-stagger-2 { animation-delay: 110ms; }
+.fnx-stagger-3 { animation-delay: 165ms; }
+.fnx-stagger-4 { animation-delay: 215ms; }
+
+.fnx-colon-pulse {
+  animation: fnx-colon-breathe 2.4s ease-in-out infinite;
+}
+
+html.zero-fx .fnx-colon-pulse {
+  animation: none !important;
 }

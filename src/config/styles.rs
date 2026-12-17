@@ -1,11 +1,75 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
+use std::sync::OnceLock;
 use std::time::SystemTime;
 
 use super::base::{
     display_path_preferring_local, synced_json_mtime, synced_json_path, synced_json_save,
 };
+
+const UI_DEFAULTS_JSON: &str = include_str!("../../ui/src/lib/defaults.json");
+const CURRENT_STYLES_SCHEMA_VERSION: u32 = 2;
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct UiTopbarDefaults {
+    pub layout: String,
+    pub bookmarks_bar: String,
+    pub height: String,
+    pub titlebar_height: String,
+    pub vertical_width: String,
+    pub vertical_side: String,
+    pub dock_position: String,
+    pub show_copy_btn: bool,
+    pub show_star_btn: bool,
+    pub show_shield_btn: bool,
+    pub show_downloads_btn: bool,
+    pub toolbar_items: Vec<String>,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct UiTabDefaults {
+    pub height: String,
+    pub width: String,
+    pub min_width: String,
+    pub gap: String,
+    pub border_radius: String,
+    pub font_size: String,
+    pub close_on_hover_only: bool,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct UiAddressBarDefaults {
+    pub mode: String,
+    pub position: String,
+    pub height: String,
+    pub border_radius: String,
+    pub font_size: String,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct UiTokenDefaults {
+    pub font_size_scale: f32,
+    pub radius_scale: f32,
+    pub window_controls_style: String,
+    pub window_controls_position: String,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct UiDefaults {
+    pub topbar: UiTopbarDefaults,
+    pub tabs: UiTabDefaults,
+    pub address_bar: UiAddressBarDefaults,
+    pub tokens: UiTokenDefaults,
+}
+
+pub fn ui_defaults() -> &'static UiDefaults {
+    static CACHE: OnceLock<UiDefaults> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        serde_json::from_str(UI_DEFAULTS_JSON)
+            .expect("ui/src/lib/defaults.json must be valid UiDefaults JSON")
+    })
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
@@ -51,23 +115,15 @@ impl Default for ColorStyles {
 }
 
 fn default_topbar_layout() -> String {
-    "deck".to_string()
+    ui_defaults().topbar.layout.clone()
 }
 
 fn default_bookmarks_bar() -> String {
-    "newtab".to_string()
-}
-
-fn default_titlebar_height() -> String {
-    "38px".to_string()
+    ui_defaults().topbar.bookmarks_bar.clone()
 }
 
 fn default_true() -> bool {
     true
-}
-
-fn default_vertical_width() -> String {
-    "216px".to_string()
 }
 
 fn default_nt_bg_dim() -> u8 {
@@ -83,11 +139,11 @@ fn default_surface_opacity() -> u8 {
 }
 
 fn default_win_controls_style() -> String {
-    "windows".to_string()
+    ui_defaults().tokens.window_controls_style.clone()
 }
 
 fn default_win_controls_pos() -> String {
-    "right".to_string()
+    ui_defaults().tokens.window_controls_position.clone()
 }
 
 fn default_icon_style() -> String {
@@ -99,11 +155,11 @@ fn default_window_backdrop() -> String {
 }
 
 fn default_vertical_side() -> String {
-    "left".to_string()
+    ui_defaults().topbar.vertical_side.clone()
 }
 
 fn default_dock_position() -> String {
-    "top".to_string()
+    ui_defaults().topbar.dock_position.clone()
 }
 
 fn default_nt_align() -> String {
@@ -308,11 +364,7 @@ impl GlobalDesignTokens {
 }
 
 pub fn default_toolbar_items() -> Vec<String> {
-    vec![
-        "shield".to_string(),
-        "downloads".to_string(),
-        "sidepanel".to_string(),
-    ]
+    ui_defaults().topbar.toolbar_items.clone()
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -324,10 +376,11 @@ pub struct TopbarStyles {
     pub layout: String,
     #[serde(default = "default_bookmarks_bar")]
     pub bookmarks_bar: String,
+    /// Empty string = automatically follow `ui/src/lib/defaults.json`.
     pub height: String,
-    #[serde(default = "default_titlebar_height")]
+    /// Empty string = automatically follow `ui/src/lib/defaults.json`.
     pub titlebar_height: String,
-    #[serde(default = "default_vertical_width")]
+    /// Empty string = automatically follow `ui/src/lib/defaults.json`.
     pub vertical_width: String,
     #[serde(default = "default_vertical_side")]
     pub vertical_side: String,
@@ -357,23 +410,24 @@ pub struct TopbarStyles {
 
 impl Default for TopbarStyles {
     fn default() -> Self {
+        let d = &ui_defaults().topbar;
         Self {
             visible_on_desktop: true,
             visible_on_mobile: false,
-            layout: "deck".to_string(),
-            bookmarks_bar: "newtab".to_string(),
-            height: "38px".to_string(),
-            titlebar_height: "38px".to_string(),
-            vertical_width: "216px".to_string(),
-            vertical_side: default_vertical_side(),
+            layout: d.layout.clone(),
+            bookmarks_bar: d.bookmarks_bar.clone(),
+            height: String::new(),
+            titlebar_height: String::new(),
+            vertical_width: String::new(),
+            vertical_side: d.vertical_side.clone(),
             vertical_auto_expand: false,
             auto_hide: false,
-            dock_position: default_dock_position(),
-            show_copy_btn: false,
-            show_star_btn: true,
-            show_shield_btn: true,
-            show_downloads_btn: true,
-            toolbar_items: default_toolbar_items(),
+            dock_position: d.dock_position.clone(),
+            show_copy_btn: d.show_copy_btn,
+            show_star_btn: d.show_star_btn,
+            show_shield_btn: d.show_shield_btn,
+            show_downloads_btn: d.show_downloads_btn,
+            toolbar_items: d.toolbar_items.clone(),
             padding_x: "8px".to_string(),
             background: "var(--fnx-panel)".to_string(),
             border_bottom: "1px solid var(--fnx-border)".to_string(),
@@ -387,8 +441,11 @@ impl Default for TopbarStyles {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct TabStyles {
+    /// Empty string = automatically follow `ui/src/lib/defaults.json`.
     pub height: String,
+    /// Empty string = automatically follow `ui/src/lib/defaults.json`.
     pub width: String,
+    /// Empty string = automatically follow `ui/src/lib/defaults.json`.
     pub min_width: String,
     pub gap: String,
     pub border_radius: String,
@@ -400,22 +457,23 @@ pub struct TabStyles {
 
 impl Default for TabStyles {
     fn default() -> Self {
+        let d = &ui_defaults().tabs;
         Self {
-            height: "32px".to_string(),
-            width: "204px".to_string(),
-            min_width: "88px".to_string(),
-            gap: "4px".to_string(),
-            border_radius: "8px".to_string(),
-            font_size: "12.5px".to_string(),
+            height: String::new(),
+            width: String::new(),
+            min_width: String::new(),
+            gap: d.gap.clone(),
+            border_radius: d.border_radius.clone(),
+            font_size: d.font_size.clone(),
             show_indicator_dot: true,
-            close_on_hover_only: true,
+            close_on_hover_only: d.close_on_hover_only,
             custom_css: String::new(),
         }
     }
 }
 
 fn default_addr_mode() -> String {
-    "inline".to_string()
+    ui_defaults().address_bar.mode.clone()
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -424,6 +482,7 @@ pub struct AddressBarStyles {
     #[serde(default = "default_addr_mode")]
     pub mode: String,
     pub position: String,
+    /// Empty string = automatically follow `ui/src/lib/defaults.json`.
     pub height: String,
     pub width: String,
     pub border_radius: String,
@@ -435,13 +494,14 @@ pub struct AddressBarStyles {
 
 impl Default for AddressBarStyles {
     fn default() -> Self {
+        let d = &ui_defaults().address_bar;
         Self {
-            mode: "inline".to_string(),
-            position: "center".to_string(),
-            height: "29px".to_string(),
+            mode: d.mode.clone(),
+            position: d.position.clone(),
+            height: String::new(),
             width: "100%".to_string(),
-            border_radius: "8px".to_string(),
-            font_size: "12.5px".to_string(),
+            border_radius: d.border_radius.clone(),
+            font_size: d.font_size.clone(),
             background: "var(--fnx-surface)".to_string(),
             border: "1px solid var(--fnx-border)".to_string(),
             custom_css: String::new(),
@@ -664,9 +724,11 @@ impl ReaderStyles {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct ComponentStyles {
+    #[serde(default)]
+    pub schema_version: u32,
     pub tokens: GlobalDesignTokens,
     pub colors: ColorStyles,
     pub topbar: TopbarStyles,
@@ -678,6 +740,25 @@ pub struct ComponentStyles {
     pub settings_page: SettingsPageStyles,
     pub newtab: NewtabStyles,
     pub reader: ReaderStyles,
+}
+
+impl Default for ComponentStyles {
+    fn default() -> Self {
+        Self {
+            schema_version: CURRENT_STYLES_SCHEMA_VERSION,
+            tokens: GlobalDesignTokens::default(),
+            colors: ColorStyles::default(),
+            topbar: TopbarStyles::default(),
+            tabs: TabStyles::default(),
+            address_bar: AddressBarStyles::default(),
+            search_modal: SearchModalStyles::default(),
+            mobile_bar: MobileBarStyles::default(),
+            tab_drawer: TabDrawerStyles::default(),
+            settings_page: SettingsPageStyles::default(),
+            newtab: NewtabStyles::default(),
+            reader: ReaderStyles::default(),
+        }
+    }
 }
 
 impl ComponentStyles {
@@ -734,23 +815,50 @@ impl ComponentStyles {
             if let Ok(content) = fs::read_to_string(&path) {
                 if let Ok(mut styles) = serde_json::from_str::<ComponentStyles>(&content) {
                     let mut migrated = false;
-                    // Upgrade untouched legacy attached-tab defaults to floating Firefox+Arc pill geometry.
-                    if styles.tabs.custom_css.is_empty()
-                        && styles.tabs.height == "36px"
-                        && styles.tabs.gap == "0px"
-                    {
-                        styles.tabs = TabStyles::default();
-                        migrated = true;
-                    }
-                    if styles.topbar.custom_css.is_empty()
-                        && styles.topbar.height == "38px"
-                        && styles.topbar.titlebar_height == "40px"
-                    {
-                        let layout = styles.topbar.layout.clone();
-                        let bm = styles.topbar.bookmarks_bar.clone();
-                        styles.topbar = TopbarStyles::default();
-                        styles.topbar.layout = layout;
-                        styles.topbar.bookmarks_bar = bm;
+                    // One-time v2 migration: convert untouched legacy default dimension strings to ""
+                    // so they automatically track `ui/src/lib/defaults.json` on future edits.
+                    if styles.schema_version < CURRENT_STYLES_SCHEMA_VERSION {
+                        if styles.topbar.custom_css.is_empty() {
+                            if matches!(
+                                styles.topbar.titlebar_height.as_str(),
+                                "44px" | "42px" | "40px" | "38px" | "36px"
+                            ) {
+                                styles.topbar.titlebar_height.clear();
+                            }
+                            if matches!(
+                                styles.topbar.height.as_str(),
+                                "44px" | "42px" | "40px" | "38px"
+                            ) {
+                                styles.topbar.height.clear();
+                            }
+                            if matches!(styles.topbar.vertical_width.as_str(), "216px" | "220px") {
+                                styles.topbar.vertical_width.clear();
+                            }
+                        }
+                        if styles.tabs.custom_css.is_empty() {
+                            if styles.tabs.height == "36px" && styles.tabs.gap == "0px" {
+                                styles.tabs = TabStyles::default();
+                            } else {
+                                if matches!(styles.tabs.height.as_str(), "30px" | "32px") {
+                                    styles.tabs.height.clear();
+                                }
+                                if matches!(styles.tabs.width.as_str(), "200px" | "204px") {
+                                    styles.tabs.width.clear();
+                                }
+                                if matches!(styles.tabs.min_width.as_str(), "84px" | "88px") {
+                                    styles.tabs.min_width.clear();
+                                }
+                            }
+                        }
+                        if styles.address_bar.custom_css.is_empty()
+                            && matches!(
+                                styles.address_bar.height.as_str(),
+                                "28px" | "29px" | "30px"
+                            )
+                        {
+                            styles.address_bar.height.clear();
+                        }
+                        styles.schema_version = CURRENT_STYLES_SCHEMA_VERSION;
                         migrated = true;
                     }
                     if styles.address_bar.custom_css.is_empty()
