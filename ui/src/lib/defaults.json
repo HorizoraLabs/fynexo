@@ -1,0 +1,38 @@
+{
+   "topbar": {
+      "layout": "deck",
+      "bookmarks_bar": "newtab",
+      "height": "40px",
+      "titlebar_height": "40px",
+      "vertical_width": "216px",
+      "vertical_side": "left",
+      "dock_position": "top",
+      "show_copy_btn": false,
+      "show_star_btn": true,
+      "show_shield_btn": true,
+      "show_downloads_btn": true,
+      "toolbar_items": ["shield", "downloads", "sidepanel"]
+   },
+   "tabs": {
+      "height": "32px",
+      "width": "200px",
+      "min_width": "96px",
+      "gap": "4px",
+      "border_radius": "8px",
+      "font_size": "12.5px",
+      "close_on_hover_only": true
+   },
+   "address_bar": {
+      "mode": "inline",
+      "position": "center",
+      "height": "32px",
+      "border_radius": "4px",
+      "font_size": "12.5px"
+   },
+   "tokens": {
+      "font_size_scale": 1.0,
+      "radius_scale": 1.0,
+      "window_controls_style": "windows",
+      "window_controls_position": "right"
+   }
+}

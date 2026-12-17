@@ -1,9 +1,13 @@
 target/
 .cargo/
-/gen
 .env
 .env.local
 *.local.json
 /config/
 /themes/
 ui/node_modules/
+ui/dist/.tmp-*/
+*.apk
+*.aab
+*.keystore
+*.jks

@@ -126,8 +126,8 @@ for (const page of reactPages) {
     continue;
   }
   const html = fs.readFileSync(distPath, 'utf8');
-  if (page !== 'hud' && !html.includes('__FNX_PLATFORM__')) {
-    reactBundleErrors.push(`${distPath}: missing __FNX_PLATFORM__ placeholder`);
+  if (page !== 'hud' && !html.includes('__FNX_PLATFORM_STR__')) {
+    reactBundleErrors.push(`${distPath}: missing __FNX_PLATFORM_STR__ placeholder`);
   }
   if (!html.includes('__FNX_BOOT_JSON__')) {
     reactBundleErrors.push(`${distPath}: missing __FNX_BOOT_JSON__ placeholder`);
