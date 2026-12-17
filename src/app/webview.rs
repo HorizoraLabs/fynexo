@@ -276,16 +276,26 @@ pub fn estimate_initial_inset(
     if is_fullscreen || !state.styles.topbar.visible_on_desktop {
         return HudInsetLogical::default();
     }
+    let defaults = crate::config::styles::ui_defaults();
     let layout = state.styles.topbar.layout.trim().to_ascii_lowercase();
-    let nav_h = parse_px_f64(&state.styles.topbar.height, 36.0);
-    let titlebar_h = parse_px_f64(&state.styles.topbar.titlebar_height, 38.0);
+    let nav_h = parse_px_f64(
+        &state.styles.topbar.height,
+        parse_px_f64(&defaults.topbar.height, 38.0),
+    );
+    let titlebar_h = parse_px_f64(
+        &state.styles.topbar.titlebar_height,
+        parse_px_f64(&defaults.topbar.titlebar_height, 40.0),
+    );
     let bb = state.styles.topbar.bookmarks_bar.trim().to_ascii_lowercase();
     let is_newtab = normalize_logical_url(active_url) == "fynexo://newtab";
     let bm_shown = bb == "always" || (bb == "newtab" && is_newtab);
     let bm_extra = if bm_shown { 29.0 } else { 1.0 };
 
     if layout == "vertical" {
-        let vw = parse_px_f64(&state.styles.topbar.vertical_width, 216.0);
+        let vw = parse_px_f64(
+            &state.styles.topbar.vertical_width,
+            parse_px_f64(&defaults.topbar.vertical_width, 216.0),
+        );
         HudInsetLogical {
             top: nav_h + bm_extra,
             left: vw,
@@ -430,23 +440,10 @@ pub fn logical_regions_to_physical(
 }
 
 fn is_local_dev_host(host: &str) -> bool {
-    if host.is_empty() || host == "fynexo.localhost" {
-        return false;
-    }
-    if host == "localhost"
-        || host == "0.0.0.0"
-        || host == "::1"
-        || host == "[::1]"
-        || host.ends_with(".localhost")
-        || host.ends_with(".local")
-        || host.ends_with(".test")
-    {
-        return true;
-    }
-    host.starts_with("127.") || host.starts_with("10.") || host.starts_with("192.168.")
+    adblock::is_local_dev_host(host)
 }
 
-fn site_override_key_for_url(raw_url: &str) -> Option<String> {
+pub(crate) fn site_override_key_for_url(raw_url: &str) -> Option<String> {
     if super::security::is_internal_origin(raw_url) {
         return None;
     }
@@ -493,6 +490,7 @@ pub fn windows_browser_args(
     proxy_mode: &str,
     proxy_server: &str,
     parallel_downloads: bool,
+    cdp_port: u16,
 ) -> String {
     let gpu_args = if hw_accel {
         "--enable-gpu-rasterization --enable-zero-copy"
@@ -516,8 +514,16 @@ pub fn windows_browser_args(
     } else {
         ""
     };
+    let cdp_arg = if cdp_port > 0 {
+        format!(
+            " --remote-debugging-port={} --remote-allow-origins=http://127.0.0.1:{}",
+            cdp_port, cdp_port
+        )
+    } else {
+        String::new()
+    };
     format!(
-        "{}{} \
+        "{}{}{} \
         --enable-quic \
         --enable-smooth-scrolling \
         --disable-background-networking \
@@ -528,7 +534,7 @@ pub fn windows_browser_args(
         --no-first-run \
         --disable-features=msWebOOUI,msPdfOOUI,Prerender2,TopicsAPI,Translate,MediaRouter,OptimizationHints \
         --enable-features=OverlayScrollbar,OverlayScrollbarWinStyle,OverlayScrollbarWinStyleAnimation,FluentOverlayScrollbar{}",
-        gpu_args, proxy_arg, parallel_feat
+        gpu_args, proxy_arg, cdp_arg, parallel_feat
     )
 }
 
@@ -559,6 +565,7 @@ pub fn build_tab_webview(
         boot_proxy_mode,
         boot_proxy_server,
         boot_parallel_downloads,
+        boot_cdp_port,
         adblock_cfg,
         incognito,
         password_autosave,
@@ -582,13 +589,14 @@ pub fn build_tab_webview(
             st.boot_proxy_mode.clone(),
             st.boot_proxy_server.clone(),
             st.boot_parallel_downloads,
+            st.boot_cdp_port,
             st.adblock.clone(),
             incog,
             st.config.password_autosave && !incog,
             st.config.general_autofill && !incog,
             st.config.resolved_user_agent(),
             zoom,
-            cfg!(debug_assertions) || st.config.allow_page_eval,
+            true,
             dark,
         )
     };
@@ -602,7 +610,7 @@ pub fn build_tab_webview(
             st.config.incognito || tm_incog || tab_is_private,
             st.config.resolved_user_agent(),
             zoom,
-            cfg!(debug_assertions) || st.config.allow_page_eval,
+            true,
             script,
         )
     };
@@ -624,7 +632,13 @@ pub fn build_tab_webview(
 
     #[cfg(target_os = "windows")]
     {
-        let args = windows_browser_args(boot_hw_accel, &boot_proxy_mode, &boot_proxy_server, boot_parallel_downloads);
+        let args = windows_browser_args(
+            boot_hw_accel,
+            &boot_proxy_mode,
+            &boot_proxy_server,
+            boot_parallel_downloads,
+            boot_cdp_port,
+        );
         builder = builder
             .with_additional_browser_args(&args)
             .with_browser_extensions_enabled(boot_chrome_ext)
@@ -1089,6 +1103,12 @@ pub fn build_tab_webview(
         super::downloads::attach_windows_downloads(&webview, Arc::clone(app_state), proxy_for_win.clone());
         super::downloads::attach_windows_permissions(&webview, Arc::clone(app_state));
         super::downloads::attach_windows_fullscreen(&webview, win_id, proxy_for_win);
+        super::downloads::attach_windows_context_menu(
+            &webview,
+            win_id,
+            Arc::clone(&bound_tab_id),
+            event_proxy.clone(),
+        );
         adblock::attach_windows_accelerators(
             &webview,
             win_id,
@@ -1128,7 +1148,14 @@ pub fn build_extension_popup_webview(
     }
 
     #[cfg(target_os = "windows")]
-    let (boot_hw_accel, boot_chrome_ext, boot_proxy_mode, boot_proxy_server, boot_parallel_downloads);
+    let (
+        boot_hw_accel,
+        boot_chrome_ext,
+        boot_proxy_mode,
+        boot_proxy_server,
+        boot_parallel_downloads,
+        boot_cdp_port,
+    );
     let (incognito, resolved_ua, allow_devtools) = {
         let st = app_state.lock_safe();
         #[cfg(target_os = "windows")]
@@ -1138,11 +1165,12 @@ pub fn build_extension_popup_webview(
             boot_proxy_mode = st.boot_proxy_mode.clone();
             boot_proxy_server = st.boot_proxy_server.clone();
             boot_parallel_downloads = st.boot_parallel_downloads;
+            boot_cdp_port = st.boot_cdp_port;
         }
         (
             st.config.incognito,
             st.config.resolved_user_agent(),
-            cfg!(debug_assertions) || st.config.allow_page_eval,
+            true,
         )
     };
 
@@ -1163,7 +1191,13 @@ pub fn build_extension_popup_webview(
 
     #[cfg(target_os = "windows")]
     {
-        let args = windows_browser_args(boot_hw_accel, &boot_proxy_mode, &boot_proxy_server, boot_parallel_downloads);
+        let args = windows_browser_args(
+            boot_hw_accel,
+            &boot_proxy_mode,
+            &boot_proxy_server,
+            boot_parallel_downloads,
+            boot_cdp_port,
+        );
         builder = builder
             .with_additional_browser_args(&args)
             .with_browser_extensions_enabled(boot_chrome_ext)
@@ -1238,7 +1272,17 @@ pub fn build_hud_webview(
     tab_manager: &Arc<Mutex<TabManager>>,
     event_proxy: &EventLoopProxy<UserEvent>,
 ) -> Result<(wry::WebView, Vec<HudRegionRectLogical>), Box<dyn Error>> {
-    let (incognito, boot_hw_accel, boot_chrome_ext, boot_proxy_mode, boot_proxy_server, boot_parallel_downloads, allow_devtools, hud_prefer_dark) = {
+    let (
+        incognito,
+        boot_hw_accel,
+        boot_chrome_ext,
+        boot_proxy_mode,
+        boot_proxy_server,
+        boot_parallel_downloads,
+        boot_cdp_port,
+        allow_devtools,
+        hud_prefer_dark,
+    ) = {
         let mut st = app_state.lock_safe();
         let _ = st.reload_if_changed();
         (
@@ -1248,6 +1292,7 @@ pub fn build_hud_webview(
             st.boot_proxy_mode.clone(),
             st.boot_proxy_server.clone(),
             st.boot_parallel_downloads,
+            st.boot_cdp_port,
             cfg!(debug_assertions) || st.config.allow_page_eval,
             st.prefers_dark_color_scheme(),
         )
@@ -1260,7 +1305,13 @@ pub fn build_hud_webview(
         .with_incognito(incognito)
         .with_theme(if hud_prefer_dark { wry::Theme::Dark } else { wry::Theme::Light });
 
-    let args = windows_browser_args(boot_hw_accel, &boot_proxy_mode, &boot_proxy_server, boot_parallel_downloads);
+    let args = windows_browser_args(
+        boot_hw_accel,
+        &boot_proxy_mode,
+        &boot_proxy_server,
+        boot_parallel_downloads,
+        boot_cdp_port,
+    );
     builder = builder
         .with_additional_browser_args(&args)
         .with_browser_extensions_enabled(boot_chrome_ext);
@@ -1344,6 +1395,7 @@ pub fn build_hud_webview(
         Arc::clone(tab_manager),
         event_proxy.clone(),
     );
+    super::downloads::disable_default_context_menu(&wv);
     enable_clip_siblings(&wv);
     sync_webview_bounds(&wv, win_size.width, win_size.height);
     bring_hud_to_top(&wv);

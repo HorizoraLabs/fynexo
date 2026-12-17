@@ -40,7 +40,17 @@ pub enum UserEvent {
         tab_id: usize,
         meta: serde_json::Value,
     },
+    ShowPageContextMenu {
+        win_id: usize,
+        tab_id: usize,
+        x_phys: i32,
+        y_phys: i32,
+        target: serde_json::Value,
+    },
     NewWindow { url: Option<String>, incognito: bool },
+    ListOtherWindows { win_id: usize },
+    MoveTabToWindow { from_win_id: usize, tab_id: usize, to_win_id: usize },
+    SleepTab { win_id: usize, tab_id: usize },
     Navigate { win_id: usize, url: String },
     SwitchTab { win_id: usize, id: usize, url: String },
     ResetWorkspace { win_id: usize, active_id: usize, active_url: String },
@@ -168,6 +178,14 @@ pub enum UserEvent {
         username: String,
         password: String,
     },
+    AutofillProfileMatches {
+        win_id: usize,
+        profiles: Vec<crate::config::AutofillProfileSummary>,
+    },
+    AutofillProfileActiveTab {
+        win_id: usize,
+        profile: crate::config::AutofillProfile,
+    },
     AdblockListsUpdated {
         ok: bool,
         silent: bool,
@@ -217,7 +235,27 @@ pub enum UserEvent {
     GoForward(usize),
     Reload(usize),
     ReloadTab { win_id: usize, id: usize },
-    OpenDevtools(usize),
+    OpenDevtools {
+        win_id: usize,
+        force_open: bool,
+        force_window: bool,
+    },
+    CloseDevtools(usize),
+    SetDevtoolsDock {
+        win_id: usize,
+        side: String,
+    },
+    SetDevtoolsRatio {
+        win_id: usize,
+        ratio: f64,
+        commit: bool,
+    },
+    #[cfg(target_os = "windows")]
+    DockedDevtoolsTargetReady {
+        win_id: usize,
+        tab_id: usize,
+        frontend_url: Option<String>,
+    },
     EvalScript { win_id: usize, script: String },
     /// Strictly gated script evaluation that ONLY executes when the visible tab is an internal `fynexo://` page.
     EvalInternalScript { win_id: usize, script: String },
@@ -227,6 +265,20 @@ pub enum UserEvent {
         win_id: usize,
         stats_json: serde_json::Value,
         toast_msg: Option<String>,
+    },
+    RequestTabPreview {
+        win_id: usize,
+        tab_id: usize,
+    },
+    TabPreviewCaptured {
+        win_id: usize,
+        tab_id: usize,
+        data_url: String,
+    },
+    TabPreviewReady {
+        win_id: usize,
+        tab_id: usize,
+        payload: serde_json::Value,
     },
     SweepIdleTabs,
     InstallChromeExtUnpacked {

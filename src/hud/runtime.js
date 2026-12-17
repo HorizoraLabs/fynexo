@@ -321,6 +321,13 @@
                switchTabState:
                   __fnxAndroidSwitchTabState ||
                   undefined,
+               evictTabState:
+                  __fnxAndroidEvictTabState
+                     ? (tabId, tok) => {
+                          if (tok !== __FNX_BRIDGE_TOKEN) return;
+                          __fnxAndroidEvictTabState(tabId);
+                       }
+                     : undefined,
             });
             __fnxDefineProperty(window, '__fynexo_android__', {
                value: safeAndroidStub,
@@ -379,6 +386,12 @@
             __fnxAndroidFlushExports();
          } else if (method === 'printPage' && __fnxAndroidPrintPage) {
             __fnxAndroidPrintPage(String(a1 || document.title || 'Fynexo Page'));
+         } else if (method === 'openDownloadFile') {
+            if (__fnxAndroidOpenDownloadFile) {
+               __fnxAndroidOpenDownloadFile(Number(a1) || 0, String(a2 || ''));
+            } else if (__fnxAndroidOpenDownloads) {
+               __fnxAndroidOpenDownloads();
+            }
          } else if (method === 'openDownloads' && __fnxAndroidOpenDownloads) {
             __fnxAndroidOpenDownloads();
          }
@@ -1667,6 +1680,14 @@
          const cleanHost = parsed.hostname.replace(/^www\./, '');
          const hostWithPort = parsed.port ? `${cleanHost}:${parsed.port}` : cleanHost;
          if (!hostWithPort) return rawUrl;
+         if (isLocalDevHost(parsed.hostname)) {
+            const prefix = parsed.protocol === 'https:' ? 'https://' : '';
+            const tail =
+               parsed.pathname === '/' && !parsed.search && !parsed.hash
+                  ? ''
+                  : `${parsed.pathname}${parsed.search}${parsed.hash}`;
+            return `${prefix}${hostWithPort}${tail}`;
+         }
          return hostWithPort;
       } catch (_) {
          return rawUrl;
@@ -10766,6 +10787,19 @@
             '打印当前页面...',
          );
 
+         const mobileDevToolsMenuItem = addMenuItem(
+            'code',
+            'Developer Tools',
+            '',
+            () => {
+               if (typeof toggleDevDrawerRef === 'function') {
+                  toggleDevDrawerRef();
+               }
+            },
+            '开发者工具面板',
+         );
+         mobileDevToolsMenuItem.classList.add('fnx-mobile-only-row');
+
          addMenuSep();
 
          // ── 5. Collapsible "More tools" Accordion (keeps menu compact & uncluttered) ──
@@ -10989,6 +11023,7 @@
             '开发者调试抽屉',
             moreToolsDrawer,
          );
+         devDrawerMenuItem.classList.add('fnx-desktop-only-row');
 
          addMenuSep();
 
@@ -11099,10 +11134,19 @@
             }
             if (typeof devDrawerMenuItem !== 'undefined' && devDrawerMenuItem) {
                const showDevItem =
-                  !activeModeMatch ||
-                  !activeModeMatch.profile ||
-                  activeModeMatch.profile.dev_drawer_access !== false;
+                  !isMobilePlatform() &&
+                  (!activeModeMatch ||
+                     !activeModeMatch.profile ||
+                     activeModeMatch.profile.dev_drawer_access !== false);
                devDrawerMenuItem.style.display = showDevItem ? '' : 'none';
+            }
+            if (typeof mobileDevToolsMenuItem !== 'undefined' && mobileDevToolsMenuItem) {
+               const showMobDevItem =
+                  isMobilePlatform() &&
+                  (!activeModeMatch ||
+                     !activeModeMatch.profile ||
+                     activeModeMatch.profile.dev_drawer_access !== false);
+               mobileDevToolsMenuItem.style.display = showMobDevItem ? '' : 'none';
             }
             if (typeof renderMenuModesRow === 'function') {
                renderMenuModesRow();
@@ -14024,7 +14068,7 @@
                   ['ext_yt_ad_skipper', zh ? 'YT 跳广告' : 'YT Ad Skip'],
                   ['ext_media_booster', zh ? '音量增益' : 'Audio Boost'],
                   ['ext_userscript_engine', 'ScriptForge'],
-                  ['ext_mouse_gestures', zh ? '鼠标手势' : 'Gestures'],
+                  ...(!isMobilePlatform() ? [['ext_mouse_gestures', zh ? '鼠标手势' : 'Gestures']] : []),
                   ['fps_hud', 'FPS'],
                ];
                let shown = 0;
@@ -17315,6 +17359,42 @@
             return Math.max(44, parseInt(styles.mobile_bar.height || '54', 10) || 54);
          }
 
+         function measureDevDrawerTopReservePx() {
+            if (!isMobilePlatform()) return 20;
+            const mobDockTop =
+               styles.mobile_bar.visible !== false &&
+               (styles.mobile_bar.position || 'bottom').toLowerCase() === 'top';
+            if (!mobDockTop) return 28;
+            const mobBarEl = shadowRoot
+               ? shadowRoot.getElementById('__fynexo_bottom_bar__')
+               : null;
+            if (mobBarEl) {
+               const br = mobBarEl.getBoundingClientRect();
+               if (br.bottom > 0) return Math.round(br.bottom) + 8;
+            }
+            return (Math.max(44, parseInt(styles.mobile_bar.height || '54', 10) || 54)) + 16;
+         }
+
+         let devDrawerHasUserSized = false;
+         let devViewportListenerBound = false;
+         function syncDevDrawerViewportMetrics() {
+            if (!devDrawerEl || !isDevDrawerOpen) return;
+            const vv = window.visualViewport;
+            const winH = window.innerHeight || 800;
+            const visibleH = vv && vv.height > 0 ? Math.round(vv.height) : winH;
+            const keyboardInset = vv && vv.height > 0 ? Math.max(0, Math.round(winH - vv.height - (vv.offsetTop || 0))) : 0;
+            const dockBottomPx = keyboardInset > 40 ? keyboardInset : measureDevDrawerBottomPx();
+            const topReserve = measureDevDrawerTopReservePx();
+            const availH = Math.max(180, Math.round(visibleH - (keyboardInset > 40 ? 0 : dockBottomPx) - topReserve));
+            devDrawerEl.style.bottom = dockBottomPx + 'px';
+            devDrawerEl.style.maxHeight = availH + 'px';
+            const defaultH = isMobilePlatform()
+               ? Math.round(Math.min(440, Math.max(260, availH * 0.56)))
+               : 340;
+            const curH = devDrawerHasUserSized ? (parseInt(devDrawerEl.style.height, 10) || defaultH) : defaultH;
+            devDrawerEl.style.height = Math.max(180, Math.min(availH, curH)) + 'px';
+         }
+
          function ensureDevDrawerMounted() {
             if (devDrawerRefs && devDrawerEl) return devDrawerRefs;
             devDrawerEl = document.createElement('div');
@@ -17370,10 +17450,14 @@
                }
                try { resizeHandle.releasePointerCapture(ev.pointerId); } catch (_) {}
                if (lastDragH < 150 || (isMobilePlatform() && dragMovedDown > 130 && lastDragH < 210)) {
+                  devDrawerHasUserSized = false;
                   devDrawerEl.style.height = '340px';
                   toggleDevDrawer(false);
                } else if (lastDragH < 200) {
+                  devDrawerHasUserSized = true;
                   devDrawerEl.style.height = '200px';
+               } else {
+                  devDrawerHasUserSized = true;
                }
             };
             resizeHandle.addEventListener('pointerup', endResize);
@@ -17556,7 +17640,7 @@
                btnF12.title = isZh()
                   ? '在独立新窗口中打开原生 WebView2 DevTools'
                   : 'Open native WebView2 DevTools in a separate window';
-               btnF12.onclick = () => sendIpc({ type: 'OPEN_DEVTOOLS' });
+               btnF12.onclick = () => sendIpc({ type: 'OPEN_DEVTOOLS', force_window: true });
                rightWrap.appendChild(btnF12);
             }
             const btnClose = document.createElement('button');
@@ -17649,8 +17733,8 @@
                if (!code) return;
                if (!config.allow_page_eval) {
                   const msg = isZh()
-                     ? '已阻止执行：请先在「设置 -> 常规」开启「允许控制台 JS 执行与原生 DevTools」'
-                     : 'Blocked: enable "Allow Console JS Eval & Native DevTools" in Settings -> General';
+                     ? '已阻止执行：请先在「设置 -> 常规」开启「允许内置控制台 JS 求值」'
+                     : 'Blocked: enable "Allow Console JS Eval" in Settings -> General';
                   pushDevConsoleEntry('warn', [msg]);
                   showHudToast(msg);
                   return;
@@ -17988,6 +18072,10 @@
                }
                ensurePickerUi();
                devInspectActive = true;
+               const hideDuringTouchPick = isMobilePlatform() && devDrawerEl;
+               if (hideDuringTouchPick) {
+                  devDrawerEl.style.display = 'none';
+               }
                btnDomPick.style.borderColor = 'var(--fnx-accent)';
                btnDomPick.style.color = 'var(--fnx-accent)';
                devInspectOnHover = (ev) => {
@@ -18024,13 +18112,26 @@
                         ? ev.target
                         : document.elementFromPoint(ev.clientX || 0, ev.clientY || 0);
                   stopDevInspectPicker();
-                  if (el) renderDevDomInfo(el);
+                  if (hideDuringTouchPick && isDevDrawerOpen && devDrawerEl) {
+                     devDrawerEl.style.display = 'flex';
+                     syncDevDrawerViewportMetrics();
+                  }
+                  if (el) {
+                     try {
+                        window.$fnx = el;
+                     } catch (_) {}
+                     renderDevDomInfo(el);
+                  }
                };
                devInspectOnKeydown = (ev) => {
                   if (ev.key === 'Escape') {
                      ev.preventDefault();
                      ev.stopPropagation();
                      stopDevInspectPicker();
+                     if (hideDuringTouchPick && isDevDrawerOpen && devDrawerEl) {
+                        devDrawerEl.style.display = 'flex';
+                        syncDevDrawerViewportMetrics();
+                     }
                   }
                };
                window.addEventListener('mousemove', devInspectOnHover, true);
@@ -18038,7 +18139,9 @@
                window.addEventListener('click', devInspectOnClick, true);
                window.addEventListener('keydown', devInspectOnKeydown, true);
                showHudToast(
-                  isZh() ? '请点击页面任意元素查看样式与盒模型' : 'Click any element to inspect box & CSS',
+                  isMobilePlatform()
+                     ? (isZh() ? '轻触页面任意元素查看样式与盒模型 ($fnx)' : 'Tap any element on page to inspect ($fnx)')
+                     : (isZh() ? '请点击页面任意元素查看样式与盒模型' : 'Click any element to inspect box & CSS'),
                );
             };
 
@@ -18140,16 +18243,15 @@
                }
                return;
             }
-            const dockBottomPx = measureDevDrawerBottomPx();
-            devDrawerEl.style.bottom = dockBottomPx + 'px';
-            const availH = Math.max(
-               220,
-               Math.round((window.innerHeight || 800) - dockBottomPx - 20),
-            );
-            devDrawerEl.style.maxHeight = availH + 'px';
-            const curH = parseInt(devDrawerEl.style.height, 10) || 340;
-            devDrawerEl.style.height = Math.max(220, Math.min(availH, curH)) + 'px';
+            if (!devViewportListenerBound) {
+               devViewportListenerBound = true;
+               window.addEventListener('resize', syncDevDrawerViewportMetrics);
+               if (window.visualViewport) {
+                  window.visualViewport.addEventListener('resize', syncDevDrawerViewportMetrics);
+               }
+            }
             devDrawerEl.style.display = 'flex';
+            syncDevDrawerViewportMetrics();
             refs.syncDevQuickToggles();
             refs.selectDevTab(devActiveTab);
             if (IS_CONTENT_TAB && typeof reportContentPageMetaRef === 'function') {
@@ -21859,6 +21961,43 @@
                { passive: true },
             );
 
+            onPageMetaCb = function (meta) {
+               const m = meta || {};
+               remotePageMeta = Object.assign({}, remotePageMeta, m);
+               if (typeof m.media_muted === 'boolean') {
+                  mediaIsMuted = m.media_muted;
+               }
+               if (typeof m.media_gain === 'number' && Number.isFinite(m.media_gain)) {
+                  mediaGainValue = Math.max(0, Math.min(300, m.media_gain));
+               }
+               if (typeof m.media_rate === 'number' && Number.isFinite(m.media_rate)) {
+                  mediaPlaybackRate = Math.max(0.25, Math.min(4.0, m.media_rate));
+               }
+               refreshReaderableState();
+               updateMediaButtonState();
+               if (mediaPopoverEl && mediaPopoverEl.style.display === 'flex') {
+                  syncMediaPopoverUI();
+               }
+               updateShieldState();
+               if (shieldPopoverEl && shieldPopoverEl.style.display === 'flex') {
+                  syncShieldPopoverUI();
+               }
+               if (siteInfoPopoverEl && siteInfoPopoverEl.style.display === 'flex') {
+                  syncSiteInfoPopoverUI();
+               }
+               if (modePopoverEl && modePopoverEl.style.display === 'flex') {
+                  renderModePopoverUI();
+               }
+               if (typeof syncMainMenuUIRef === 'function') {
+                  syncMainMenuUIRef();
+               }
+               scheduleSyncHudLayout();
+            };
+
+            scheduleSyncHudLayout();
+         }
+
+         if (!IS_CONTENT_TAB) {
             onHudActionCb = function (action) {
                switch (action) {
                   case 'open_omnibox':
@@ -21992,45 +22131,12 @@
                      if (isQrScannerOpen()) {
                         closeQrScannerModal();
                      }
-                     scheduleSyncHudLayout();
+                     if (IS_HUD_SHELL && typeof syncHudLayoutRef === 'function') {
+                        syncHudLayoutRef();
+                     }
                      break;
                }
             };
-
-            onPageMetaCb = function (meta) {
-               const m = meta || {};
-               remotePageMeta = Object.assign({}, remotePageMeta, m);
-               if (typeof m.media_muted === 'boolean') {
-                  mediaIsMuted = m.media_muted;
-               }
-               if (typeof m.media_gain === 'number' && Number.isFinite(m.media_gain)) {
-                  mediaGainValue = Math.max(0, Math.min(300, m.media_gain));
-               }
-               if (typeof m.media_rate === 'number' && Number.isFinite(m.media_rate)) {
-                  mediaPlaybackRate = Math.max(0.25, Math.min(4.0, m.media_rate));
-               }
-               refreshReaderableState();
-               updateMediaButtonState();
-               if (mediaPopoverEl && mediaPopoverEl.style.display === 'flex') {
-                  syncMediaPopoverUI();
-               }
-               updateShieldState();
-               if (shieldPopoverEl && shieldPopoverEl.style.display === 'flex') {
-                  syncShieldPopoverUI();
-               }
-               if (siteInfoPopoverEl && siteInfoPopoverEl.style.display === 'flex') {
-                  syncSiteInfoPopoverUI();
-               }
-               if (modePopoverEl && modePopoverEl.style.display === 'flex') {
-                  renderModePopoverUI();
-               }
-               if (typeof syncMainMenuUIRef === 'function') {
-                  syncMainMenuUIRef();
-               }
-               scheduleSyncHudLayout();
-            };
-
-            scheduleSyncHudLayout();
          }
 
          if (IS_CONTENT_TAB) {
@@ -23368,10 +23474,21 @@
          vaultPopEl.appendChild(row);
       }
       const btn = shadowRoot.getElementById('__fynexo_btn_vault__');
-      if (btn) {
-         const r = btn.getBoundingClientRect();
+      const r = btn ? btn.getBoundingClientRect() : null;
+      if (!isMobilePlatform() && r && r.width > 0 && r.height > 0) {
          vaultPopEl.style.top = Math.round(r.bottom + 6) + 'px';
+         vaultPopEl.style.bottom = 'auto';
+         vaultPopEl.style.left = 'auto';
          vaultPopEl.style.right = Math.max(12, Math.round((window.innerWidth || 1024) - r.right)) + 'px';
+         vaultPopEl.style.width = '280px';
+         vaultPopEl.style.maxWidth = 'calc(100vw - 24px)';
+      } else {
+         vaultPopEl.style.top = 'auto';
+         vaultPopEl.style.bottom = 'calc(var(--fnx-host-bottom-offset, 54px) + 12px)';
+         vaultPopEl.style.left = '12px';
+         vaultPopEl.style.right = '12px';
+         vaultPopEl.style.width = 'auto';
+         vaultPopEl.style.maxWidth = 'calc(100vw - 24px)';
       }
       vaultPopEl.style.display = 'flex';
       if (IS_HUD_SHELL && typeof syncHudLayoutRef === 'function') syncHudLayoutRef();
@@ -23409,8 +23526,11 @@
       if (!vaultSaveCardEl) {
          vaultSaveCardEl = document.createElement('div');
          vaultSaveCardEl.id = '__fynexo_vault_save_card__';
-         vaultSaveCardEl.style.cssText = 'position:fixed;top:86px;right:18px;z-index:2147483645;width:300px;background:var(--fnx-surface,var(--fnx-panel));border:1px solid var(--fnx-border);border-radius:12px;box-shadow:0 16px 40px rgba(0,0,0,0.48);padding:12px 14px;display:none;flex-direction:column;gap:8px;pointer-events:auto;color:var(--fnx-fg);font-family:var(--fnx-font,sans-serif);';
+         vaultSaveCardEl.style.cssText = 'position:fixed;top:86px;right:12px;z-index:2147483645;width:min(300px,calc(100vw - 24px));max-width:calc(100vw - 24px);background:var(--fnx-surface,var(--fnx-panel));border:1px solid var(--fnx-border);border-radius:12px;box-shadow:0 16px 40px rgba(0,0,0,0.48);padding:12px 14px;display:none;flex-direction:column;gap:8px;pointer-events:auto;color:var(--fnx-fg);font-family:var(--fnx-font,sans-serif);';
          shell.appendChild(vaultSaveCardEl);
+      }
+      if (isMobilePlatform()) {
+         vaultSaveCardEl.style.top = 'calc(var(--fnx-host-top-offset, 0px) + 14px)';
       }
       vaultSaveCardEl.textContent = '';
       const zh = isZh();
@@ -23490,7 +23610,7 @@
          popupBlockedCardEl = document.createElement('div');
          popupBlockedCardEl.id = '__fynexo_popup_blocked_card__';
          popupBlockedCardEl.style.cssText =
-            'position:fixed;top:86px;right:18px;z-index:2147483645;width:320px;background:var(--fnx-surface,var(--fnx-panel));border:1px solid var(--fnx-border);border-left:3px solid #f59e0b;border-radius:12px;box-shadow:0 16px 40px rgba(0,0,0,0.48);padding:12px 14px;display:none;flex-direction:column;gap:8px;pointer-events:auto;color:var(--fnx-fg);font-family:var(--fnx-font,sans-serif);';
+            'position:fixed;top:86px;right:12px;z-index:2147483645;width:min(320px,calc(100vw - 24px));max-width:calc(100vw - 24px);background:var(--fnx-surface,var(--fnx-panel));border:1px solid var(--fnx-border);border-left:3px solid #f59e0b;border-radius:12px;box-shadow:0 16px 40px rgba(0,0,0,0.48);padding:12px 14px;display:none;flex-direction:column;gap:8px;pointer-events:auto;color:var(--fnx-fg);font-family:var(--fnx-font,sans-serif);';
          popupBlockedCardEl.onmouseenter = () => {
             if (popupBlockedTimer) {
                clearTimeout(popupBlockedTimer);
@@ -23503,6 +23623,9 @@
             }
          };
          shell.appendChild(popupBlockedCardEl);
+      }
+      if (isMobilePlatform()) {
+         popupBlockedCardEl.style.top = 'calc(var(--fnx-host-top-offset, 0px) + 14px)';
       }
       if (popupBlockedTimer) clearTimeout(popupBlockedTimer);
       popupBlockedCardEl.textContent = '';

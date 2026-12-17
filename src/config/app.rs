@@ -141,6 +141,14 @@ fn default_devtools_mode() -> String {
     "docked".to_string()
 }
 
+fn default_devtools_dock_side() -> String {
+    "right".to_string()
+}
+
+fn default_devtools_ratio() -> f64 {
+    0.38
+}
+
 fn default_perf_preset() -> String {
     "low".to_string()
 }
@@ -422,6 +430,10 @@ pub struct AppConfig {
     pub allow_page_eval: bool,
     #[serde(default = "default_devtools_mode")]
     pub devtools_mode: String,
+    #[serde(default = "default_devtools_dock_side")]
+    pub devtools_dock_side: String,
+    #[serde(default = "default_devtools_ratio")]
+    pub devtools_size_ratio: f64,
     #[serde(default = "default_language")]
     pub language: String,
     #[serde(default = "default_zoom_one")]
@@ -625,6 +637,8 @@ impl Default for AppConfig {
             https_first: true,
             allow_page_eval: false,
             devtools_mode: default_devtools_mode(),
+            devtools_dock_side: default_devtools_dock_side(),
+            devtools_size_ratio: default_devtools_ratio(),
             language: default_language(),
             default_zoom: 1.0,
             user_agent_mode: "default".to_string(),
@@ -806,7 +820,15 @@ impl AppConfig {
     pub fn normalize_devtools_mode(raw: &str) -> &'static str {
         match raw.trim().to_ascii_lowercase().as_str() {
             "window" | "separate" | "native" => "window",
+            "drawer" | "inline" | "lite" => "drawer",
             _ => "docked",
+        }
+    }
+
+    pub fn normalize_devtools_dock_side(raw: &str) -> &'static str {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "bottom" | "down" => "bottom",
+            _ => "right",
         }
     }
 
@@ -826,6 +848,13 @@ impl AppConfig {
         self.selection_translate_lang =
             Self::normalize_selection_translate_lang(&self.selection_translate_lang).to_string();
         self.devtools_mode = Self::normalize_devtools_mode(&self.devtools_mode).to_string();
+        self.devtools_dock_side =
+            Self::normalize_devtools_dock_side(&self.devtools_dock_side).to_string();
+        if !self.devtools_size_ratio.is_finite() {
+            self.devtools_size_ratio = default_devtools_ratio();
+        } else {
+            self.devtools_size_ratio = self.devtools_size_ratio.clamp(0.20, 0.72);
+        }
         self.content_filter_mode =
             Self::normalize_content_filter_mode(&self.content_filter_mode).to_string();
         if self.tab_sleep_minutes > 240 {
@@ -1173,6 +1202,7 @@ mod tests {
         assert_eq!(AppConfig::normalize_devtools_mode("window"), "window");
         assert_eq!(AppConfig::normalize_devtools_mode("WINDOW"), "window");
         assert_eq!(AppConfig::normalize_devtools_mode("docked"), "docked");
+        assert_eq!(AppConfig::normalize_devtools_mode("drawer"), "drawer");
         assert_eq!(AppConfig::normalize_devtools_mode("unknown"), "docked");
     }
 

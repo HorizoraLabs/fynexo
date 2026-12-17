@@ -284,7 +284,7 @@
       try {
          pageHost = String((window.location && window.location.hostname) || '').toLowerCase();
       } catch (_) {}
-      if (!pageHost || pageHost === 'localhost' || pageHost === '127.0.0.1' || pageHost === 'fynexo.localhost') {
+      if (!pageHost || pageHost === 'fynexo.localhost' || isLocalDevHost(pageHost)) {
          return;
       }
 
@@ -501,7 +501,12 @@
       ) {
          return true;
       }
-      return h.startsWith('127.') || h.startsWith('10.') || h.startsWith('192.168.');
+      return (
+         /^127\.\d+\.\d+\.\d+$/.test(h) ||
+         /^10\.\d+\.\d+\.\d+$/.test(h) ||
+         /^192\.168\.\d+\.\d+$/.test(h) ||
+         /^172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+$/.test(h)
+      );
    }
 
    function resolveSiteOverrideKey() {
@@ -2082,7 +2087,7 @@
          popBtn.className = 'fnx-ca-btn';
          popBtn.textContent = isZh() ? '独立窗口' : 'Pop-out';
          popBtn.title = isZh() ? '在新窗口中打开原生 WebView2 DevTools' : 'Open native DevTools window';
-         popBtn.onclick = () => sendIpc({ type: 'OPEN_DEVTOOLS' });
+         popBtn.onclick = () => sendIpc({ type: 'OPEN_DEVTOOLS', force_window: true });
          const clsBtn = document.createElement('button');
          clsBtn.type = 'button';
          clsBtn.className = 'fnx-ca-btn';
@@ -2092,7 +2097,11 @@
             devDrawerEl.style.display = 'none';
             if (typeof reportContentPageMetaRef === 'function') reportContentPageMetaRef(true);
          };
-         right.append(clrBtn, popBtn, clsBtn);
+         if (isMobilePlatform()) {
+            right.append(clrBtn, clsBtn);
+         } else {
+            right.append(clrBtn, popBtn, clsBtn);
+         }
          head.append(tabs, right);
 
          devBodyEl = document.createElement('div');
@@ -2109,7 +2118,7 @@
             if (!code) return;
             replInput.value = '';
             if (!config.allow_page_eval) {
-               pushConsoleLog('warn', ['Blocked: enable Allow Console JS Eval in Settings -> Browsing']);
+               pushConsoleLog('warn', [isZh() ? '已拦截：请在「设置 -> 常规」开启「抽屉控制台求值与远程调试」' : 'Blocked: enable Dev Drawer JS Eval in Settings -> General']);
                return;
             }
             try {
@@ -2738,10 +2747,10 @@
          ) {
             e.preventDefault();
             e.stopPropagation();
-            if (String(config.devtools_mode || 'docked').toLowerCase() === 'window') {
-               sendIpc({ type: 'OPEN_DEVTOOLS' });
-            } else {
+            if (String(config.devtools_mode || 'docked').toLowerCase() === 'drawer') {
                toggleDevDrawer();
+            } else {
+               sendIpc({ type: 'OPEN_DEVTOOLS' });
             }
             return;
          }
@@ -3834,6 +3843,7 @@
          'contextmenu',
          (e) => {
             if (!e || e.shiftKey) return;
+            if (!isMobilePlatform()) return;
             if (e.target && e.target.closest && e.target.closest('#__fynexo_host__')) return;
             if (isEditableTarget(e.target)) return;
             try {
@@ -4142,13 +4152,14 @@
       const zh = isZh();
       try {
          if (document.pictureInPictureElement) {
-            document.exitPictureInPicture().catch(() => {});
-            showHudToast(zh ? '已退出画中画' : 'Exited Picture-in-Picture');
+            document.exitPictureInPicture()
+               .then(() => showHudToast(zh ? '已退出画中画' : 'Exited Picture-in-Picture'))
+               .catch(() => {});
             return;
          }
-         const videos = Array.from(document.querySelectorAll('video')).filter((v) => v && v.readyState > 0);
+         const videos = Array.from(document.querySelectorAll('video')).filter((v) => v && v.readyState > 0 && v.isConnected);
          const target =
-            (currentMediaEl && currentMediaEl.tagName === 'VIDEO' ? currentMediaEl : null) ||
+            (isControllableMedia(currentMediaEl) && currentMediaEl.tagName === 'VIDEO' ? currentMediaEl : null) ||
             videos.find((v) => !v.paused && !v.ended) ||
             videos[0];
          if (!target || typeof target.requestPictureInPicture !== 'function') {
@@ -4185,9 +4196,13 @@
 
    // Password Vault: Form Autofill + Submit Capture
    function setNativeInputValue(input, val) {
-      if (!input) return;
+      if (!input) return false;
       try {
-         const proto = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value');
+         const protoObj =
+            input.tagName === 'TEXTAREA'
+               ? window.HTMLTextAreaElement && window.HTMLTextAreaElement.prototype
+               : window.HTMLInputElement && window.HTMLInputElement.prototype;
+         const proto = protoObj ? Object.getOwnPropertyDescriptor(protoObj, 'value') : null;
          if (proto && typeof proto.set === 'function') {
             proto.set.call(input, val);
          } else {
@@ -4195,7 +4210,10 @@
          }
          input.dispatchEvent(new Event('input', { bubbles: true }));
          input.dispatchEvent(new Event('change', { bubbles: true }));
-      } catch (_) {}
+         return true;
+      } catch (_) {
+         return false;
+      }
    }
 
    function isVisibleInput(el) {
@@ -4240,6 +4258,141 @@
       }
    }
 
+   function classifyProfileField(el) {
+      if (!el || el.disabled || el.readOnly) return '';
+      const tag = String(el.tagName || '').toLowerCase();
+      if (tag !== 'input' && tag !== 'textarea') return '';
+      const t = String(el.type || 'text').toLowerCase();
+      if (t === 'password' || t === 'hidden' || t === 'checkbox' || t === 'radio' || t === 'submit' || t === 'button' || t === 'file' || t === 'search') {
+         return '';
+      }
+      const ac = String(el.getAttribute('autocomplete') || '').toLowerCase();
+      const hint = (
+         String(el.name || '') + ' ' +
+         String(el.id || '') + ' ' +
+         String(el.getAttribute('placeholder') || '') + ' ' +
+         String(el.getAttribute('aria-label') || '')
+      ).toLowerCase();
+
+      if (t === 'email' || ac.includes('email') || /e-?mail|邮箱/.test(hint)) return 'email';
+      if (
+         !ac.includes('tel-country-code') &&
+         !ac.includes('tel-extension') &&
+         (t === 'tel' || ac === 'tel' || ac.includes('tel-national') || /\b(phone|mobile|tel)\b|手机|电话/.test(hint))
+      ) return 'phone';
+      if (ac.includes('postal-code') || /postal|zip.?code|\bzip\b|postcode|邮编/.test(hint)) return 'postal_code';
+      if (ac.includes('address-level2') || /\bcity\b|town|城市/.test(hint)) return 'city';
+      if (ac.includes('country') || /\bcountry\b|国家/.test(hint)) return 'country';
+      if (
+         ac.includes('street-address') ||
+         ac.includes('address-line1') ||
+         (!/\b(ip|mac|wallet|btc|eth|crypto|url|web|site|server|host|dns|proxy|btc|email)\b/.test(hint) &&
+            /street|shipping.?addr|billing.?addr|home.?addr|address|\baddr\b|街道|详细地址|收货地址/.test(hint))
+      ) return 'address';
+      if (ac.includes('given-name') || /first.?name|given.?name/.test(hint)) return 'first_name';
+      if (ac.includes('family-name') || /last.?name|family.?name|surname/.test(hint)) return 'last_name';
+      if (ac === 'name' || ac.includes('full-name') || /full.?name|your.?name|recipient|姓名|收件人/.test(hint)) return 'full_name';
+      return '';
+   }
+
+   function collectFormInputsDeep(root) {
+      const out = [];
+      const stack = [root];
+      while (stack.length) {
+         const cur = stack.pop();
+         if (!cur || typeof cur.querySelectorAll !== 'function') continue;
+         const list = cur.querySelectorAll('input, textarea');
+         for (let i = 0; i < list.length; i++) out.push(list[i]);
+         const all = cur.querySelectorAll('*');
+         for (let i = 0; i < all.length; i++) {
+            if (all[i].shadowRoot) stack.push(all[i].shadowRoot);
+         }
+      }
+      return out;
+   }
+
+   function isTrulyVisibleField(el) {
+      if (!el || el.disabled || el.readOnly || !el.isConnected) return false;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 12 || r.height <= 10) return false;
+      if (r.right <= 0 || r.bottom <= 0 || r.left >= window.innerWidth || r.top >= window.innerHeight) {
+         return false;
+      }
+      try {
+         const cs = window.getComputedStyle(el);
+         if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity || '1') < 0.05) {
+            return false;
+         }
+      } catch (_) {}
+      return true;
+   }
+
+   function fillAutofillProfile(profile) {
+      if (!profile || typeof profile !== 'object') return;
+      let activeEl = document.activeElement;
+      while (activeEl && activeEl.shadowRoot && activeEl.shadowRoot.activeElement) {
+         activeEl = activeEl.shadowRoot.activeElement;
+      }
+      const scope = (activeEl && activeEl.closest && activeEl.closest('form')) || document;
+      const fields = collectFormInputsDeep(scope).filter(isTrulyVisibleField);
+      const fullName = String(profile.full_name || '').trim();
+      const parts = fullName ? fullName.split(/\s+/) : [];
+      const firstName = parts[0] || '';
+      const lastName = parts.length > 1 ? parts.slice(1).join(' ') : '';
+      const valMap = {
+         full_name: fullName,
+         first_name: firstName,
+         last_name: lastName,
+         email: String(profile.email || '').trim(),
+         phone: String(profile.phone || '').trim(),
+         address: String(profile.address || '').trim(),
+         city: String(profile.city || '').trim(),
+         postal_code: String(profile.postal_code || '').trim(),
+         country: String(profile.country || '').trim(),
+      };
+      let filled = 0;
+      for (const el of fields) {
+         const kind = classifyProfileField(el);
+         if (!kind) continue;
+         const v = valMap[kind];
+         if (!v) continue;
+         const existing = String(el.value || '').trim();
+         if (existing && el !== activeEl) continue;
+         if (setNativeInputValue(el, v)) filled++;
+      }
+      if (filled > 0) {
+         showHudToast(isZh() ? '已自动填充 ' + filled + ' 项表单资料' : 'Autofilled ' + filled + ' form field(s)');
+      } else {
+         showHudToast(isZh() ? '当前表单未匹配到可填充字段' : 'No matching form fields found');
+      }
+   }
+
+   let lastAutofillQueryUrl = '';
+   let lastAutofillQueryAt = 0;
+   function isSafeAutofillPage() {
+      const proto = String(location.protocol || '').toLowerCase();
+      if (proto === 'https:') return true;
+      if (proto === 'http:') {
+         const h = String(location.hostname || '').toLowerCase();
+         return h === 'localhost' || h === '127.0.0.1' || h === '[::1]';
+      }
+      return false;
+   }
+   if (!isInternalAny()) {
+      document.addEventListener('focusin', (e) => {
+         if (config.incognito || config.general_autofill === false || !isSafeAutofillPage()) return;
+         const now = Date.now();
+         const curHref = String(location.href || '');
+         if (lastAutofillQueryUrl === curHref && now - lastAutofillQueryAt < 15000) return;
+         const path = typeof e.composedPath === 'function' ? e.composedPath() : [e.target];
+         const target = path[0] || e.target;
+         if (!classifyProfileField(target)) return;
+         lastAutofillQueryUrl = curHref;
+         lastAutofillQueryAt = now;
+         sendIpc({ type: 'AUTOFILL_QUERY_PROFILES' });
+      }, true);
+   }
+
    let lastVaultCaptureSig = '';
    function tryCaptureVaultForm(rootForm) {
       if (isInternalAny() || !config.password_autosave || config.incognito) return;
@@ -4279,11 +4432,53 @@
       }, true);
    }
 
+   let lastContextMenuTarget = null;
+   window.addEventListener(
+      'contextmenu',
+      (e) => {
+         try {
+            if (e && e.target && e.target.nodeType === 1) {
+               lastContextMenuTarget = e.target;
+            }
+         } catch (_) {}
+      },
+      true,
+   );
+
+   function highlightInspectedTarget(el) {
+      if (!el || !el.isConnected) return;
+      try {
+         window.$fnx = el;
+      } catch (_) {}
+      try {
+         console.log('[Fynexo Inspect] ($fnx):', el);
+      } catch (_) {}
+      try {
+         const sr = ensureShadowHost();
+         if (!sr || !shellEl) return;
+         const r = el.getBoundingClientRect();
+         if (!r || (r.width <= 0 && r.height <= 0)) return;
+         const box = document.createElement('div');
+         box.style.cssText =
+            `position:fixed;left:${Math.round(r.left)}px;top:${Math.round(r.top)}px;width:${Math.round(r.width)}px;height:${Math.round(r.height)}px;border:2px solid var(--fnx-accent,#818cf8);background:rgba(129,140,248,0.14);border-radius:4px;z-index:2147483645;pointer-events:none;transition:opacity 0.25s ease;box-sizing:border-box;`;
+         shellEl.appendChild(box);
+         setTimeout(() => {
+            box.style.opacity = '0';
+            setTimeout(() => {
+               try { box.remove(); } catch (_) {}
+            }, 260);
+         }, 850);
+      } catch (_) {}
+   }
+
    exposeBridge('__fynexo_content_action__', function (action, payload) {
       const data = payload || {};
       switch (action) {
          case 'vault_fill':
             fillVaultCredentials(String(data.username || ''), String(data.password || ''));
+            break;
+         case 'autofill_profile':
+            fillAutofillProfile(data);
             break;
          case 'toggle_translate':
             if (trActive && !data.force) restoreTranslatedPage(false);
@@ -4310,6 +4505,11 @@
             break;
          case 'toggle_dev_drawer':
             toggleDevDrawer(data && data.force !== undefined ? !!data.force : undefined);
+            break;
+         case 'inspect_target':
+            if (lastContextMenuTarget && lastContextMenuTarget.isConnected) {
+               highlightInspectedTarget(lastContextMenuTarget);
+            }
             break;
          case 'start_element_picker':
             startVisualElementPicker();

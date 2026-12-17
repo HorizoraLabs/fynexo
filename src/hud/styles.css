@@ -2779,8 +2779,14 @@
                     background: var(--fnx-surface);
                     color: var(--fnx-secondary);
                 }
+                #__fynexo_shell__.fnx-is-mobile #__fynexo_dev_drawer__ {
+                    border-radius: 16px 16px 0 0;
+                    box-shadow: 0 -16px 40px rgba(0, 0, 0, 0.55);
+                    font-size: 12.5px;
+                    padding-bottom: env(safe-area-inset-bottom, 0px);
+                }
                 #__fynexo_shell__.fnx-is-mobile .fnx-dev-resize {
-                    height: 20px;
+                    height: 22px;
                 }
                 #__fynexo_shell__.fnx-is-mobile .fnx-dev-head {
                     flex-direction: column;
@@ -2804,6 +2810,7 @@
                     overscroll-behavior-x: contain;
                     -webkit-overflow-scrolling: touch;
                     scrollbar-width: none;
+                    gap: 6px;
                 }
                 #__fynexo_shell__.fnx-is-mobile .fnx-dev-tabs::-webkit-scrollbar,
                 #__fynexo_shell__.fnx-is-mobile .fnx-dev-tools::-webkit-scrollbar {
@@ -2814,9 +2821,19 @@
                     flex-shrink: 0;
                     white-space: nowrap;
                 }
+                #__fynexo_shell__.fnx-is-mobile #__fynexo_dev_drawer__ .fnx-pop-btn {
+                    min-height: 30px !important;
+                    padding: 0 10px !important;
+                    font-size: 12px !important;
+                }
+                #__fynexo_shell__.fnx-is-mobile #__fynexo_dev_drawer__ input,
+                #__fynexo_shell__.fnx-is-mobile #__fynexo_dev_drawer__ select {
+                    min-height: 34px !important;
+                    font-size: 13px !important;
+                }
                 #__fynexo_shell__.fnx-is-mobile .fnx-dev-close {
-                    width: 32px;
-                    height: 32px;
+                    width: 34px;
+                    height: 34px;
                     color: var(--fnx-fg);
                 }
 
