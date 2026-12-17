@@ -51,10 +51,11 @@ pub struct WorkspaceSnapshot {
     pub groups: Vec<TabGroup>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct ClosedTabEntry {
     pub title: String,
     pub url: String,
+    #[serde(skip)]
     pub scroll_y: f64,
 }
 
@@ -64,6 +65,8 @@ pub struct TabState {
     pub active_id: usize,
     #[serde(default)]
     pub closed_count: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub closed_tabs: Vec<ClosedTabEntry>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<TabGroup>,
 }
@@ -316,6 +319,7 @@ impl TabManager {
             tabs,
             active_id,
             closed_count: self.closed_tabs.len(),
+            closed_tabs: Vec::new(),
             groups: valid_groups,
         }
     }
@@ -335,10 +339,13 @@ impl TabManager {
     }
 
     pub fn get_state(&self) -> TabState {
+        let mut recent = self.closed_tabs.clone();
+        recent.reverse(); // Newest closed tab first for UI display
         TabState {
             tabs: self.tabs.clone(),
             active_id: self.active_id,
             closed_count: self.closed_tabs.len(),
+            closed_tabs: recent,
             groups: self.groups.clone(),
         }
     }
@@ -722,7 +729,17 @@ impl TabManager {
     }
 
     pub fn reopen_closed_tab(&mut self) -> Option<(String, f64)> {
-        let entry = self.closed_tabs.pop()?;
+        self.reopen_closed_tab_at(0)
+    }
+
+    /// Reopen a closed tab by its 0-based index from newest (`0` = most recently closed).
+    pub fn reopen_closed_tab_at(&mut self, index_from_newest: usize) -> Option<(String, f64)> {
+        let len = self.closed_tabs.len();
+        if len == 0 || index_from_newest >= len {
+            return None;
+        }
+        let vec_idx = len - 1 - index_from_newest;
+        let entry = self.closed_tabs.remove(vec_idx);
         self.counter += 1;
         let id = self.counter;
         for t in &mut self.tabs {
@@ -856,12 +873,32 @@ impl TabManager {
         default_url: &str,
         force_unpin: bool,
     ) -> Result<Option<String>, &'static str> {
+        self.close_tab_inner(id, default_url, force_unpin, true)
+    }
+
+    pub fn remove_tab_without_history(
+        &mut self,
+        id: usize,
+        default_url: &str,
+    ) -> Result<Option<String>, &'static str> {
+        self.close_tab_inner(id, default_url, true, false)
+    }
+
+    fn close_tab_inner(
+        &mut self,
+        id: usize,
+        default_url: &str,
+        force_unpin: bool,
+        record_closed: bool,
+    ) -> Result<Option<String>, &'static str> {
         if let Some(target) = self.tabs.iter().find(|t| t.id == id) {
             if target.pinned && !force_unpin {
                 return Err("Tab is pinned — right-click or tap pin to unpin first");
             }
-            let snapshot = target.clone();
-            self.push_closed(&snapshot);
+            if record_closed {
+                let snapshot = target.clone();
+                self.push_closed(&snapshot);
+            }
         } else {
             return Ok(None);
         }

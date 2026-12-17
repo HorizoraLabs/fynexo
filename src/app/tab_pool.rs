@@ -640,6 +640,41 @@ impl TabPool {
         }
     }
 
+    /// Evicts a single non-visible background tab WebView to free RAM immediately.
+    pub fn evict_tab(&mut self, tid: usize) -> bool {
+        #[cfg(target_os = "android")]
+        {
+            let _ = tid;
+            false
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            self.lru_order.retain(|&x| x != tid);
+            self.last_active_at.remove(&tid);
+            self.runtime_hashes.remove(&tid);
+            self.adblock_gens.remove(&tid);
+            self.ua_hashes.remove(&tid);
+            self.zoom_cache.remove(&tid);
+            #[cfg(target_os = "windows")]
+            self.mem_level_normal.borrow_mut().remove(&tid);
+            if self.visible_tab_id == Some(tid) {
+                self.visible_tab_id = None;
+            }
+            if self.secondary_visible_tab_id == Some(tid) {
+                self.secondary_visible_tab_id = None;
+            }
+            if self.pending_reveal_id() == Some(tid) {
+                self.pending_reveal = None;
+            }
+            if let Some(tv) = self.live_webviews.remove(&tid) {
+                self.recycle_or_drop(tv);
+                true
+            } else {
+                false
+            }
+        }
+    }
+
     /// Keeps only the most recent `hot_limit` tabs at `MemoryUsageLevel::Normal` (hot frame buffer)
     /// when `efficiency_mode` is enabled, cooling older cached WebViews to `MemoryUsageLevel::Low`.
     pub fn apply_memory_tiers(&self, active_id: usize, hot_limit: usize, efficiency_mode: bool) {
@@ -826,5 +861,21 @@ impl TabPool {
     #[cfg(target_os = "windows")]
     pub fn mark_memory_normal(&self, id: usize) {
         self.mem_level_normal.borrow_mut().insert(id, true);
+    }
+
+    pub fn is_memory_normal(&self, id: usize) -> bool {
+        #[cfg(target_os = "windows")]
+        {
+            self.mem_level_normal
+                .borrow()
+                .get(&id)
+                .copied()
+                .unwrap_or(true)
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = id;
+            true
+        }
     }
 }

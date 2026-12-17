@@ -12,7 +12,7 @@ fn assemble_template() -> String {
     } else {
         "desktop"
     };
-    PAGE_BUNDLE.replace("__FNX_PLATFORM__", platform)
+    PAGE_BUNDLE.replace("__FNX_PLATFORM_STR__", platform)
 }
 
 #[derive(Serialize)]
@@ -68,7 +68,7 @@ mod tests {
         let html = assemble_template()
             .replacen("__FNX_SUPABASE_JSON__", "{}", 1)
             .replacen("__FNX_BOOT_JSON__", "{}", 1);
-        assert!(!html.contains("__FNX_PLATFORM__"));
+        assert!(!html.contains("__FNX_PLATFORM_STR__"));
         assert!(!html.contains("__FNX_SUPABASE_JSON__"));
         assert!(!html.contains("__FNX_BOOT_JSON__"));
         assert!(html.contains("window.__FNX_SUPABASE__ = {}"));

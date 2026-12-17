@@ -30,11 +30,35 @@ pub struct VaultEntry {
     pub updated_at: u64,
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(default)]
+pub struct AutofillProfile {
+    pub id: String,
+    pub label: String,
+    pub full_name: String,
+    pub email: String,
+    pub phone: String,
+    pub address: String,
+    pub city: String,
+    pub postal_code: String,
+    pub country: String,
+    pub updated_at: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct AutofillProfileSummary {
+    pub id: String,
+    pub label: String,
+    pub full_name: String,
+    pub email: String,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(default)]
 pub struct PasswordVault {
     pub entries: Vec<VaultEntry>,
     pub never_save_hosts: Vec<String>,
+    pub profiles: Vec<AutofillProfile>,
 }
 
 /// Public summary item sent to the HUD chrome (never includes `password`).
@@ -569,7 +593,7 @@ pub fn normalize_vault_origin_and_host(raw: &str) -> Option<(String, String)> {
     Some((origin, host))
 }
 
-fn is_safe_autofill_url(raw_url: &str) -> bool {
+pub(crate) fn is_safe_autofill_url(raw_url: &str) -> bool {
     let lower = raw_url.trim().to_ascii_lowercase();
     if let Some(rest) = lower.strip_prefix("https://") {
         let authority = rest.split(['/', '\\', '?', '#']).next().unwrap_or("");
@@ -1077,6 +1101,79 @@ impl PasswordVault {
         Some((origin, host, false)) // Brand new login
     }
 
+    pub fn upsert_profile(&mut self, mut profile: AutofillProfile) -> Result<String, String> {
+        profile.label = profile.label.trim().to_string();
+        profile.full_name = profile.full_name.trim().to_string();
+        profile.email = profile.email.trim().to_string();
+        profile.phone = profile.phone.trim().to_string();
+        profile.address = profile.address.trim().to_string();
+        profile.city = profile.city.trim().to_string();
+        profile.postal_code = profile.postal_code.trim().to_string();
+        profile.country = profile.country.trim().to_string();
+        if profile.full_name.is_empty()
+            && profile.email.is_empty()
+            && profile.phone.is_empty()
+            && profile.address.is_empty()
+        {
+            return Err("Enter at least a name, email, phone, or address".to_string());
+        }
+        if profile.label.is_empty() {
+            profile.label = if !profile.full_name.is_empty() {
+                profile.full_name.clone()
+            } else if !profile.email.is_empty() {
+                profile.email.clone()
+            } else {
+                "Profile".to_string()
+            };
+        }
+        let now = now_unix_secs();
+        profile.updated_at = now;
+        let id = if !profile.id.trim().is_empty() {
+            profile.id.trim().to_string()
+        } else {
+            let mut rnd = [0u8; 8];
+            fill_random(&mut rnd);
+            format!(
+                "pf_{:016x}",
+                u64::from_le_bytes(rnd)
+            )
+        };
+        profile.id = id.clone();
+        if let Some(existing) = self.profiles.iter_mut().find(|p| p.id == id) {
+            *existing = profile;
+        } else {
+            self.profiles.insert(0, profile);
+        }
+        self.save()?;
+        Ok(id)
+    }
+
+    pub fn delete_profile(&mut self, id: &str) -> bool {
+        let before = self.profiles.len();
+        self.profiles.retain(|p| p.id != id);
+        let changed = self.profiles.len() != before;
+        if changed {
+            let _ = self.save();
+        }
+        changed
+    }
+
+    pub fn profile_summaries(&self) -> Vec<AutofillProfileSummary> {
+        self.profiles
+            .iter()
+            .map(|p| AutofillProfileSummary {
+                id: p.id.clone(),
+                label: p.label.clone(),
+                full_name: p.full_name.clone(),
+                email: p.email.clone(),
+            })
+            .collect()
+    }
+
+    pub fn get_profile(&self, id: &str) -> Option<&AutofillProfile> {
+        self.profiles.iter().find(|p| p.id == id)
+    }
+
     /// Import Chrome / Edge / Firefox / Bitwarden passwords CSV (RFC 4180).
     pub fn import_csv(&mut self, raw_csv: &str) -> Result<usize, String> {
         let text = raw_csv.strip_prefix('\u{feff}').unwrap_or(raw_csv);
@@ -1296,8 +1393,23 @@ impl PasswordVault {
                 changed += 1;
             }
         }
+        for rp in &remote.profiles {
+            if rp.id.trim().is_empty() {
+                continue;
+            }
+            if let Some(lp) = self.profiles.iter_mut().find(|p| p.id == rp.id) {
+                if rp.updated_at > lp.updated_at {
+                    *lp = rp.clone();
+                    changed += 1;
+                }
+            } else {
+                self.profiles.push(rp.clone());
+                changed += 1;
+            }
+        }
         if changed > 0 {
             self.entries.sort_by_key(|a| std::cmp::Reverse(a.updated_at));
+            self.profiles.sort_by_key(|a| std::cmp::Reverse(a.updated_at));
             let _ = self.save();
         }
         changed
@@ -1410,6 +1522,7 @@ mod tests {
                 updated_at: 0,
             }],
             never_save_hosts: Vec::new(),
+            profiles: Vec::new(),
         };
         let csv = vault.export_csv();
         assert!(csv.contains("'=CMD|' /C calc'!A0"));

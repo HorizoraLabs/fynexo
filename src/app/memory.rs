@@ -1,10 +1,22 @@
 #[derive(Clone, Debug, Default, serde::Serialize)]
+pub struct ProcessMemoryItem {
+    pub pid: u32,
+    pub kind: String,
+    pub mb: f64,
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize)]
 pub struct MemorySnapshot {
     pub host_mb: f64,
     pub webview_mb: f64,
     pub total_mb: f64,
     pub commit_mb: f64,
     pub process_count: usize,
+    pub browser_mb: f64,
+    pub renderer_mb: f64,
+    pub gpu_mb: f64,
+    pub utility_mb: f64,
+    pub processes: Vec<ProcessMemoryItem>,
 }
 
 #[cfg(target_os = "windows")]
@@ -25,7 +37,10 @@ pub fn get_current_process_memory_mb() -> (f64, f64) {
 }
 
 #[cfg(target_os = "windows")]
-pub fn get_process_tree_memory_with_roots(extra_roots: &[u32]) -> MemorySnapshot {
+pub fn get_process_tree_memory_with_kinds(
+    extra_roots: &[u32],
+    pid_kinds: &[(u32, String)],
+) -> MemorySnapshot {
     use std::collections::{HashMap, HashSet, VecDeque};
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -39,6 +54,8 @@ pub fn get_process_tree_memory_with_roots(extra_roots: &[u32]) -> MemorySnapshot
 
     let (host_mb, host_commit) = get_current_process_memory_mb();
     let root_pid = unsafe { GetCurrentProcessId() };
+
+    let kind_map: HashMap<u32, &str> = pid_kinds.iter().map(|(p, k)| (*p, k.as_str())).collect();
 
     let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
     let mut is_wv2: HashSet<u32> = HashSet::new();
@@ -82,10 +99,25 @@ pub fn get_process_tree_memory_with_roots(extra_roots: &[u32]) -> MemorySnapshot
             queue.push_back(pid);
         }
     }
+    for &(pid, _) in pid_kinds {
+        if pid != 0 && visited.insert(pid) {
+            queue.push_back(pid);
+        }
+    }
 
     let mut webview_ws_bytes: u64 = 0;
     let mut webview_commit_bytes: u64 = 0;
     let mut wv_procs: usize = 0;
+    let mut browser_mb: f64 = 0.0;
+    let mut renderer_mb: f64 = 0.0;
+    let mut gpu_mb: f64 = 0.0;
+    let mut utility_mb: f64 = 0.0;
+    let mut processes: Vec<ProcessMemoryItem> = Vec::new();
+    processes.push(ProcessMemoryItem {
+        pid: root_pid,
+        kind: "host".to_string(),
+        mb: (host_mb * 10.0).round() / 10.0,
+    });
 
     while let Some(pid) = queue.pop_front() {
         if let Some(kids) = children.get(&pid) {
@@ -95,7 +127,7 @@ pub fn get_process_tree_memory_with_roots(extra_roots: &[u32]) -> MemorySnapshot
                 }
             }
         }
-        if pid == root_pid || !is_wv2.contains(&pid) {
+        if pid == root_pid || (!is_wv2.contains(&pid) && !kind_map.contains_key(&pid)) {
             continue;
         }
         unsafe {
@@ -107,15 +139,33 @@ pub fn get_process_tree_memory_with_roots(extra_roots: &[u32]) -> MemorySnapshot
                 let mut pmc = PROCESS_MEMORY_COUNTERS::default();
                 let size = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
                 if GetProcessMemoryInfo(handle, &mut pmc, size).is_ok() {
-                    webview_ws_bytes = webview_ws_bytes.saturating_add(pmc.WorkingSetSize as u64);
+                    let ws = pmc.WorkingSetSize as u64;
+                    let mb = (ws as f64) / (1024.0 * 1024.0);
+                    webview_ws_bytes = webview_ws_bytes.saturating_add(ws);
                     webview_commit_bytes =
                         webview_commit_bytes.saturating_add(pmc.PagefileUsage as u64);
                     wv_procs += 1;
+                    let kind = kind_map.get(&pid).copied().unwrap_or("webview");
+                    match kind {
+                        "browser" => browser_mb += mb,
+                        "renderer" => renderer_mb += mb,
+                        "gpu" => gpu_mb += mb,
+                        "utility" | "sandbox" | "plugin" => utility_mb += mb,
+                        _ => utility_mb += mb,
+                    }
+                    processes.push(ProcessMemoryItem {
+                        pid,
+                        kind: kind.to_string(),
+                        mb: (mb * 10.0).round() / 10.0,
+                    });
                 }
                 let _ = CloseHandle(handle);
             }
         }
     }
+
+    processes.sort_by(|a, b| b.mb.partial_cmp(&a.mb).unwrap_or(std::cmp::Ordering::Equal));
+    processes.truncate(16);
 
     let webview_mb = (webview_ws_bytes as f64) / (1024.0 * 1024.0);
     let webview_commit_mb = (webview_commit_bytes as f64) / (1024.0 * 1024.0);
@@ -126,7 +176,17 @@ pub fn get_process_tree_memory_with_roots(extra_roots: &[u32]) -> MemorySnapshot
         total_mb: host_mb + webview_mb,
         commit_mb: host_commit + webview_commit_mb,
         process_count: 1 + wv_procs,
+        browser_mb,
+        renderer_mb,
+        gpu_mb,
+        utility_mb,
+        processes,
     }
+}
+
+#[cfg(target_os = "windows")]
+pub fn get_process_tree_memory_with_roots(extra_roots: &[u32]) -> MemorySnapshot {
+    get_process_tree_memory_with_kinds(extra_roots, &[])
 }
 
 #[cfg(target_os = "windows")]
@@ -160,7 +220,10 @@ pub fn get_current_process_memory_mb() -> (f64, f64) {
 }
 
 #[cfg(any(target_os = "android", target_os = "linux"))]
-pub fn get_process_tree_memory_with_roots(_extra_roots: &[u32]) -> MemorySnapshot {
+pub fn get_process_tree_memory_with_kinds(
+    _extra_roots: &[u32],
+    _pid_kinds: &[(u32, String)],
+) -> MemorySnapshot {
     let (host_mb, commit_mb) = get_current_process_memory_mb();
     MemorySnapshot {
         host_mb,
@@ -168,7 +231,13 @@ pub fn get_process_tree_memory_with_roots(_extra_roots: &[u32]) -> MemorySnapsho
         total_mb: host_mb,
         commit_mb,
         process_count: 1,
+        ..Default::default()
     }
+}
+
+#[cfg(any(target_os = "android", target_os = "linux"))]
+pub fn get_process_tree_memory_with_roots(extra_roots: &[u32]) -> MemorySnapshot {
+    get_process_tree_memory_with_kinds(extra_roots, &[])
 }
 
 #[cfg(any(target_os = "android", target_os = "linux"))]
@@ -179,6 +248,14 @@ pub fn get_process_tree_memory() -> MemorySnapshot {
 #[cfg(not(any(target_os = "windows", target_os = "android", target_os = "linux")))]
 pub fn get_current_process_memory_mb() -> (f64, f64) {
     (0.0, 0.0)
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "android", target_os = "linux")))]
+pub fn get_process_tree_memory_with_kinds(
+    _extra_roots: &[u32],
+    _pid_kinds: &[(u32, String)],
+) -> MemorySnapshot {
+    MemorySnapshot::default()
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "android", target_os = "linux")))]

@@ -750,7 +750,11 @@ pub fn record_blocked_for_page(page_host: &str, req_host: &str, reason: &str) {
         .to_ascii_lowercase()
         .trim_start_matches("www.")
         .to_string();
-    if page.is_empty() || target.is_empty() || page == "localhost" || page.starts_with("fynexo.") {
+    if page.is_empty()
+        || target.is_empty()
+        || page.starts_with("fynexo.")
+        || is_local_dev_host(&page)
+    {
         return;
     }
     let seq = PAGE_BLOCKED_SEQ.fetch_add(1, Ordering::Relaxed);
@@ -1225,7 +1229,7 @@ pub fn cosmetic_css_for_host(raw_host: &str) -> String {
         .trim_start_matches("www.")
         .trim_end_matches('.')
         .to_string();
-    if clean.is_empty() || clean == "localhost" || clean.starts_with("fynexo.") {
+    if clean.is_empty() || clean.starts_with("fynexo.") || is_local_dev_host(&clean) {
         return String::new();
     }
     let Some(snap) = DYNAMIC_ADBLOCK.read().ok().map(|g| Arc::clone(&*g)) else {
@@ -1469,12 +1473,40 @@ fn matches_domain_set(lower_host: &str, set: &HashSet<String>) -> bool {
     false
 }
 
+pub fn is_local_dev_host(raw_host: &str) -> bool {
+    let h = raw_host.trim().trim_end_matches('.').to_ascii_lowercase();
+    if h.is_empty() || h == "fynexo.localhost" {
+        return false;
+    }
+    if h == "localhost"
+        || h == "0.0.0.0"
+        || h == "::1"
+        || h == "[::1]"
+        || h.ends_with(".localhost")
+        || h.ends_with(".local")
+        || h.ends_with(".test")
+    {
+        return true;
+    }
+    if h.starts_with("127.") || h.starts_with("10.") || h.starts_with("192.168.") {
+        return true;
+    }
+    if let Some(rest) = h.strip_prefix("172.") {
+        if let Some(second) = rest.split('.').next().and_then(|s| s.parse::<u8>().ok()) {
+            if (16..=31).contains(&second) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// Hierarchical domain lookup checking whitelist first, then static + custom blocklists.
 /// When `page_host` is `Some(host)`, whitelist evaluation is scoped strictly to that tab's
 /// host rather than the process-wide `active_page_host`, eliminating cross-tab/cross-window
 /// whitelist races.
 pub fn is_blocked_host_for_page(host: &str, page_host: Option<&str>) -> bool {
-    if host.is_empty() || host.starts_with("fynexo.") || host == "localhost" {
+    if host.is_empty() || host.starts_with("fynexo.") || is_local_dev_host(host) {
         return false;
     }
 
@@ -1710,7 +1742,7 @@ fn is_safe_third_party_host(lower_host: &str) -> bool {
 /// Returns true when `page_host` is exempt from adblock (internal/localhost or user whitelist).
 pub fn is_page_whitelisted(page_host: &str) -> bool {
     let clean = page_host.trim().to_ascii_lowercase();
-    if clean.is_empty() || clean == "localhost" || clean == "127.0.0.1" || clean.starts_with("fynexo.") {
+    if clean.is_empty() || clean.starts_with("fynexo.") || is_local_dev_host(&clean) {
         return true;
     }
     if let Ok(guard) = DYNAMIC_ADBLOCK.read() {
@@ -1723,7 +1755,7 @@ pub fn is_page_whitelisted(page_host: &str) -> bool {
 /// Returns true when `page_host` is trusted to open popups / new windows freely.
 pub fn is_popup_allowed_for_host(page_host: &str) -> bool {
     let clean = page_host.trim().to_ascii_lowercase();
-    if clean.is_empty() || clean == "localhost" || clean == "127.0.0.1" || clean.starts_with("fynexo.") {
+    if clean.is_empty() || clean.starts_with("fynexo.") || is_local_dev_host(&clean) {
         return true;
     }
     if let Ok(guard) = DYNAMIC_ADBLOCK.read() {
@@ -1737,7 +1769,7 @@ pub fn is_popup_allowed_for_host(page_host: &str) -> bool {
 /// Returns true when `host` is in the user's Site Blacklist (completely inaccessible).
 pub fn is_site_blacklisted(host: &str) -> bool {
     let clean = host.trim().to_ascii_lowercase();
-    if clean.is_empty() || clean == "localhost" || clean == "127.0.0.1" || clean.starts_with("fynexo.") {
+    if clean.is_empty() || clean.starts_with("fynexo.") || is_local_dev_host(&clean) {
         return false;
     }
     if let Ok(guard) = DYNAMIC_ADBLOCK.read() {
@@ -1781,9 +1813,8 @@ pub fn should_block_third_party_subresource(url: &str, page_host: &str) -> bool 
     }
     let page_lower = page_host.trim().to_ascii_lowercase();
     if page_lower.is_empty()
-        || page_lower == "localhost"
-        || page_lower == "127.0.0.1"
         || page_lower.starts_with("fynexo.")
+        || is_local_dev_host(&page_lower)
     {
         return false;
     }
@@ -1792,9 +1823,8 @@ pub fn should_block_third_party_subresource(url: &str, page_host: &str) -> bool 
     };
     let req_lower = req_host.to_ascii_lowercase();
     if req_lower.is_empty()
-        || req_lower == "localhost"
-        || req_lower == "127.0.0.1"
         || req_lower.starts_with("fynexo.")
+        || is_local_dev_host(&req_lower)
     {
         return false;
     }
@@ -1951,9 +1981,8 @@ pub fn attach_windows_adblock(
                 };
                 let req_lower = raw_req_host.to_ascii_lowercase();
                 if req_lower.is_empty()
-                    || req_lower == "localhost"
-                    || req_lower == "127.0.0.1"
                     || req_lower.starts_with("fynexo.")
+                    || is_local_dev_host(&req_lower)
                 {
                     return Ok(());
                 }
@@ -2028,9 +2057,8 @@ pub fn attach_windows_adblock(
                 }
 
                 let page_is_internal = tab_host.is_empty()
-                    || tab_host == "localhost"
-                    || tab_host == "127.0.0.1"
-                    || tab_host.starts_with("fynexo.");
+                    || tab_host.starts_with("fynexo.")
+                    || is_local_dev_host(&tab_host);
                 let is_whitelisted = if let Some(ref s) = dyn_snap {
                     !s.whitelisted.is_empty()
                         && (matches_domain_set(&tab_host, &s.whitelisted)

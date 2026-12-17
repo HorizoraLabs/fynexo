@@ -86,7 +86,7 @@ fn baked_parts() -> &'static (String, String) {
         } else {
             "desktop"
         };
-        let assembled = PAGE_BUNDLE.replace("__FNX_PLATFORM__", platform);
+        let assembled = PAGE_BUNDLE.replace("__FNX_PLATFORM_STR__", platform);
         match assembled.split_once("__FNX_BOOT_JSON__") {
             Some((p, s)) => (p.to_string(), s.to_string()),
             None => (assembled, String::new()),
@@ -145,7 +145,7 @@ mod tests {
             false,
             false,
         );
-        assert!(!html.contains("__FNX_PLATFORM__"));
+        assert!(!html.contains("__FNX_PLATFORM_STR__"));
         assert!(!html.contains("__FNX_BOOT_JSON__"));
         assert!(html.contains("\"reason\":\"gambling\""));
         assert!(html.contains("\"host\":\"casino.example\""));

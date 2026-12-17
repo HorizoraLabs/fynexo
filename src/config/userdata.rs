@@ -778,6 +778,102 @@ impl UserData {
         true
     }
 
+    pub fn reorder_bookmark_relative(
+        &mut self,
+        from_url: &str,
+        to_url: &str,
+        after: bool,
+    ) -> bool {
+        let from_key = normalize_url_key(from_url);
+        let to_key = normalize_url_key(to_url);
+        if from_key.eq_ignore_ascii_case(to_key) {
+            return false;
+        }
+        let Some(from_idx) = self
+            .bookmarks
+            .iter()
+            .position(|b| normalize_url_key(&b.url).eq_ignore_ascii_case(from_key))
+        else {
+            return false;
+        };
+        let item = self.bookmarks.remove(from_idx);
+        let Some(to_idx) = self
+            .bookmarks
+            .iter()
+            .position(|b| normalize_url_key(&b.url).eq_ignore_ascii_case(to_key))
+        else {
+            self.bookmarks.insert(from_idx.min(self.bookmarks.len()), item);
+            return false;
+        };
+        let insert_at = if after {
+            (to_idx + 1).min(self.bookmarks.len())
+        } else {
+            to_idx.min(self.bookmarks.len())
+        };
+        self.bookmarks.insert(insert_at, item);
+        self.save_shortcuts();
+        true
+    }
+
+    pub fn group_bookmarks_into_folder(&mut self, urls: &[String], folder: &str) -> bool {
+        let clean = sanitize_folder_name(folder);
+        if clean.is_empty() || urls.is_empty() {
+            return false;
+        }
+        let mut changed = false;
+        for b in &mut self.bookmarks {
+            let bk = normalize_url_key(&b.url);
+            if urls
+                .iter()
+                .any(|u| normalize_url_key(u).eq_ignore_ascii_case(bk))
+                && b.folder != clean
+            {
+                b.folder = clean.clone();
+                changed = true;
+            }
+        }
+        if changed {
+            self.save_shortcuts();
+        }
+        changed
+    }
+
+    pub fn rename_bookmark_folder(&mut self, old_folder: &str, new_folder: &str) -> bool {
+        let old_clean = sanitize_folder_name(old_folder);
+        if old_clean.is_empty() {
+            return false;
+        }
+        let new_clean = sanitize_folder_name(new_folder);
+        if old_clean == new_clean {
+            return false;
+        }
+        let mut changed = false;
+        for b in &mut self.bookmarks {
+            if b.folder.trim() == old_clean {
+                b.folder = new_clean.clone();
+                changed = true;
+            }
+        }
+        if changed {
+            self.save_shortcuts();
+        }
+        changed
+    }
+
+    pub fn delete_bookmark_folder(&mut self, folder: &str) -> usize {
+        let clean = sanitize_folder_name(folder);
+        if clean.is_empty() {
+            return 0;
+        }
+        let before = self.bookmarks.len();
+        self.bookmarks.retain(|b| b.folder.trim() != clean);
+        let removed = before.saturating_sub(self.bookmarks.len());
+        if removed > 0 {
+            self.save_shortcuts();
+        }
+        removed
+    }
+
     pub fn record_visit(&mut self, title: &str, url: &str) -> bool {
         let trimmed_url = url.trim();
         if trimmed_url.is_empty()

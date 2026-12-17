@@ -524,6 +524,38 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
         "GET_RESOURCE_USAGE" => {
             let _ = proxy.send_event(UserEvent::RequestResourceUsage(source_win_id));
         }
+        "LIST_WINDOWS" => {
+            let _ = proxy.send_event(UserEvent::ListOtherWindows {
+                win_id: source_win_id,
+            });
+        }
+        "MOVE_TAB_TO_WINDOW" => {
+            if let (Some(tab_id), Some(to_win_id)) =
+                (val["id"].as_u64(), val["target_win_id"].as_u64())
+            {
+                let _ = proxy.send_event(UserEvent::MoveTabToWindow {
+                    from_win_id: source_win_id,
+                    tab_id: tab_id as usize,
+                    to_win_id: to_win_id as usize,
+                });
+            }
+        }
+        "SLEEP_TAB" => {
+            if let Some(tab_id) = val["id"].as_u64() {
+                let _ = proxy.send_event(UserEvent::SleepTab {
+                    win_id: source_win_id,
+                    tab_id: tab_id as usize,
+                });
+            }
+        }
+        "GET_TAB_PREVIEW" => {
+            if let Some(id) = val["id"].as_u64() {
+                let _ = proxy.send_event(UserEvent::RequestTabPreview {
+                    win_id: source_win_id,
+                    tab_id: id as usize,
+                });
+            }
+        }
         "FORCE_TRIM_MEMORY" => {
             let _ = proxy.send_event(UserEvent::TrimWorkingSet(source_win_id));
         }
@@ -711,9 +743,10 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             }
         }
         "REOPEN_CLOSED_TAB" => {
+            let idx = val["index"].as_u64().unwrap_or(0) as usize;
             let reopened = {
                 let mut tm = tab_manager.lock_safe();
-                tm.reopen_closed_tab()
+                tm.reopen_closed_tab_at(idx)
                     .map(|(url, _scroll_y)| (tm.active_id, url))
             };
             if let Some((next_id, url)) = reopened {
@@ -883,31 +916,30 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             });
         }
         "SET_ZOOM" => {
-            let active_url_opt = {
+            let is_global = val["global"].as_bool().unwrap_or(false);
+            let (active_url_opt, is_private_ctx) = {
                 let tm = tab_manager.lock_safe();
                 let u = tm.active_url();
-                if u.is_empty() { None } else { Some(u) }
+                let priv_ctx = tm.is_incognito() || tm.is_tab_private_ephemeral(tm.active_id);
+                (if u.is_empty() { None } else { Some(u) }, priv_ctx)
             };
-            let (new_zoom, zh) = {
+            let (new_zoom, host_opt, persisted, zh) = {
                 let mut locked = app_state.lock_safe();
-                // Check if the active site has an explicit per-site zoom override so zooming affects the active tab.
-                let matched_override_key: Option<String> = active_url_opt.as_deref().and_then(|u| {
-                    let lower = u.trim().to_ascii_lowercase();
-                    let rest = lower
-                        .strip_prefix("https://")
-                        .or_else(|| lower.strip_prefix("http://"))?;
-                    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-                    let host_port = authority.rsplit('@').next().unwrap_or(authority);
-                    let host = host_port.split(':').next().unwrap_or("");
+                let priv_all = is_private_ctx || locked.config.incognito;
+                let active_host: Option<String> = if is_global {
+                    None
+                } else {
+                    active_url_opt
+                        .as_deref()
+                        .and_then(super::super::webview::site_override_key_for_url)
+                };
+                let matched_override_key: Option<String> = active_host.as_ref().and_then(|host| {
                     locked
                         .config
                         .site_overrides
-                        .iter()
-                        .find(|(k, v)| {
-                            v.zoom.is_some()
-                                && (k.eq_ignore_ascii_case(host_port) || k.eq_ignore_ascii_case(host))
-                        })
-                        .map(|(k, _)| k.clone())
+                        .keys()
+                        .find(|k| k.eq_ignore_ascii_case(host))
+                        .cloned()
                 });
                 let base_zoom = matched_override_key
                     .as_ref()
@@ -919,26 +951,59 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 } else if let Some(delta) = val["delta"].as_f64() {
                     base_zoom + delta
                 } else {
-                    1.0
+                    locked.config.default_zoom
                 };
                 let clamped = ((target * 100.0).round() / 100.0).clamp(0.5, 2.5);
-                if let Some(ref ov_key) = matched_override_key {
-                    if let Some(ov) = locked.config.site_overrides.get_mut(ov_key) {
-                        ov.zoom = Some(clamped);
+                let mut saved = false;
+                if let Some(ref host) = active_host {
+                    if !priv_all {
+                        let key = matched_override_key.unwrap_or_else(|| host.clone());
+                        if (clamped - locked.config.default_zoom).abs() < 0.005 {
+                            if let Some(ov) = locked.config.site_overrides.get_mut(&key) {
+                                ov.zoom = None;
+                                if ov.dark_mode.is_empty()
+                                    && !ov.super_copy
+                                    && ov.media_rate.is_none()
+                                {
+                                    locked.config.site_overrides.remove(&key);
+                                }
+                            }
+                        } else {
+                            let ov = locked.config.site_overrides.entry(key).or_default();
+                            ov.zoom = Some(clamped);
+                        }
+                        locked.config.save();
+                        locked.config_mtime = AppConfig::mtime();
+                        saved = true;
                     }
                 } else {
                     locked.config.default_zoom = clamped;
+                    locked.config.save();
+                    locked.config_mtime = AppConfig::mtime();
+                    saved = true;
                 }
-                locked.config.save();
-                locked.config_mtime = AppConfig::mtime();
-                (clamped, is_zh_lang(&locked.config.language))
+                (clamped, active_host, saved, is_zh_lang(&locked.config.language))
             };
             let _ = proxy.send_event(UserEvent::ApplyZoom(new_zoom));
-            let _ = proxy.send_event(UserEvent::SyncConfig);
-            let _ = proxy.send_event(UserEvent::Toast(if zh {
-                format!("缩放：{}%", (new_zoom * 100.0).round() as i32)
-            } else {
-                format!("Zoom: {}%", (new_zoom * 100.0).round() as i32)
+            if persisted {
+                let _ = proxy.send_event(UserEvent::SyncConfig);
+            }
+            let pct = (new_zoom * 100.0).round() as i32;
+            let _ = proxy.send_event(UserEvent::Toast(match host_opt {
+                Some(h) => {
+                    if zh {
+                        format!("{} 缩放：{}%", h, pct)
+                    } else {
+                        format!("{} zoom: {}%", h, pct)
+                    }
+                }
+                None => {
+                    if zh {
+                        format!("默认缩放：{}%", pct)
+                    } else {
+                        format!("Default zoom: {}%", pct)
+                    }
+                }
             }));
         }
         "CLEAR_SITE_DATA" => {
@@ -1006,7 +1071,51 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             let _ = proxy.send_event(UserEvent::Reload(source_win_id));
         }
         "OPEN_DEVTOOLS" => {
-            let _ = proxy.send_event(UserEvent::OpenDevtools(source_win_id));
+            let force_open = val["force_open"].as_bool().unwrap_or(false);
+            let force_window = val["force_window"].as_bool().unwrap_or(false);
+            let _ = proxy.send_event(UserEvent::OpenDevtools {
+                win_id: source_win_id,
+                force_open,
+                force_window,
+            });
+        }
+        "CLOSE_DEVTOOLS" => {
+            let _ = proxy.send_event(UserEvent::CloseDevtools(source_win_id));
+        }
+        "SET_DEVTOOLS_DOCK" => {
+            if let Some(side) = val["side"].as_str() {
+                let norm = AppConfig::normalize_devtools_dock_side(side).to_string();
+                {
+                    let mut st = app_state.lock_safe();
+                    st.config.devtools_dock_side = norm.clone();
+                    st.config.save();
+                }
+                let _ = proxy.send_event(UserEvent::SetDevtoolsDock {
+                    win_id: source_win_id,
+                    side: norm,
+                });
+            }
+        }
+        "SET_DEVTOOLS_RATIO" => {
+            if let Some(r) = val["ratio"].as_f64() {
+                if r.is_finite() {
+                    let clamped = r.clamp(0.20, 0.72);
+                    let commit = val["commit"].as_bool().unwrap_or(false);
+                    let _ = proxy.send_event(UserEvent::SetDevtoolsRatio {
+                        win_id: source_win_id,
+                        ratio: clamped,
+                        commit,
+                    });
+                }
+            }
+        }
+        "DETACH_DEVTOOLS" => {
+            let _ = proxy.send_event(UserEvent::CloseDevtools(source_win_id));
+            let _ = proxy.send_event(UserEvent::OpenDevtools {
+                win_id: source_win_id,
+                force_open: true,
+                force_window: true,
+            });
         }
         "RELOAD_TAB" => {
             if let Some(id) = val["id"].as_u64() {

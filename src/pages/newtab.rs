@@ -10,7 +10,7 @@ fn assemble_template() -> String {
     } else {
         "desktop"
     };
-    PAGE_BUNDLE.replace("__FNX_PLATFORM__", platform)
+    PAGE_BUNDLE.replace("__FNX_PLATFORM_STR__", platform)
 }
 
 fn baked_parts() -> &'static (String, String) {
@@ -42,7 +42,7 @@ mod tests {
     #[test]
     fn newtab_template_replaces_placeholder_cleanly() {
         let html = newtab_html_from_json("{}");
-        assert!(!html.contains("__FNX_PLATFORM__"));
+        assert!(!html.contains("__FNX_PLATFORM_STR__"));
         assert!(!html.contains("__FNX_BOOT_JSON__"));
         assert!(html.contains("window.__FNX_BOOT__ = {}"));
     }

@@ -358,6 +358,79 @@ pub fn capture_page_screenshot(
     }
 }
 
+/// Capture a lightweight JPEG preview of a live WebView tab for the hover preview card.
+/// Base64 encoding runs off the UI thread so tab hovering never stalls painting.
+#[cfg(target_os = "windows")]
+pub fn capture_tab_preview_jpeg(
+    webview: &wry::WebView,
+    win_id: usize,
+    tab_id: usize,
+    proxy: EventLoopProxy<UserEvent>,
+) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG;
+    use webview2_com::CapturePreviewCompletedHandler;
+    use windows::Win32::System::Com::STREAM_SEEK_SET;
+    use windows::Win32::UI::Shell::SHCreateMemStream;
+    use wry::WebViewExtWindows;
+
+    let Some(stream) = (unsafe { SHCreateMemStream(None) }) else {
+        return;
+    };
+
+    let stream_for_cb = stream.clone();
+    let handler = CapturePreviewCompletedHandler::create(Box::new(move |hr| {
+        if hr.is_err() {
+            return Ok(());
+        }
+        let mut jpg_bytes: Vec<u8> = Vec::with_capacity(64 * 1024);
+        unsafe {
+            let mut new_pos: u64 = 0;
+            let _ = stream_for_cb.Seek(0, STREAM_SEEK_SET, Some(&mut new_pos));
+            let mut buf = [0u8; 16384];
+            loop {
+                let mut read: u32 = 0;
+                let _ = stream_for_cb.Read(
+                    buf.as_mut_ptr().cast(),
+                    buf.len() as u32,
+                    Some(&mut read),
+                );
+                if read == 0 {
+                    break;
+                }
+                jpg_bytes.extend_from_slice(&buf[..read as usize]);
+                if jpg_bytes.len() > 2 * 1024 * 1024 {
+                    return Ok(());
+                }
+            }
+        }
+        if jpg_bytes.is_empty() {
+            return Ok(());
+        }
+        let proxy_bg = proxy.clone();
+        std::thread::spawn(move || {
+            let data_url = format!(
+                "data:image/jpeg;base64,{}",
+                crate::app::sync::base64_encode(&jpg_bytes)
+            );
+            let _ = proxy_bg.send_event(UserEvent::TabPreviewCaptured {
+                win_id,
+                tab_id,
+                data_url,
+            });
+        });
+        Ok(())
+    }));
+
+    let core = webview.webview();
+    unsafe {
+        let _ = core.CapturePreview(
+            COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG,
+            &stream,
+            &handler,
+        );
+    }
+}
+
 #[cfg(target_os = "android")]
 fn android_bridge_call_script(method: &str, arg1_js: &str, arg2_js: &str, direct_fallback: &str) -> String {
     let tok = serde_json::to_string(super::security::bridge_token()).unwrap_or_else(|_| "\"\"".to_string());

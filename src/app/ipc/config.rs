@@ -133,11 +133,91 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             if let (Some(from_url), Some(to_url)) =
                 (val["from_url"].as_str(), val["to_url"].as_str())
             {
+                let pos = val["position"].as_str();
                 let mut locked = app_state.lock_safe();
-                if locked.userdata.reorder_bookmark(from_url, to_url) {
+                let changed = match pos {
+                    Some("before") => locked
+                        .userdata
+                        .reorder_bookmark_relative(from_url, to_url, false),
+                    Some("after") => locked
+                        .userdata
+                        .reorder_bookmark_relative(from_url, to_url, true),
+                    _ => locked.userdata.reorder_bookmark(from_url, to_url),
+                };
+                if changed {
                     locked.shortcuts_mtime = UserData::shortcuts_mtime();
                     drop(locked);
                     let _ = proxy.send_event(UserEvent::SyncConfig);
+                }
+            }
+        }
+        "GROUP_BOOKMARKS" => {
+            let folder = val["folder"].as_str().unwrap_or("").trim();
+            let urls: Vec<String> = val["urls"]
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if !folder.is_empty() && !urls.is_empty() {
+                let mut locked = app_state.lock_safe();
+                let zh = is_zh_lang(&locked.config.language);
+                if locked.userdata.group_bookmarks_into_folder(&urls, folder) {
+                    locked.shortcuts_mtime = UserData::shortcuts_mtime();
+                    locked.sync_dirty_since = Some(std::time::Instant::now());
+                    drop(locked);
+                    let _ = proxy.send_event(UserEvent::SyncConfig);
+                    let _ = proxy.send_event(UserEvent::Toast(if zh {
+                        format!("已创建分组「{}」", folder)
+                    } else {
+                        format!("Created folder \"{}\"", folder)
+                    }));
+                }
+            }
+        }
+        "RENAME_BOOKMARK_FOLDER" => {
+            let old_name = val["old_name"].as_str().unwrap_or("").trim();
+            let new_name = val["new_name"].as_str().unwrap_or("").trim();
+            if !old_name.is_empty() {
+                let mut locked = app_state.lock_safe();
+                let zh = is_zh_lang(&locked.config.language);
+                if locked.userdata.rename_bookmark_folder(old_name, new_name) {
+                    locked.shortcuts_mtime = UserData::shortcuts_mtime();
+                    locked.sync_dirty_since = Some(std::time::Instant::now());
+                    drop(locked);
+                    let _ = proxy.send_event(UserEvent::SyncConfig);
+                    let _ = proxy.send_event(UserEvent::Toast(if new_name.is_empty() {
+                        if zh {
+                            format!("已解散分组「{}」", old_name)
+                        } else {
+                            format!("Ungrouped folder \"{}\"", old_name)
+                        }
+                    } else if zh {
+                        format!("已重命名为「{}」", new_name)
+                    } else {
+                        format!("Renamed folder to \"{}\"", new_name)
+                    }));
+                }
+            }
+        }
+        "DELETE_BOOKMARK_FOLDER" => {
+            let folder = val["folder"].as_str().unwrap_or("").trim();
+            if !folder.is_empty() {
+                let mut locked = app_state.lock_safe();
+                let zh = is_zh_lang(&locked.config.language);
+                let removed = locked.userdata.delete_bookmark_folder(folder);
+                if removed > 0 {
+                    locked.shortcuts_mtime = UserData::shortcuts_mtime();
+                    locked.sync_dirty_since = Some(std::time::Instant::now());
+                    drop(locked);
+                    let _ = proxy.send_event(UserEvent::SyncConfig);
+                    let _ = proxy.send_event(UserEvent::Toast(if zh {
+                        format!("已删除分组「{}」（{} 个书签）", folder, removed)
+                    } else {
+                        format!("Deleted folder \"{}\" ({} bookmarks)", folder, removed)
+                    }));
                 }
             }
         }
@@ -996,14 +1076,16 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 }
                 #[cfg(target_os = "android")]
                 {
-                    let _ = fname;
+                    let dl_id = val["id"].as_u64().unwrap_or(0);
+                    let fname_js = serde_json::to_string(fname)
+                        .unwrap_or_else(|_| "\"\"".to_string());
                     let tok = serde_json::to_string(super::super::security::bridge_token())
                         .unwrap_or_else(|_| "\"\"".to_string());
                     let _ = proxy.send_event(UserEvent::EvalScript {
                         win_id: 1,
                         script: format!(
-                            "if(typeof window.__fynexo_android_call__==='function'){{window.__fynexo_android_call__('openDownloads',null,null,{0});}}else if(window.__fynexo_android__&&typeof window.__fynexo_android__.openDownloads==='function'){{window.__fynexo_android__.openDownloads({0});}}",
-                            tok
+                            "if(typeof window.__fynexo_android_call__==='function'){{window.__fynexo_android_call__('openDownloadFile',{0},{1},{2});}}else if(window.__fynexo_android__&&typeof window.__fynexo_android__.openDownloadFile==='function'){{window.__fynexo_android__.openDownloadFile({0},{1},{2});}}else if(window.__fynexo_android__&&typeof window.__fynexo_android__.openDownloads==='function'){{window.__fynexo_android__.openDownloads({2});}}",
+                            dl_id, fname_js, tok
                         ),
                     });
                 }
@@ -1283,19 +1365,21 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             }
         }
         "VAULT_LIST" => {
-            let (entries_json, never_json) = {
+            let (entries_json, never_json, profiles_json) = {
                 let st = app_state.lock_safe();
                 (
                     serde_json::to_string(&st.vault.entries).unwrap_or_else(|_| "[]".to_string()),
                     serde_json::to_string(&st.vault.never_save_hosts)
+                        .unwrap_or_else(|_| "[]".to_string()),
+                    serde_json::to_string(&st.vault.profiles)
                         .unwrap_or_else(|_| "[]".to_string()),
                 )
             };
             let _ = proxy.send_event(UserEvent::EvalInternalScript {
                 win_id: ctx.source_win_id,
                 script: format!(
-                    "window.__fynexo_on_vault_list__ && window.__fynexo_on_vault_list__({}, {});",
-                    entries_json, never_json
+                    "window.__fynexo_on_vault_list__ && window.__fynexo_on_vault_list__({}, {}, {});",
+                    entries_json, never_json, profiles_json
                 ),
             });
         }
@@ -1502,6 +1586,163 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 host,
                 matches,
             });
+        }
+        "AUTOFILL_PROFILE_UPSERT" => {
+            let profile = crate::config::AutofillProfile {
+                id: val["id"].as_str().unwrap_or("").to_string(),
+                label: val["label"].as_str().unwrap_or("").to_string(),
+                full_name: val["full_name"].as_str().unwrap_or("").to_string(),
+                email: val["email"].as_str().unwrap_or("").to_string(),
+                phone: val["phone"].as_str().unwrap_or("").to_string(),
+                address: val["address"].as_str().unwrap_or("").to_string(),
+                city: val["city"].as_str().unwrap_or("").to_string(),
+                postal_code: val["postal_code"].as_str().unwrap_or("").to_string(),
+                country: val["country"].as_str().unwrap_or("").to_string(),
+                updated_at: 0,
+            };
+            let (res, entries_json, never_json, profiles_json, zh) = {
+                let mut st = app_state.lock_safe();
+                let zh = is_zh_lang(&st.config.language);
+                let r = st.vault.upsert_profile(profile);
+                if r.is_ok() && st.config.sync_vault {
+                    st.sync_dirty_since = Some(std::time::Instant::now());
+                }
+                (
+                    r,
+                    serde_json::to_string(&st.vault.entries).unwrap_or_else(|_| "[]".to_string()),
+                    serde_json::to_string(&st.vault.never_save_hosts)
+                        .unwrap_or_else(|_| "[]".to_string()),
+                    serde_json::to_string(&st.vault.profiles).unwrap_or_else(|_| "[]".to_string()),
+                    zh,
+                )
+            };
+            match res {
+                Ok(_) => {
+                    let _ = proxy.send_event(UserEvent::EvalInternalScript {
+                        win_id: ctx.source_win_id,
+                        script: format!(
+                            "window.__fynexo_on_vault_list__ && window.__fynexo_on_vault_list__({}, {}, {});",
+                            entries_json, never_json, profiles_json
+                        ),
+                    });
+                    let _ = proxy.send_event(UserEvent::Toast(if zh {
+                        "已加密保存个人资料".to_string()
+                    } else {
+                        "Saved encrypted autofill profile".to_string()
+                    }));
+                }
+                Err(e) => {
+                    let _ = proxy.send_event(UserEvent::Toast(if zh {
+                        format!("保存失败：{}", e)
+                    } else {
+                        format!("Save failed: {}", e)
+                    }));
+                }
+            }
+        }
+        "AUTOFILL_PROFILE_DELETE" => {
+            if let Some(id) = val["id"].as_str() {
+                let (deleted, entries_json, never_json, profiles_json, zh) = {
+                    let mut st = app_state.lock_safe();
+                    let zh = is_zh_lang(&st.config.language);
+                    let d = st.vault.delete_profile(id);
+                    if d && st.config.sync_vault {
+                        st.sync_dirty_since = Some(std::time::Instant::now());
+                    }
+                    (
+                        d,
+                        serde_json::to_string(&st.vault.entries)
+                            .unwrap_or_else(|_| "[]".to_string()),
+                        serde_json::to_string(&st.vault.never_save_hosts)
+                            .unwrap_or_else(|_| "[]".to_string()),
+                        serde_json::to_string(&st.vault.profiles)
+                            .unwrap_or_else(|_| "[]".to_string()),
+                        zh,
+                    )
+                };
+                if deleted {
+                    let _ = proxy.send_event(UserEvent::EvalInternalScript {
+                        win_id: ctx.source_win_id,
+                        script: format!(
+                            "window.__fynexo_on_vault_list__ && window.__fynexo_on_vault_list__({}, {}, {});",
+                            entries_json, never_json, profiles_json
+                        ),
+                    });
+                    let _ = proxy.send_event(UserEvent::Toast(if zh {
+                        "已删除个人资料".to_string()
+                    } else {
+                        "Autofill profile deleted".to_string()
+                    }));
+                }
+            }
+        }
+        "AUTOFILL_QUERY_PROFILES" => {
+            let (is_active_tab, is_private, active_url) = {
+                let tm = ctx.tab_manager.lock_safe();
+                let active_ok = ctx.source_tab_id == 0 || ctx.source_tab_id == tm.active_id;
+                let tid = if ctx.source_tab_id == 0 {
+                    tm.active_id
+                } else {
+                    ctx.source_tab_id
+                };
+                let priv_ctx = tm.is_incognito() || tm.is_tab_private_ephemeral(tid);
+                let u = tm
+                    .tabs
+                    .iter()
+                    .find(|t| t.id == tm.active_id)
+                    .map(|t| t.url.clone())
+                    .unwrap_or_default();
+                (active_ok, priv_ctx, u)
+            };
+            if !is_active_tab || is_private || !crate::config::is_safe_autofill_url(&active_url) {
+                return true;
+            }
+            let profiles = {
+                let st = app_state.lock_safe();
+                if st.config.general_autofill && !st.config.incognito {
+                    st.vault.profile_summaries()
+                } else {
+                    Vec::new()
+                }
+            };
+            if !profiles.is_empty() {
+                let _ = proxy.send_event(UserEvent::AutofillProfileMatches {
+                    win_id: ctx.source_win_id,
+                    profiles,
+                });
+            }
+        }
+        "AUTOFILL_FILL_PROFILE" => {
+            if let Some(id) = val["id"].as_str() {
+                let (is_private, active_url) = {
+                    let tm = ctx.tab_manager.lock_safe();
+                    let priv_ctx = tm.is_incognito() || tm.is_tab_private_ephemeral(tm.active_id);
+                    let u = tm
+                        .tabs
+                        .iter()
+                        .find(|t| t.id == tm.active_id)
+                        .map(|t| t.url.clone())
+                        .unwrap_or_default();
+                    (priv_ctx, u)
+                };
+                if is_private || !crate::config::is_safe_autofill_url(&active_url) {
+                    return true;
+                }
+                let prof_opt = {
+                    let st = app_state.lock_safe();
+                    if st.config.general_autofill && !st.config.incognito {
+                        st.vault.get_profile(id).cloned()
+                    } else {
+                        None
+                    }
+                };
+                if let Some(profile) = prof_opt {
+                    let _ = proxy.send_event(UserEvent::AutofillProfileActiveTab {
+                        win_id: ctx.source_win_id,
+                        profile,
+                    });
+                }
+            }
         }
         "VAULT_FILL_ENTRY" => {
             if let Some(id) = val["id"].as_str() {
@@ -2865,7 +3106,10 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         }
                     }
                 }
-                if let Some(layout_raw) = val["topbar_layout"].as_str() {
+                if let Some(layout_raw) = val["topbar_layout"]
+                    .as_str()
+                    .or_else(|| val["layout"].as_str())
+                {
                     let norm_l = match layout_raw.trim().to_ascii_lowercase().as_str() {
                         "deck" => Some("deck"),
                         "compact" => Some("compact"),
@@ -2877,6 +3121,12 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                             locked.styles.topbar.layout = l.to_string();
                             styles_dirty = true;
                         }
+                    }
+                }
+                if let Some(v) = val["vertical_auto_expand"].as_bool() {
+                    if locked.styles.topbar.vertical_auto_expand != v {
+                        locked.styles.topbar.vertical_auto_expand = v;
+                        styles_dirty = true;
                     }
                 }
                 if let Some(theme_raw) = val["theme"].as_str() {

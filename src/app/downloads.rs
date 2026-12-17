@@ -785,3 +785,168 @@ pub fn attach_windows_fullscreen(
         );
     }
 }
+
+/// Disable WebView2's built-in context menu on the HUD chrome WebView so right-clicking
+/// empty toolbar/sidebar space never flashes a mismatched system menu.
+#[cfg(target_os = "windows")]
+pub fn disable_default_context_menu(webview: &wry::WebView) {
+    let core_wv = webview.webview();
+    unsafe {
+        if let Ok(settings) = core_wv.Settings() {
+            let _ = settings.SetAreDefaultContextMenusEnabled(false);
+        }
+    }
+}
+
+/// Intercept WebView2's native context menu (`ICoreWebView2_11::ContextMenuRequested`)
+/// across all web & internal pages, forwarding rich hit-test metadata to Fynexo's HUD
+/// custom themed context menu. Holding Shift while right-clicking falls back to the
+/// native menu as a developer escape hatch.
+#[cfg(target_os = "windows")]
+pub fn attach_windows_context_menu(
+    webview: &wry::WebView,
+    win_id: usize,
+    bound_tab_id: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    proxy: EventLoopProxy<UserEvent>,
+) {
+    use std::sync::atomic::Ordering;
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2_11, COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND,
+        COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_AUDIO,
+        COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_IMAGE,
+        COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_SELECTED_TEXT,
+        COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_VIDEO,
+    };
+    use webview2_com::ContextMenuRequestedEventHandler;
+    use windows::core::{Interface, PWSTR};
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_SHIFT};
+
+    let core_wv = webview.webview();
+    let Ok(wv11) = core_wv.cast::<ICoreWebView2_11>() else {
+        return;
+    };
+
+    unsafe {
+        let mut token: i64 = 0;
+        let _ = wv11.add_ContextMenuRequested(
+            &ContextMenuRequestedEventHandler::create(Box::new(move |_sender, args| {
+                let Some(args) = args else {
+                    return Ok(());
+                };
+                // Hold Shift + Right-Click to open the native WebView2 menu as an escape hatch.
+                if (GetKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0 {
+                    return Ok(());
+                }
+
+                let Ok(target) = args.ContextMenuTarget() else {
+                    return Ok(());
+                };
+
+                let mut kind_raw = COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND(0);
+                let _ = target.Kind(&mut kind_raw);
+                let kind = if kind_raw == COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_IMAGE {
+                    "image"
+                } else if kind_raw == COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_SELECTED_TEXT {
+                    "selected_text"
+                } else if kind_raw == COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_AUDIO {
+                    "audio"
+                } else if kind_raw == COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_VIDEO {
+                    "video"
+                } else {
+                    "page"
+                };
+
+                let mut is_editable_b = windows::core::BOOL(0);
+                let _ = target.IsEditable(&mut is_editable_b);
+                let is_editable = is_editable_b.as_bool();
+
+                let mut has_link_b = windows::core::BOOL(0);
+                let _ = target.HasLinkUri(&mut has_link_b);
+                let link_uri = if has_link_b.as_bool() {
+                    let mut p = PWSTR::null();
+                    if target.LinkUri(&mut p).is_ok() && !p.is_null() {
+                        take_pwstr(p)
+                    } else {
+                        String::new()
+                    }
+                } else {
+                    String::new()
+                };
+
+                let mut has_link_text_b = windows::core::BOOL(0);
+                let _ = target.HasLinkText(&mut has_link_text_b);
+                let link_text = if has_link_text_b.as_bool() {
+                    let mut p = PWSTR::null();
+                    if target.LinkText(&mut p).is_ok() && !p.is_null() {
+                        take_pwstr(p)
+                    } else {
+                        String::new()
+                    }
+                } else {
+                    String::new()
+                };
+
+                let mut has_src_b = windows::core::BOOL(0);
+                let _ = target.HasSourceUri(&mut has_src_b);
+                let source_uri = if has_src_b.as_bool() {
+                    let mut p = PWSTR::null();
+                    if target.SourceUri(&mut p).is_ok() && !p.is_null() {
+                        take_pwstr(p)
+                    } else {
+                        String::new()
+                    }
+                } else {
+                    String::new()
+                };
+
+                let mut has_sel_b = windows::core::BOOL(0);
+                let _ = target.HasSelection(&mut has_sel_b);
+                let selection_text = if has_sel_b.as_bool() {
+                    let mut p = PWSTR::null();
+                    if target.SelectionText(&mut p).is_ok() && !p.is_null() {
+                        take_pwstr(p)
+                    } else {
+                        String::new()
+                    }
+                } else {
+                    String::new()
+                };
+
+                let page_uri = {
+                    let mut p = PWSTR::null();
+                    if target.PageUri(&mut p).is_ok() && !p.is_null() {
+                        take_pwstr(p)
+                    } else {
+                        String::new()
+                    }
+                };
+
+                let mut loc = POINT::default();
+                let _ = args.Location(&mut loc);
+
+                let _ = args.SetHandled(true);
+
+                let tab_id = bound_tab_id.load(Ordering::Relaxed);
+                let _ = proxy.send_event(UserEvent::ShowPageContextMenu {
+                    win_id,
+                    tab_id,
+                    x_phys: loc.x,
+                    y_phys: loc.y,
+                    target: serde_json::json!({
+                        "kind": kind,
+                        "is_editable": is_editable,
+                        "link_uri": link_uri,
+                        "link_text": link_text,
+                        "source_uri": source_uri,
+                        "selection_text": selection_text,
+                        "page_uri": page_uri,
+                    }),
+                });
+
+                Ok(())
+            })),
+            &mut token,
+        );
+    }
+}
