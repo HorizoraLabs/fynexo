@@ -26,6 +26,7 @@ export const Overlays: React.FC = () => {
       activeTab,
       zh,
       isFullscreen,
+      sidePanelOpen,
       activeModal,
       setActiveModal,
       splitTabId,
@@ -41,10 +42,33 @@ export const Overlays: React.FC = () => {
    const [, setViewportTick] = useState(0);
    useEffect(() => {
       if (!devtoolsOpen && splitTabId <= 0) return;
-      const onResize = () => setViewportTick((t) => t + 1);
-      window.addEventListener('resize', onResize);
-      return () => window.removeEventListener('resize', onResize);
-   }, [devtoolsOpen, splitTabId]);
+      const bump = () => setViewportTick((t) => t + 1);
+      window.addEventListener('resize', bump);
+      const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(bump) : null;
+      const observeChrome = () => {
+         if (!ro) return;
+         ro.disconnect();
+         document.querySelectorAll('[data-hud-chrome]').forEach((el) => ro.observe(el));
+      };
+      observeChrome();
+      const rootEl = document.getElementById('root');
+      const mo = rootEl
+         ? new MutationObserver(() => {
+              observeChrome();
+              requestAnimationFrame(bump);
+           })
+         : null;
+      if (rootEl && mo) {
+         mo.observe(rootEl, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-hud-chrome', 'style', 'class'] });
+      }
+      const raf = requestAnimationFrame(bump);
+      return () => {
+         cancelAnimationFrame(raf);
+         window.removeEventListener('resize', bump);
+         ro?.disconnect();
+         mo?.disconnect();
+      };
+   }, [devtoolsOpen, splitTabId, sidePanelOpen, styles, tabsState.active_id]);
 
    const [query, setQuery] = useState('');
    const [selIdx, setSelIdx] = useState(0);

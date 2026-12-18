@@ -124,6 +124,7 @@ export const Popovers: React.FC<{
       downloads,
       pageBlocked,
       siteCookies,
+      tlsCert,
       perfStats,
       activePopover,
       setActivePopover,
@@ -183,6 +184,29 @@ export const Popovers: React.FC<{
    const totalRam =
       perfStats?.total_mb ?? perfStats?.total_ram_mb ?? perfStats?.ram_mb;
    const hostRam = perfStats?.host_mb ?? perfStats?.host_ram_mb;
+
+   const [mediaStickyIds, setMediaStickyIds] = useState<number[]>([]);
+   useEffect(() => {
+      if (activePopover !== 'media') {
+         setMediaStickyIds([]);
+         return;
+      }
+      const liveIds = tabsState.tabs
+         .filter((t) => Boolean(t.playing_audio || t.muted))
+         .map((t) => t.id);
+      setMediaStickyIds((prev) => Array.from(new Set([...prev, ...liveIds])));
+   }, [activePopover, tabsState.tabs]);
+
+   useEffect(() => {
+      if (activePopover === 'folder' && openFolderName) {
+         const hasItems = (boot.bookmarks ?? []).some(
+            (b) => b.folder?.trim() === openFolderName,
+         );
+         if (!hasItems) {
+            setActivePopover(null);
+         }
+      }
+   }, [activePopover, openFolderName, boot.bookmarks, setActivePopover]);
    const webviewRam = perfStats?.webview_mb ?? perfStats?.webview_ram_mb;
 
    const [moreToolsOpen, setMoreToolsOpen] = useState(false);
@@ -803,6 +827,80 @@ export const Popovers: React.FC<{
 
                {!isInternal && (
                   <>
+                     {curUrl.startsWith('https://') && (
+                        <div className="space-y-1.5 border-t border-(--fnx-border) pt-2.5">
+                           <div className="flex items-center justify-between text-[12px]">
+                              <span className="flex items-center gap-1.5 font-medium text-(--fnx-secondary)">
+                                 <Lock className="size-3 text-[#34d399]" />
+                                 {translate(zh, 'hud.popovers.tls_certificate')}
+                              </span>
+                              {tlsCert && tlsCert.url === curUrl && tlsCert.ok && (
+                                 <span className="rounded bg-[#34d399]/15 px-1.5 py-0.5 font-mono text-[10px] text-[#34d399]">
+                                    {tlsCert.key_bits > 0
+                                       ? `${tlsCert.key_bits}-bit`
+                                       : 'TLS'}
+                                 </span>
+                              )}
+                           </div>
+                           {!tlsCert || tlsCert.url !== curUrl ? (
+                              <div className="text-[11px] text-(--fnx-muted)">
+                                 {translate(zh, 'hud.popovers.loading_certificate')}
+                              </div>
+                           ) : tlsCert.error && !tlsCert.ok ? (
+                              <div className="rounded-md bg-[#ef4444]/10 px-2 py-1.5 text-[11px] text-[#f87171]">
+                                 {tlsCert.error}
+                              </div>
+                           ) : (
+                              <div className="space-y-1 rounded-(--r-md) border border-(--fnx-border) bg-(--fnx-surface)/70 p-2 text-[11px]">
+                                 <div className="flex justify-between gap-2">
+                                    <span className="shrink-0 text-(--fnx-muted)">
+                                       {translate(zh, 'hud.popovers.cert_subject')}
+                                    </span>
+                                    <span
+                                       className="truncate text-right font-mono text-(--fnx-fg)"
+                                       title={tlsCert.subject}
+                                    >
+                                       {tlsCert.subject || curHost}
+                                    </span>
+                                 </div>
+                                 {tlsCert.issuer && (
+                                    <div className="flex justify-between gap-2">
+                                       <span className="shrink-0 text-(--fnx-muted)">
+                                          {translate(zh, 'hud.popovers.cert_issuer')}
+                                       </span>
+                                       <span
+                                          className="truncate text-right text-(--fnx-secondary)"
+                                          title={tlsCert.issuer}
+                                       >
+                                          {tlsCert.issuer}
+                                       </span>
+                                    </div>
+                                 )}
+                                 {(tlsCert.valid_from || tlsCert.valid_to) && (
+                                    <div className="flex justify-between gap-2">
+                                       <span className="shrink-0 text-(--fnx-muted)">
+                                          {translate(zh, 'hud.popovers.cert_validity')}
+                                       </span>
+                                       <span className="truncate text-right font-mono text-[10.5px] text-(--fnx-secondary)">
+                                          {tlsCert.valid_from || '?'} → {tlsCert.valid_to || '?'}
+                                       </span>
+                                    </div>
+                                 )}
+                                 {tlsCert.protocol && (
+                                    <div className="flex justify-between gap-2">
+                                       <span className="shrink-0 text-(--fnx-muted)">
+                                          {translate(zh, 'hud.popovers.cert_protocol')}
+                                       </span>
+                                       <span className="truncate text-right font-mono text-[10.5px] text-(--fnx-secondary)">
+                                          {tlsCert.protocol}
+                                       </span>
+                                    </div>
+                                 )}
+                              </div>
+                           )}
+                        </div>
+                     )}
+
                      <div className="space-y-1.5 border-t border-(--fnx-border) pt-2.5">
                         <div className="flex items-center justify-between text-[12px]">
                            <span className="text-(--fnx-secondary)">
@@ -860,6 +958,242 @@ export const Popovers: React.FC<{
                )}
             </PopoverShell>
          )}
+
+         {/* 3.5. Back / Forward Tab History Popover */}
+         {(activePopover === 'nav_back' || activePopover === 'nav_forward') &&
+            (() => {
+               const navHist = activeTab?.nav_history ?? [];
+               const navIdx =
+                  typeof activeTab?.nav_index === 'number'
+                     ? activeTab.nav_index
+                     : Math.max(0, navHist.length - 1);
+               const isBack = activePopover === 'nav_back';
+               const entries: Array<{ url: string; title: string; offset: number }> = [];
+               if (isBack) {
+                  for (let i = navIdx - 1; i >= 0; i--) {
+                     const it = navHist[i];
+                     if (it) entries.push({ ...it, offset: i - navIdx });
+                  }
+               } else {
+                  for (let i = navIdx + 1; i < navHist.length; i++) {
+                     const it = navHist[i];
+                     if (it) entries.push({ ...it, offset: i - navIdx });
+                  }
+               }
+               return (
+                  <PopoverShell
+                     style={{ ...vAnchor, left: isBack ? 10 : 42 }}
+                     className="w-72 p-1.5 space-y-0.5"
+                  >
+                     <div className="flex items-center justify-between px-2 py-1 text-[11px] font-semibold text-(--fnx-muted)">
+                        <span>
+                           {translate(
+                              zh,
+                              isBack
+                                 ? 'hud.popovers.back_history'
+                                 : 'hud.popovers.forward_history',
+                           )}
+                        </span>
+                        <History className="size-3" />
+                     </div>
+                     {entries.length === 0 ? (
+                        <button
+                           type="button"
+                           onClick={() => {
+                              hudIpc({ type: isBack ? 'GO_BACK' : 'GO_FORWARD' });
+                              close();
+                           }}
+                           className="flex w-full cursor-pointer items-center gap-2 rounded-(--r-md) px-2.5 py-1.5 text-left text-[12px] text-(--fnx-secondary) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
+                        >
+                           {isBack ? (
+                              <ArrowLeft className="size-3.5 shrink-0" />
+                           ) : (
+                              <ArrowRight className="size-3.5 shrink-0" />
+                           )}
+                           <span className="truncate">
+                              {translate(
+                                 zh,
+                                 isBack
+                                    ? 'hud.popovers.previous_page'
+                                    : 'hud.popovers.next_page',
+                              )}
+                           </span>
+                        </button>
+                     ) : (
+                        <div className="max-h-72 overflow-y-auto space-y-0.5">
+                           {entries.map((entry) => (
+                              <button
+                                 key={`${entry.offset}_${entry.url}`}
+                                 type="button"
+                                 onClick={() => {
+                                    hudIpc({
+                                       type: 'JUMP_TAB_HISTORY',
+                                       offset: entry.offset,
+                                    });
+                                    close();
+                                 }}
+                                 className="flex w-full cursor-pointer items-center gap-2 rounded-(--r-md) px-2 py-1.5 text-left transition-colors hover:bg-(--fnx-hover)"
+                              >
+                                 <SiteEmblem
+                                    url={entry.url}
+                                    title={entry.title}
+                                    size="sm"
+                                    bare
+                                 />
+                                 <div className="min-w-0 flex-1">
+                                    <div className="truncate text-[12px] text-(--fnx-fg)">
+                                       {entry.title || formatHost(entry.url) || entry.url}
+                                    </div>
+                                    <div className="truncate text-[10.5px] text-(--fnx-muted)">
+                                       {formatHost(entry.url) || entry.url}
+                                    </div>
+                                 </div>
+                              </button>
+                           ))}
+                        </div>
+                     )}
+                  </PopoverShell>
+               );
+            })()}
+
+         {/* 3.6. Global Media Control & Picture-in-Picture Popover */}
+         {activePopover === 'media' &&
+            (() => {
+               const stickySet = new Set(mediaStickyIds);
+               const mediaList = tabsState.tabs.filter(
+                  (t) => Boolean(t.playing_audio || t.muted) || stickySet.has(t.id),
+               );
+               const listToShow =
+                  mediaList.length > 0
+                     ? mediaList
+                     : activeTab && !isInternal
+                       ? [activeTab]
+                       : [];
+               return (
+                  <PopoverShell
+                     style={{ ...vAnchor, right: 36 }}
+                     className="w-80 p-3 space-y-2.5"
+                  >
+                     <div className="flex items-center justify-between">
+                        <span className="text-[13px] font-semibold">
+                           {translate(zh, 'hud.popovers.media_controls_title')}
+                        </span>
+                        <span className="text-[11px] text-(--fnx-muted)">
+                           {listToShow.length}
+                        </span>
+                     </div>
+                     {listToShow.length === 0 ? (
+                        <div className="py-5 text-center text-[12px] text-(--fnx-muted)">
+                           {translate(zh, 'hud.popovers.no_active_media')}
+                        </div>
+                     ) : (
+                        <div className="max-h-72 space-y-2 overflow-y-auto">
+                           {listToShow.map((t) => (
+                              <div
+                                 key={t.id}
+                                 className="rounded-(--r-md) border border-(--fnx-border) bg-(--fnx-surface)/70 p-2.5 space-y-2"
+                              >
+                                 <div className="flex items-center gap-2">
+                                    <SiteEmblem
+                                       url={t.url}
+                                       title={t.title}
+                                       size="sm"
+                                       bare
+                                    />
+                                    <div className="min-w-0 flex-1">
+                                       <div className="truncate text-[12px] font-medium text-(--fnx-fg)">
+                                          {t.title || formatHost(t.url)}
+                                       </div>
+                                       <div className="truncate text-[10.5px] text-(--fnx-muted)">
+                                          {formatHost(t.url)}
+                                       </div>
+                                    </div>
+                                    <button
+                                       type="button"
+                                       onClick={() => {
+                                          hudIpc({ type: 'SWITCH_TAB', id: t.id });
+                                          close();
+                                       }}
+                                       title={translate(zh, 'hud.popovers.jump_to_tab')}
+                                       className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
+                                    >
+                                       <ExternalLink className="size-3" />
+                                    </button>
+                                 </div>
+                                 <div className="flex items-center gap-1.5">
+                                    <Button
+                                       size="sm"
+                                       onClick={() =>
+                                          hudIpc({
+                                             type: 'MEDIA_CONTROL',
+                                             tab_id: t.id,
+                                             action: 'toggle_play',
+                                          })
+                                       }
+                                    >
+                                       {t.playing_audio ? (
+                                          <Pause className="size-3" />
+                                       ) : (
+                                          <Play className="size-3" />
+                                       )}
+                                       <span>
+                                          {translate(
+                                             zh,
+                                             t.playing_audio
+                                                ? 'hud.popovers.media_pause'
+                                                : 'hud.popovers.media_play',
+                                          )}
+                                       </span>
+                                    </Button>
+                                    <Button
+                                       size="sm"
+                                       variant="ghost"
+                                       onClick={() =>
+                                          hudIpc({
+                                             type: 'MEDIA_CONTROL',
+                                             tab_id: t.id,
+                                             action: 'mute',
+                                          })
+                                       }
+                                    >
+                                       {t.muted ? (
+                                          <VolumeX className="size-3 text-[#f87171]" />
+                                       ) : (
+                                          <Volume2 className="size-3" />
+                                       )}
+                                       <span>
+                                          {translate(
+                                             zh,
+                                             t.muted
+                                                ? 'hud.popovers.unmute_tab'
+                                                : 'hud.popovers.mute_tab',
+                                          )}
+                                       </span>
+                                    </Button>
+                                    <Button
+                                       size="sm"
+                                       variant="ghost"
+                                       onClick={() => {
+                                          hudIpc({
+                                             type: 'MEDIA_CONTROL',
+                                             tab_id: t.id,
+                                             action: 'pip',
+                                          });
+                                          close();
+                                       }}
+                                       title={translate(zh, 'hud.popovers.picture_in_picture')}
+                                    >
+                                       <PictureInPicture2 className="size-3" />
+                                       <span>PiP</span>
+                                    </Button>
+                                 </div>
+                              </div>
+                           ))}
+                        </div>
+                     )}
+                  </PopoverShell>
+               );
+            })()}
 
          {/* 4. Downloads Popover */}
          {activePopover === 'downloads' && (
@@ -1384,7 +1718,7 @@ export const Popovers: React.FC<{
                            key={bm.url}
                            draggable
                            onDragStart={(e) => {
-                              e.dataTransfer.effectAllowed = 'move';
+                              e.dataTransfer.effectAllowed = 'copyMove';
                               e.dataTransfer.setData(
                                  'application/x-fynexo-bookmark',
                                  bm.url,

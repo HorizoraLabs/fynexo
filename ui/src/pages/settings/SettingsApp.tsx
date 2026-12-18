@@ -221,8 +221,15 @@ const RESTART_KEYS: Record<string, { zh: string; en: string }> = {
    },
    proxy_mode: { zh: '网络代理设置', en: 'Network proxy' },
    proxy_server: { zh: '网络代理服务器', en: 'Proxy server' },
+   proxy_rules_mode: { zh: '按域名代理分流规则', en: 'Per-domain proxy rules' },
+   proxy_rules_domains: { zh: '代理分流域名列表', en: 'Proxy rule domains' },
+   enable_quic: { zh: 'QUIC (HTTP/3) 协议', en: 'QUIC (HTTP/3) protocol' },
+   parallel_downloads: { zh: '多线程下载加速', en: 'Parallel downloads' },
    window_mode: { zh: '窗口架构模式', en: 'Window architecture' },
    devtools_mode: { zh: '开发者工具 (F12) 模式', en: 'Developer Tools (F12) mode' },
+   doh_mode: { zh: '安全 DNS (DoH)', en: 'DNS-over-HTTPS (DoH)' },
+   doh_custom_url: { zh: '自定义 DoH 地址', en: 'Custom DoH endpoint' },
+   webrtc_ip_policy: { zh: 'WebRTC 防 IP 泄漏', en: 'WebRTC IP leak guard' },
 };
 
 export const SettingsApp: React.FC = () => {
@@ -398,7 +405,7 @@ export const SettingsApp: React.FC = () => {
             ...prev,
             ...next,
             config: next.config
-               ? { ...(prev.config ?? {}), ...next.config }
+               ? { ...next.config, sync_token: next.config.sync_token ?? '' }
                : prev.config,
          }));
       };

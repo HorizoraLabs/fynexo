@@ -8,8 +8,10 @@ import {
    Edit3,
    ExternalLink,
    Folder,
+   HeartPulse,
    Plus,
    Search,
+   Sparkles,
    Trash2,
    Upload,
    X,
@@ -70,6 +72,10 @@ export const BookmarksApp: React.FC = () => {
    const [formFolder, setFormFolder] = useState('');
    const [dragUrl, setDragUrl] = useState('');
    const [clearReadArmed, setClearReadArmed] = useState(false);
+   const [checkingHealth, setCheckingHealth] = useState(false);
+   const [healthResults, setHealthResults] = useState<
+      Array<{ url: string; status: number; ok: boolean; reason: string }>
+   >([]);
 
    const fileInputRef = useRef<HTMLInputElement>(null);
    const searchRef = useRef<HTMLInputElement>(null);
@@ -106,6 +112,27 @@ export const BookmarksApp: React.FC = () => {
          if (Array.isArray(payload.reading_list))
             setReadingList(payload.reading_list);
       };
+      (window as unknown as Record<string, unknown>).__fynexo_on_bookmarks_health__ = (
+         results: unknown,
+      ) => {
+         setCheckingHealth(false);
+         if (Array.isArray(results)) {
+            const list = results as Array<{
+               url: string;
+               status: number;
+               ok: boolean;
+               reason: string;
+            }>;
+            setHealthResults(list);
+            if (list.length === 0) {
+               showToast(
+                  zh
+                     ? '没有可检测的 HTTP/HTTPS 书签链接'
+                     : 'No HTTP/HTTPS bookmark links to check',
+               );
+            }
+         }
+      };
       const onKeyDown = (e: KeyboardEvent) => {
          const tag = (e.target as HTMLElement | null)?.tagName || '';
          if (
@@ -121,8 +148,11 @@ export const BookmarksApp: React.FC = () => {
          }
       };
       window.addEventListener('keydown', onKeyDown);
-      return () => window.removeEventListener('keydown', onKeyDown);
-   }, []);
+      return () => {
+         window.removeEventListener('keydown', onKeyDown);
+         delete (window as unknown as Record<string, unknown>).__fynexo_on_bookmarks_health__;
+      };
+   }, [zh, showToast]);
 
    useEffect(() => {
       if (!clearReadArmed) return;
@@ -294,6 +324,30 @@ export const BookmarksApp: React.FC = () => {
                </Button>
                {section === 'bookmarks' ? (
                   <>
+                     <Button
+                        onClick={() => sendIpc({ type: 'DEDUPLICATE_BOOKMARKS' })}
+                        disabled={bookmarks.length < 2}
+                     >
+                        <Sparkles className="h-3.5 w-3.5" />
+                        <span>{translate(zh, 'bookmarks.deduplicate')}</span>
+                     </Button>
+                     {!isMobile && (
+                        <Button
+                           disabled={checkingHealth || bookmarks.length === 0}
+                           onClick={() => {
+                              setCheckingHealth(true);
+                              setHealthResults([]);
+                              sendIpc({ type: 'CHECK_BOOKMARKS_HEALTH' });
+                           }}
+                        >
+                           <HeartPulse className="h-3.5 w-3.5" />
+                           <span>
+                              {checkingHealth
+                                 ? translate(zh, 'bookmarks.checking_links')
+                                 : translate(zh, 'bookmarks.check_broken_links')}
+                           </span>
+                        </Button>
+                     )}
                      <Button onClick={() => fileInputRef.current?.click()}>
                         <Upload className="h-3.5 w-3.5" />
                         <span>{translate(zh, 'bookmarks.import')}</span>
@@ -336,6 +390,93 @@ export const BookmarksApp: React.FC = () => {
                )}
             </div>
          </header>
+
+         {/* Broken Link Health Check Summary Banner */}
+         {section === 'bookmarks' && healthResults.length > 0 &&
+            (() => {
+               const broken = healthResults.filter((r) => !r.ok);
+               return (
+                  <div className="rounded-(--r-lg) border border-(--fnx-border) bg-(--fnx-panel) p-3.5 space-y-2.5">
+                     <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-[13px] font-medium text-(--fnx-fg)">
+                           {broken.length === 0
+                              ? translate(zh, 'bookmarks.all_links_healthy', {
+                                   v0: healthResults.length,
+                                })
+                              : translate(zh, 'bookmarks.broken_links_found', {
+                                   v0: broken.length,
+                                   v1: healthResults.length,
+                                })}
+                        </div>
+                        <div className="flex items-center gap-2">
+                           {broken.length > 0 && (
+                              <Button
+                                 size="sm"
+                                 variant="danger"
+                                 onClick={() => {
+                                    sendIpc({
+                                       type: 'REMOVE_BOOKMARKS_BATCH',
+                                       urls: broken.map((b) => b.url),
+                                    });
+                                    setHealthResults((prev) =>
+                                       prev.filter((x) => x.ok),
+                                    );
+                                 }}
+                              >
+                                 <Trash2 className="h-3.5 w-3.5" />
+                                 <span>
+                                    {translate(zh, 'bookmarks.remove_broken', {
+                                       v0: broken.length,
+                                    })}
+                                 </span>
+                              </Button>
+                           )}
+                           <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => setHealthResults([])}
+                           >
+                              <X className="h-3.5 w-3.5" />
+                           </Button>
+                        </div>
+                     </div>
+                     {broken.length > 0 && (
+                        <div className="max-h-48 space-y-1 overflow-y-auto border-t border-(--fnx-hairline) pt-2">
+                           {broken.map((item) => (
+                              <div
+                                 key={item.url}
+                                 className="flex items-center justify-between gap-2 rounded-(--r-md) bg-(--fnx-surface)/70 px-2.5 py-1.5 text-[12px]"
+                              >
+                                 <span className="truncate font-mono text-(--fnx-secondary)">
+                                    {item.url}
+                                 </span>
+                                 <div className="flex shrink-0 items-center gap-2">
+                                    <span className="rounded bg-[#ef4444]/15 px-1.5 py-0.5 font-mono text-[10.5px] text-[#f87171]">
+                                       {item.reason}
+                                    </span>
+                                    <button
+                                       type="button"
+                                       onClick={() => {
+                                          sendIpc({
+                                             type: 'REMOVE_BOOKMARK',
+                                             url: item.url,
+                                          });
+                                          setHealthResults((prev) =>
+                                             prev.filter((x) => x.url !== item.url),
+                                          );
+                                       }}
+                                       className="cursor-pointer text-(--fnx-muted) hover:text-[#f87171]"
+                                    >
+                                       <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                 </div>
+                              </div>
+                           ))}
+                        </div>
+                     )}
+                  </div>
+               );
+            })()}
 
          {/* Section Switch + Search */}
          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

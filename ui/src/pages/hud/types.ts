@@ -18,6 +18,11 @@ export interface TabGroup {
   collapsed?: boolean;
 }
 
+export interface TabNavEntry {
+  url: string;
+  title: string;
+}
+
 export interface TabItem {
   id: number;
   title: string;
@@ -31,6 +36,23 @@ export interface TabItem {
   suspended?: boolean;
   group_id?: string;
   private_ephemeral?: boolean;
+  nav_history?: TabNavEntry[];
+  nav_index?: number;
+}
+
+export interface TlsCertInfo {
+  url: string;
+  host: string;
+  ok: boolean;
+  is_https: boolean;
+  subject: string;
+  issuer: string;
+  valid_from: string;
+  valid_to: string;
+  protocol: string;
+  key_bits: number;
+  raw_summary: string;
+  error?: string | null;
 }
 
 export interface ClosedTabEntry {
@@ -135,7 +157,10 @@ export type ActivePopover =
   | 'mode'
   | 'taskmgr'
   | 'folder'
-  | 'zoom';
+  | 'zoom'
+  | 'media'
+  | 'nav_back'
+  | 'nav_forward';
 
 export type ActiveModal =
   | null

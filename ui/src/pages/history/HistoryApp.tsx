@@ -5,6 +5,7 @@ import {
    ExternalLink,
    RotateCcw,
    Search,
+   Sparkles,
    Square,
    Star,
    Trash2,
@@ -167,6 +168,17 @@ export const HistoryApp: React.FC = () => {
       () => filtered.slice(0, limit),
       [filtered, limit],
    );
+   const visibleUniqueUrls = useMemo(
+      () => Array.from(new Set(visibleItems.map((i) => i.url))),
+      [visibleItems],
+   );
+   const allVisibleSelected =
+      visibleUniqueUrls.length > 0 &&
+      visibleUniqueUrls.every((u) => selected.has(u));
+
+   useEffect(() => {
+      setSelected(new Set());
+   }, [range, query]);
 
    const grouped = useMemo(() => {
       const map = new Map<string, HistoryItem[]>();
@@ -236,6 +248,13 @@ export const HistoryApp: React.FC = () => {
                <Button onClick={() => sendIpc({ type: 'REOPEN_CLOSED_TAB' })}>
                   <RotateCcw className="h-3.5 w-3.5" />
                   <span>{translate(zh, 'history.reopen_closed')}</span>
+               </Button>
+               <Button
+                  disabled={historyItems.length < 2}
+                  onClick={() => sendIpc({ type: 'DEDUPLICATE_HISTORY' })}
+               >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>{translate(zh, 'history.deduplicate')}</span>
                </Button>
                <Button
                   active={selectMode}
@@ -330,13 +349,11 @@ export const HistoryApp: React.FC = () => {
                   <Button
                      size="sm"
                      onClick={() => {
-                        if (selected.size === visibleItems.length)
-                           setSelected(new Set());
-                        else
-                           setSelected(new Set(visibleItems.map((i) => i.url)));
+                        if (allVisibleSelected) setSelected(new Set());
+                        else setSelected(new Set(visibleUniqueUrls));
                      }}
                   >
-                     {selected.size === visibleItems.length
+                     {allVisibleSelected
                         ? translate(zh, 'history.deselect_all')
                         : translate(zh, 'history.select_visible')}
                   </Button>

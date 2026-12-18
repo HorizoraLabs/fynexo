@@ -148,6 +148,27 @@ export const TabStrip: React.FC<{
    } | null>(null);
    const hoverTimerRef = useRef<number | null>(null);
    const listContainerRef = useRef<HTMLDivElement | null>(null);
+   const droppedInsideStripRef = useRef(false);
+   const dragCancelledRef = useRef(false);
+   const lastDragPosRef = useRef<{ x: number; y: number } | null>(null);
+
+   useEffect(() => {
+      if (dragTabId === null) return;
+      const onKey = (ev: KeyboardEvent) => {
+         if (ev.key === 'Escape') dragCancelledRef.current = true;
+      };
+      const onDocDragOver = (ev: DragEvent) => {
+         if (ev.clientX !== 0 || ev.clientY !== 0) {
+            lastDragPosRef.current = { x: ev.clientX, y: ev.clientY };
+         }
+      };
+      window.addEventListener('keydown', onKey, true);
+      window.addEventListener('dragover', onDocDragOver, true);
+      return () => {
+         window.removeEventListener('keydown', onKey, true);
+         window.removeEventListener('dragover', onDocDragOver, true);
+      };
+   }, [dragTabId]);
 
    useEffect(() => {
       return () => {
@@ -277,13 +298,20 @@ export const TabStrip: React.FC<{
       e: React.DragEvent,
       targetTab: TabItem,
    ) => {
-      if (dragTabId === null || dragTabId === targetTab.id) return;
+      if (dragTabId === null) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      if (dragTabId === targetTab.id) {
+         if (dropTarget !== null) setDropTarget(null);
+         return;
+      }
       const fromIdx = tabs.findIndex((t) => t.id === dragTabId);
       const toIdx = tabs.findIndex((t) => t.id === targetTab.id);
       if (fromIdx < 0 || toIdx < 0) return;
-      if (Boolean(tabs[fromIdx].pinned) !== Boolean(targetTab.pinned)) return;
-      e.preventDefault();
-      e.dataTransfer.dropEffect = 'move';
+      if (Boolean(tabs[fromIdx].pinned) !== Boolean(targetTab.pinned)) {
+         if (dropTarget !== null) setDropTarget(null);
+         return;
+      }
       const edge: 'before' | 'after' = fromIdx < toIdx ? 'after' : 'before';
       if (dropTarget?.id !== targetTab.id || dropTarget.edge !== edge) {
          setDropTarget({ id: targetTab.id, edge });
@@ -292,14 +320,99 @@ export const TabStrip: React.FC<{
 
    const handleTabDrop = (e: React.DragEvent, targetTab: TabItem) => {
       e.preventDefault();
+      droppedInsideStripRef.current = true;
       if (dragTabId !== null && dragTabId !== targetTab.id) {
-         hudIpc({
-            type: 'REORDER_TAB',
-            from_id: dragTabId,
-            to_id: targetTab.id,
-         });
+         const fromTab = tabs.find((t) => t.id === dragTabId);
+         if (fromTab && Boolean(fromTab.pinned) === Boolean(targetTab.pinned)) {
+            hudIpc({
+               type: 'REORDER_TAB',
+               from_id: dragTabId,
+               to_id: targetTab.id,
+            });
+         }
       }
       clearDragState();
+   };
+
+   const handleTabDragEnd = (e: React.DragEvent, tab: TabItem) => {
+      const droppedInside = droppedInsideStripRef.current;
+      const wasCancelled = dragCancelledRef.current;
+      const lastPos = lastDragPosRef.current;
+      droppedInsideStripRef.current = false;
+      dragCancelledRef.current = false;
+      lastDragPosRef.current = null;
+      clearDragState();
+      if (
+         droppedInside ||
+         wasCancelled ||
+         tabs.length <= 1 ||
+         String(config.window_mode || 'multi').toLowerCase() === 'single'
+      ) {
+         return;
+      }
+      const hasEventCoords = e.clientX !== 0 || e.clientY !== 0;
+      const cx = hasEventCoords ? e.clientX : lastPos?.x ?? 0;
+      const cy = hasEventCoords ? e.clientY : lastPos?.y ?? 0;
+      if (!hasEventCoords && !lastPos) return;
+
+      const rect = listContainerRef.current?.getBoundingClientRect();
+      const topbar = (styles.topbar ?? {}) as Record<string, unknown>;
+      const vertSide = String(topbar.vertical_side || 'left').toLowerCase();
+      const dockBottom =
+         String(topbar.dock_position || 'top').toLowerCase() === 'bottom';
+      const outsideViewport =
+         cx < -10 ||
+         cy < -10 ||
+         cx > (window.innerWidth || 1280) + 10 ||
+         cy > (window.innerHeight || 720) + 10;
+      const farFromStrip = rect
+         ? vertical
+            ? vertSide === 'right'
+               ? cx < rect.left - 56 || cx > rect.right + 24
+               : cx > rect.right + 56 || cx < rect.left - 24
+            : dockBottom
+              ? cy < rect.top - 48 || cy > rect.bottom + 24
+              : cy > rect.bottom + 48 || cy < rect.top - 24
+         : false;
+      if (outsideViewport || farFromStrip) {
+         hudIpc({ type: 'DETACH_TAB', id: tab.id });
+      }
+   };
+
+   const handleStripExternalDragOver = (e: React.DragEvent) => {
+      if (dragTabId !== null) {
+         e.preventDefault();
+         e.dataTransfer.dropEffect = 'move';
+         return;
+      }
+      const types = e.dataTransfer?.types;
+      if (types && (types.includes('text/uri-list') || types.includes('text/plain'))) {
+         e.preventDefault();
+         const ea = e.dataTransfer.effectAllowed || '';
+         e.dataTransfer.dropEffect =
+            ea === 'move' ? 'move' : ea === 'link' ? 'link' : 'copy';
+      }
+   };
+
+   const handleStripExternalDrop = (e: React.DragEvent) => {
+      if (dragTabId !== null) {
+         e.preventDefault();
+         droppedInsideStripRef.current = true;
+         clearDragState();
+         return;
+      }
+      const raw =
+         e.dataTransfer?.getData('text/uri-list') ||
+         e.dataTransfer?.getData('text/plain') ||
+         '';
+      const firstLine = raw
+         .split(/\r?\n/)
+         .map((l) => l.trim())
+         .find((l) => l && !l.startsWith('#'));
+      if (firstLine && /^https?:\/\//i.test(firstLine)) {
+         e.preventDefault();
+         hudIpc({ type: 'NEW_TAB', url: firstLine });
+      }
    };
 
    const renderGroupChip = (grp: TabGroup, isVert: boolean) => {
@@ -371,6 +484,7 @@ export const TabStrip: React.FC<{
             draggable
             onDragStart={(e) => {
                clearHoverCard();
+               droppedInsideStripRef.current = false;
                setDragTabId(tab.id);
                e.dataTransfer.effectAllowed = 'move';
                e.dataTransfer.setData('text/plain', String(tab.id));
@@ -382,7 +496,7 @@ export const TabStrip: React.FC<{
                }
             }}
             onDrop={(e) => handleTabDrop(e, tab)}
-            onDragEnd={clearDragState}
+            onDragEnd={(e) => handleTabDragEnd(e, tab)}
             onMouseDown={(e) => {
                e.stopPropagation();
                clearHoverCard();
@@ -608,6 +722,8 @@ export const TabStrip: React.FC<{
 
                <div
                   ref={listContainerRef}
+                  onDragOver={handleStripExternalDragOver}
+                  onDrop={handleStripExternalDrop}
                   className="flex w-full flex-1 flex-col items-center gap-1 overflow-y-auto px-1.5 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                >
                   {tabs.map((tab) => {
@@ -628,6 +744,8 @@ export const TabStrip: React.FC<{
                            draggable
                            onDragStart={(e) => {
                               clearHoverCard();
+                              droppedInsideStripRef.current = false;
+                              dragCancelledRef.current = false;
                               setDragTabId(tab.id);
                               e.dataTransfer.effectAllowed = 'move';
                               e.dataTransfer.setData('text/plain', String(tab.id));
@@ -644,7 +762,7 @@ export const TabStrip: React.FC<{
                               }
                            }}
                            onDrop={(e) => handleTabDrop(e, tab)}
-                           onDragEnd={clearDragState}
+                           onDragEnd={(e) => handleTabDragEnd(e, tab)}
                            onClick={() => {
                               clearHoverCard();
                               hudIpc({ type: 'SWITCH_TAB', id: tab.id });
@@ -836,6 +954,8 @@ export const TabStrip: React.FC<{
                            draggable
                            onDragStart={(e) => {
                               clearHoverCard();
+                              droppedInsideStripRef.current = false;
+                              dragCancelledRef.current = false;
                               setDragTabId(pt.id);
                               e.dataTransfer.effectAllowed = 'move';
                               e.dataTransfer.setData('text/plain', String(pt.id));
@@ -852,7 +972,7 @@ export const TabStrip: React.FC<{
                               }
                            }}
                            onDrop={(e) => handleTabDrop(e, pt)}
-                           onDragEnd={clearDragState}
+                           onDragEnd={(e) => handleTabDragEnd(e, pt)}
                            onMouseDown={(e) => {
                               clearHoverCard();
                               if (e.button === 1) {
@@ -924,6 +1044,8 @@ export const TabStrip: React.FC<{
             {/* Regular vertical tab list */}
             <div
                ref={listContainerRef}
+               onDragOver={handleStripExternalDragOver}
+               onDrop={handleStripExternalDrop}
                className="flex flex-1 flex-col overflow-y-auto px-2 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             >
                {regularNodes}
@@ -962,6 +1084,8 @@ export const TabStrip: React.FC<{
    return (
       <div
          ref={listContainerRef}
+         onDragOver={handleStripExternalDragOver}
+         onDrop={handleStripExternalDrop}
          className={`flex h-full min-w-0 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
             fusedChromeTabs ? 'items-end px-2' : 'items-center gap-1 px-2'
          }`}

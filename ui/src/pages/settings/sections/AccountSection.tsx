@@ -7,7 +7,7 @@ import {
    Trash2,
    Upload,
 } from 'lucide-react';
-import { Button, Input, SettingRow, Switch } from '@/components/Primitives';
+import { Button, Input, Select, SettingRow, Switch } from '@/components/Primitives';
 import { formatTimeAgo, sendIpc } from '@/lib/ipc';
 import {
    GroupLabel,
@@ -217,6 +217,33 @@ export const AccountSection: React.FC = () => {
                         onChange={(v) => updateConfig({ sync_auto: v })}
                      />
                   </div>
+                  {config.sync_auto && (
+                     <div className="flex items-center justify-between py-2.5 text-[12.5px] text-(--fnx-fg)">
+                        <span>{translate(zh, 'settings.account.sync_interval')}</span>
+                        <Select
+                           value={String(config.sync_interval_minutes || 30)}
+                           onChange={(e) =>
+                              updateConfig({
+                                 sync_interval_minutes: Number(e.target.value) || 30,
+                              })
+                           }
+                           className="h-8 w-36 text-[12px]"
+                        >
+                           <option value="15">
+                              {translate(zh, 'settings.account.every_15_min')}
+                           </option>
+                           <option value="30">
+                              {translate(zh, 'settings.account.every_30_min')}
+                           </option>
+                           <option value="60">
+                              {translate(zh, 'settings.account.every_60_min')}
+                           </option>
+                           <option value="180">
+                              {translate(zh, 'settings.account.every_3_hours')}
+                           </option>
+                        </Select>
+                     </div>
+                  )}
                   <div className="flex items-center justify-between py-2.5 text-[12.5px] text-(--fnx-fg)">
                      <span>{translate(zh, 'settings.account.sync_history')}</span>
                      <Switch

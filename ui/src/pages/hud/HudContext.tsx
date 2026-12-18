@@ -24,6 +24,7 @@ import type {
   TabItem,
   TabPreviewInfo,
   TabState,
+  TlsCertInfo,
   VaultMatchPayload,
   VaultSavePromptPayload,
 } from './types';
@@ -158,6 +159,8 @@ export interface HudContextValue {
   pageBlocked: PageBlockedHostsData;
   pageMeta: PageMetaData;
   siteCookies: SiteCookieItem[];
+  tlsCert: TlsCertInfo | null;
+  setTlsCert: (c: TlsCertInfo | null) => void;
   remoteSuggestions: { reqId: number; items: string[] };
   perfStats: HudPerfStats | null;
   vaultMatches: VaultMatchPayload | null;
@@ -236,6 +239,7 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [pageBlocked, setPageBlocked] = useState<PageBlockedHostsData>({});
   const [pageMeta, setPageMeta] = useState<PageMetaData>({});
   const [siteCookies, setSiteCookies] = useState<SiteCookieItem[]>([]);
+  const [tlsCert, setTlsCert] = useState<TlsCertInfo | null>(null);
   const [remoteSuggestions, setRemoteSuggestions] = useState<{ reqId: number; items: string[] }>({
     reqId: 0,
     items: [],
@@ -270,6 +274,8 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const progressTimerRef = useRef<number | null>(null);
   const layoutRafRef = useRef<number | null>(null);
   const lastLayoutJsonRef = useRef('');
+  const activeTabUrlRef = useRef('');
+  const syncHudLayoutRef = useRef<() => void>(() => {});
 
   const config: AppConfig = boot.config ?? {};
   const styles: ComponentStyles = boot.styles ?? {};
@@ -279,6 +285,7 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     () => tabsState.tabs.find((t) => t.id === tabsState.active_id || t.is_active) ?? tabsState.tabs[0] ?? null,
     [tabsState]
   );
+  activeTabUrlRef.current = activeTab?.url || '';
   const activeMode = useMemo(
     () => resolveActiveMode(config, activeTab?.url || ''),
     [config, activeTab?.url]
@@ -457,13 +464,15 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     omniboxFocused,
   ]);
 
+  syncHudLayoutRef.current = syncHudLayoutNow;
+
   const requestLayoutSync = useCallback(() => {
     if (layoutRafRef.current !== null) return;
     layoutRafRef.current = window.requestAnimationFrame(() => {
       layoutRafRef.current = null;
-      syncHudLayoutNow();
+      syncHudLayoutRef.current();
     });
-  }, [syncHudLayoutNow]);
+  }, []);
 
   // Sync layout on mount, resize, state changes, and DOM mutations
   useEffect(() => {
@@ -636,6 +645,15 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     expose('__fynexo_on_resource_stats__', (stats) => {
       if (stats && typeof stats === 'object') setPerfStats(stats as HudPerfStats);
+    });
+
+    expose('__fynexo_on_tls_cert__', (info) => {
+      if (info && typeof info === 'object') {
+        const cert = info as TlsCertInfo;
+        if (!activeTabUrlRef.current || cert.url === activeTabUrlRef.current) {
+          setTlsCert(cert);
+        }
+      }
     });
 
     expose('__fynexo_on_tab_preview__', (data) => {
@@ -935,6 +953,8 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     pageBlocked,
     pageMeta,
     siteCookies,
+    tlsCert,
+    setTlsCert,
     remoteSuggestions,
     perfStats,
     vaultMatches,

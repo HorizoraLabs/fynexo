@@ -10,6 +10,7 @@ import {
    KeyRound,
    Lock,
    MoreVertical,
+   Music2,
    PanelLeft,
    PanelRight,
    Puzzle,
@@ -19,11 +20,13 @@ import {
    Sparkles,
    SquareSplitHorizontal,
    Star,
+   X,
 } from 'lucide-react';
 import { SiteEmblem } from '@/components/SiteEmblem';
 import {
    currentEngineObj,
    evalSafeMathExpr,
+   fillQueryTemplate,
    formatDisplayAddress,
    formatHost,
    getBangs,
@@ -57,6 +60,7 @@ export const NavBar: React.FC<{
       boot,
       config,
       styles,
+      tabsState,
       activeTab,
       activeMode,
       zh,
@@ -65,6 +69,7 @@ export const NavBar: React.FC<{
       downloads,
       pageBlocked,
       remoteSuggestions,
+      setTlsCert,
       activePopover,
       setActivePopover,
       setPopoverAnchorRight,
@@ -79,8 +84,121 @@ export const NavBar: React.FC<{
 
    const [draft, setDraft] = useState('');
    const [selIdx, setSelIdx] = useState(-1);
+   const [activeSiteSearch, setActiveSiteSearch] = useState<{
+      name: string;
+      urlTemplate: string;
+   } | null>(null);
    const inputRef = useRef<HTMLInputElement | null>(null);
    const reqSeqRef = useRef(0);
+   const longPressTimerRef = useRef<number | null>(null);
+   const longPressFiredRef = useRef(false);
+
+   useEffect(() => {
+      return () => {
+         if (longPressTimerRef.current) {
+            window.clearTimeout(longPressTimerRef.current);
+            longPressTimerRef.current = null;
+         }
+      };
+   }, []);
+
+   const siteSearchTriggers = useMemo(() => {
+      const list: Array<{ keys: string[]; name: string; urlTemplate: string }> = [
+         {
+            keys: ['github', 'github.com', 'gh'],
+            name: 'GitHub',
+            urlTemplate: 'https://github.com/search?q={query}',
+         },
+         {
+            keys: ['youtube', 'youtube.com', 'yt'],
+            name: 'YouTube',
+            urlTemplate: 'https://www.youtube.com/results?search_query={query}',
+         },
+         {
+            keys: ['bilibili', 'bilibili.com', 'bili'],
+            name: 'Bilibili',
+            urlTemplate: 'https://search.bilibili.com/all?keyword={query}',
+         },
+         {
+            keys: ['wikipedia', 'wikipedia.org', 'wiki'],
+            name: 'Wikipedia',
+            urlTemplate: 'https://en.wikipedia.org/wiki/Special:Search?search={query}',
+         },
+         {
+            keys: ['mdn', 'developer.mozilla.org'],
+            name: 'MDN',
+            urlTemplate: 'https://developer.mozilla.org/en-US/search?q={query}',
+         },
+         {
+            keys: ['npm', 'npmjs.com'],
+            name: 'npm',
+            urlTemplate: 'https://www.npmjs.com/search?q={query}',
+         },
+         {
+            keys: ['crates', 'crates.io'],
+            name: 'crates.io',
+            urlTemplate: 'https://crates.io/search?q={query}',
+         },
+         {
+            keys: ['reddit', 'reddit.com'],
+            name: 'Reddit',
+            urlTemplate: 'https://www.reddit.com/search/?q={query}',
+         },
+         {
+            keys: ['zhihu', 'zhihu.com'],
+            name: 'Zhihu',
+            urlTemplate: 'https://www.zhihu.com/search?type=content&q={query}',
+         },
+      ];
+      for (const eng of config.search_engines ?? []) {
+         if (eng.url && eng.name) {
+            const idKey = eng.id.toLowerCase();
+            const nameKey = eng.name.toLowerCase();
+            if (!list.some((x) => x.keys.includes(idKey))) {
+               list.push({
+                  keys: [idKey, nameKey],
+                  name: eng.name,
+                  urlTemplate: eng.url,
+               });
+            }
+         }
+      }
+      for (const b of getBangs(config)) {
+         const clean = b.trigger.replace(/^!/, '').toLowerCase();
+         if (clean && b.url && !list.some((x) => x.keys.includes(clean))) {
+            list.push({
+               keys: [clean, b.name.toLowerCase()],
+               name: b.name,
+               urlTemplate: b.url,
+            });
+         }
+      }
+      return list;
+   }, [config]);
+
+   const matchedSiteSearch = useMemo(() => {
+      if (!omniboxFocused || activeSiteSearch) return null;
+      const raw = draft.trim().toLowerCase();
+      if (!raw || raw.includes(' ') || raw.startsWith('!') || raw.startsWith('http')) {
+         return null;
+      }
+      const clean = raw.replace(/^www\./, '').replace(/\/+$/, '');
+      for (const item of siteSearchTriggers) {
+         if (item.keys.some((k) => k === clean)) {
+            return { name: item.name, urlTemplate: item.urlTemplate };
+         }
+      }
+      return null;
+   }, [omniboxFocused, activeSiteSearch, draft, siteSearchTriggers]);
+
+   const mediaTabs = useMemo(
+      () => tabsState.tabs.filter((t) => Boolean(t.playing_audio || t.muted)),
+      [tabsState.tabs],
+   );
+   const hasUnmutedAudio = useMemo(
+      () => mediaTabs.some((t) => Boolean(t.playing_audio && !t.muted)),
+      [mediaTabs],
+   );
 
    const curUrl = activeTab?.url || '';
    const isInternal = curUrl.startsWith('fynexo://');
@@ -100,6 +218,7 @@ export const NavBar: React.FC<{
    // Sync input display when focus is triggered externally (Ctrl+L)
    useEffect(() => {
       if (omniboxTriggerSeq > 0) {
+         setActiveSiteSearch(null);
          setDraft(isNewTab ? '' : curUrl);
          setSelIdx(-1);
          requestAnimationFrame(() => {
@@ -116,6 +235,7 @@ export const NavBar: React.FC<{
       const raw = draft.trim();
       if (
          !omniboxFocused ||
+         activeSiteSearch !== null ||
          raw.length < 2 ||
          config.incognito ||
          config.search_suggestions_enabled === false ||
@@ -140,6 +260,7 @@ export const NavBar: React.FC<{
    }, [
       draft,
       omniboxFocused,
+      activeSiteSearch,
       config.incognito,
       config.search_suggestions_enabled,
       activeEngine.id,
@@ -166,7 +287,7 @@ export const NavBar: React.FC<{
    };
 
    const suggestions = useMemo<OmniSuggest[]>(() => {
-      if (!omniboxFocused) return [];
+      if (!omniboxFocused || activeSiteSearch !== null) return [];
       const raw = draft.trim();
       const q = raw.toLowerCase();
       const out: OmniSuggest[] = [];
@@ -274,6 +395,7 @@ export const NavBar: React.FC<{
       // eslint-disable-next-line react-hooks/exhaustive-deps
    }, [
       omniboxFocused,
+      activeSiteSearch,
       draft,
       bookmarks,
       history,
@@ -334,15 +456,44 @@ export const NavBar: React.FC<{
       return formatDisplayAddress(curUrl) || curUrl;
    }, [curUrl, isNewTab, isInternal, config.show_full_url]);
 
+   useEffect(() => {
+      if (activePopover === 'shield') {
+         hudIpc({ type: 'GET_PAGE_BLOCKED_HOSTS', host: formatHost(curUrl) });
+      } else if (activePopover === 'site_info') {
+         setTlsCert(null);
+         if (curUrl && !isInternal) {
+            hudIpc({ type: 'GET_SITE_COOKIES', uri: curUrl });
+            if (curUrl.startsWith('https://')) {
+               hudIpc({ type: 'GET_TLS_CERT', url: curUrl });
+            }
+         }
+      }
+   }, [activePopover, curUrl, isInternal, setTlsCert]);
+
    const togglePopover = (p: typeof activePopover) => {
       setOmniboxFocused(false);
-      if (p === 'shield') {
-         hudIpc({ type: 'GET_PAGE_BLOCKED_HOSTS', host: formatHost(curUrl) });
-      }
-      if (p === 'site_info' && curUrl && !isInternal) {
-         hudIpc({ type: 'GET_SITE_COOKIES', uri: curUrl });
-      }
       setActivePopover(activePopover === p ? null : p);
+   };
+
+   const startNavLongPress = (dir: 'nav_back' | 'nav_forward', enabled: boolean) => {
+      if (!enabled) return;
+      longPressFiredRef.current = false;
+      if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = window.setTimeout(() => {
+         longPressFiredRef.current = true;
+         setOmniboxFocused(false);
+         setActivePopover(dir);
+      }, 400);
+   };
+
+   const cancelNavLongPress = (resetFired = false) => {
+      if (longPressTimerRef.current) {
+         window.clearTimeout(longPressTimerRef.current);
+         longPressTimerRef.current = null;
+      }
+      if (resetFired) {
+         longPressFiredRef.current = false;
+      }
    };
 
    return (
@@ -376,7 +527,25 @@ export const NavBar: React.FC<{
             <button
                type="button"
                disabled={!canBack}
-               onClick={() => hudIpc({ type: 'GO_BACK' })}
+               onPointerDown={(e) => {
+                  if (e.button === 0) startNavLongPress('nav_back', canBack);
+               }}
+               onPointerUp={() => cancelNavLongPress(false)}
+               onPointerLeave={() => cancelNavLongPress(true)}
+               onPointerCancel={() => cancelNavLongPress(true)}
+               onContextMenu={(e) => {
+                  e.preventDefault();
+                  cancelNavLongPress(true);
+                  if (canBack) togglePopover('nav_back');
+               }}
+               onClick={(e) => {
+                  if (e.detail !== 0 && longPressFiredRef.current) {
+                     longPressFiredRef.current = false;
+                     return;
+                  }
+                  longPressFiredRef.current = false;
+                  hudIpc({ type: 'GO_BACK' });
+               }}
                title={translate(zh, 'hud.nav.back_alt_left')}
                className="flex size-7 cursor-pointer items-center justify-center rounded-(--r-md) text-(--fnx-muted) transition-colors hover:bg-(--fnx-hover) hover:text-(--fnx-fg) disabled:cursor-default disabled:opacity-30"
             >
@@ -385,7 +554,25 @@ export const NavBar: React.FC<{
             <button
                type="button"
                disabled={!canForward}
-               onClick={() => hudIpc({ type: 'GO_FORWARD' })}
+               onPointerDown={(e) => {
+                  if (e.button === 0) startNavLongPress('nav_forward', canForward);
+               }}
+               onPointerUp={() => cancelNavLongPress(false)}
+               onPointerLeave={() => cancelNavLongPress(true)}
+               onPointerCancel={() => cancelNavLongPress(true)}
+               onContextMenu={(e) => {
+                  e.preventDefault();
+                  cancelNavLongPress(true);
+                  if (canForward) togglePopover('nav_forward');
+               }}
+               onClick={(e) => {
+                  if (e.detail !== 0 && longPressFiredRef.current) {
+                     longPressFiredRef.current = false;
+                     return;
+                  }
+                  longPressFiredRef.current = false;
+                  hudIpc({ type: 'GO_FORWARD' });
+               }}
                title={translate(zh, 'hud.nav.forward_alt_right')}
                className="flex size-7 cursor-pointer items-center justify-center rounded-(--r-md) text-(--fnx-muted) transition-colors hover:bg-(--fnx-hover) hover:text-(--fnx-fg) disabled:cursor-default disabled:opacity-30"
             >
@@ -411,6 +598,34 @@ export const NavBar: React.FC<{
          >
             <div
                data-fnx="omnibox"
+               onDragOver={(e) => {
+                  const types = e.dataTransfer?.types;
+                  if (types && (types.includes('text/uri-list') || types.includes('text/plain'))) {
+                     e.preventDefault();
+                     const ea = e.dataTransfer.effectAllowed || '';
+                     e.dataTransfer.dropEffect =
+                        ea === 'move' ? 'move' : ea === 'link' ? 'link' : 'copy';
+                  }
+               }}
+               onDrop={(e) => {
+                  const raw =
+                     e.dataTransfer?.getData('text/uri-list') ||
+                     e.dataTransfer?.getData('text/plain') ||
+                     '';
+                  const firstLine = raw
+                     .split(/\r?\n/)
+                     .map((l) => l.trim())
+                     .find((l) => l && !l.startsWith('#'));
+                  if (!firstLine) return;
+                  e.preventDefault();
+                  if (/^https?:\/\//i.test(firstLine)) {
+                     navigate(firstLine);
+                  } else {
+                     setOmniboxFocused(true);
+                     setDraft(firstLine);
+                     requestAnimationFrame(() => inputRef.current?.focus());
+                  }
+               }}
                className={`relative flex w-full items-center gap-1.5 rounded-(--r-md) border px-1 transition-all duration-150 mx-1.5 ${
                   omniboxFocused
                      ? 'border-(--fnx-accent)/75 bg-(--fnx-surface) shadow-xs ring-1 ring-(--fnx-accent)/20'
@@ -441,6 +656,28 @@ export const NavBar: React.FC<{
                   </button>
                )}
 
+               {/* Active Tab-to-Search Site Pill */}
+               {omniboxFocused && activeSiteSearch && (
+                  <span className="inline-flex h-5.5 shrink-0 items-center gap-1 rounded-(--r-sm) bg-(--fnx-accent-bg) px-1.5 text-[11px] font-medium text-(--fnx-accent)">
+                     <span>
+                        {translate(zh, 'hud.nav.search_site_pill', {
+                           v0: activeSiteSearch.name,
+                        })}
+                     </span>
+                     <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                           setActiveSiteSearch(null);
+                           inputRef.current?.focus();
+                        }}
+                        className="flex size-3.5 cursor-pointer items-center justify-center rounded-full hover:bg-(--fnx-accent)/20"
+                     >
+                        <X className="size-2.5" />
+                     </button>
+                  </span>
+               )}
+
                {/* Input */}
                <input
                   ref={inputRef}
@@ -448,16 +685,30 @@ export const NavBar: React.FC<{
                   value={omniboxFocused ? draft : displayAddress}
                   onFocus={() => {
                      setOmniboxFocused(true);
+                     setActiveSiteSearch(null);
                      setDraft(isNewTab ? '' : curUrl);
                      setActivePopover(null);
                      requestAnimationFrame(() => inputRef.current?.select());
+                  }}
+                  onBlur={() => {
+                     setOmniboxFocused(false);
+                     setActiveSiteSearch(null);
                   }}
                   onChange={(e) => {
                      setDraft(e.target.value);
                      setSelIdx(-1);
                   }}
                   onKeyDown={(e) => {
-                     if (e.key === 'Escape') {
+                     if (e.key === 'Tab' && matchedSiteSearch && !activeSiteSearch) {
+                        e.preventDefault();
+                        setActiveSiteSearch(matchedSiteSearch);
+                        setDraft('');
+                        setSelIdx(-1);
+                     } else if (e.key === 'Backspace' && activeSiteSearch && !draft) {
+                        e.preventDefault();
+                        setActiveSiteSearch(null);
+                     } else if (e.key === 'Escape') {
+                        setActiveSiteSearch(null);
                         setOmniboxFocused(false);
                         inputRef.current?.blur();
                      } else if (e.key === 'ArrowDown') {
@@ -470,7 +721,19 @@ export const NavBar: React.FC<{
                         setSelIdx((i) => Math.max(-1, i - 1));
                      } else if (e.key === 'Enter') {
                         e.preventDefault();
-                        if (selIdx >= 0 && suggestions[selIdx]) {
+                        if (activeSiteSearch) {
+                           const q = draft.trim();
+                           if (q) {
+                              const target = fillQueryTemplate(
+                                 activeSiteSearch.urlTemplate,
+                                 encodeURIComponent(q),
+                              );
+                              setActiveSiteSearch(null);
+                              setOmniboxFocused(false);
+                              inputRef.current?.blur();
+                              hudIpc({ type: 'NAVIGATE', url: target });
+                           }
+                        } else if (selIdx >= 0 && suggestions[selIdx]) {
                            suggestions[selIdx].run();
                         } else {
                            navigate(draft);
@@ -478,12 +741,39 @@ export const NavBar: React.FC<{
                      }
                   }}
                   placeholder={
-                     translate(zh, 'hud.nav.search_or_enter_address')
+                     activeSiteSearch
+                        ? translate(zh, 'hud.nav.search_site_placeholder', {
+                             v0: activeSiteSearch.name,
+                          })
+                        : translate(zh, 'hud.nav.search_or_enter_address')
                   }
                   spellCheck={false}
                   autoComplete="off"
                   className="min-w-0 flex-1 bg-transparent text-xs text-(--fnx-fg) placeholder:text-(--fnx-muted) outline-none"
                />
+
+               {/* Inline Tab-to-Search Hint */}
+               {omniboxFocused && matchedSiteSearch && !activeSiteSearch && (
+                  <button
+                     type="button"
+                     onMouseDown={(e) => {
+                        e.preventDefault();
+                        setActiveSiteSearch(matchedSiteSearch);
+                        setDraft('');
+                        setSelIdx(-1);
+                     }}
+                     className="inline-flex h-5.5 shrink-0 cursor-pointer items-center gap-1 rounded-(--r-sm) border border-(--fnx-accent)/40 bg-(--fnx-accent-bg) px-1.5 text-[10.5px] font-medium text-(--fnx-accent)"
+                  >
+                     <kbd className="rounded bg-(--fnx-surface) px-1 font-mono text-[9.5px] text-(--fnx-fg)">
+                        Tab
+                     </kbd>
+                     <span>
+                        {translate(zh, 'hud.nav.search_site_pill', {
+                           v0: matchedSiteSearch.name,
+                        })}
+                     </span>
+                  </button>
+               )}
 
                {/* Active Contextual Mode pill (only shown when explicitly locked to a named mode) */}
                {activeMode &&
@@ -825,6 +1115,27 @@ export const NavBar: React.FC<{
                }
                return null;
             })}
+
+            {/* Global Media Control Button (shown whenever any tab has audio or PiP) */}
+            {(mediaTabs.length > 0 || activePopover === 'media') && (
+               <button
+                  type="button"
+                  onClick={() => togglePopover('media')}
+                  title={translate(zh, 'hud.nav.media_controls')}
+                  className={`relative flex size-7 cursor-pointer items-center justify-center rounded-(--r-md) transition-colors ${
+                     activePopover === 'media'
+                        ? 'bg-(--fnx-accent-bg) text-(--fnx-accent)'
+                        : hasUnmutedAudio
+                          ? 'text-(--fnx-accent) hover:bg-(--fnx-hover)'
+                          : 'text-(--fnx-secondary) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)'
+                  }`}
+               >
+                  <Music2 className="size-3.5" />
+                  {hasUnmutedAudio && (
+                     <span className="absolute top-1 right-1 size-1.5 rounded-full bg-(--fnx-accent)" />
+                  )}
+               </button>
+            )}
 
             {/* Main Menu (⋮) */}
             <button

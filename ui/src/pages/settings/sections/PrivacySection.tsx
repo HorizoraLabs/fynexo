@@ -25,15 +25,25 @@ export const PrivacySection: React.FC = () => {
       useSettings();
 
    const [proxyServer, setProxyServer] = useState(config.proxy_server || '');
+   const [dohCustomUrl, setDohCustomUrl] = useState(config.doh_custom_url || '');
 
    useEffect(() => {
       setProxyServer(config.proxy_server || '');
    }, [config.proxy_server]);
 
+   useEffect(() => {
+      setDohCustomUrl(config.doh_custom_url || '');
+   }, [config.doh_custom_url]);
+
    const proxyMode = (config.proxy_mode || 'system') as
       | 'system'
       | 'direct'
       | 'custom';
+   const proxyRulesMode = (config.proxy_rules_mode || 'all') as
+      | 'all'
+      | 'proxy_only'
+      | 'proxy_except';
+   const proxyRulesDomains = config.proxy_rules_domains ?? [];
    const privateDomains = config.private_history_domains ?? [];
    const sitePermissions = payload.site_permissions ?? {};
    const permOrigins = Object.keys(sitePermissions);
@@ -57,6 +67,108 @@ export const PrivacySection: React.FC = () => {
                   onChange={(v) => updateConfig({ https_first: v })}
                />
             </SettingRow>
+
+            {!isMobile && (
+               <>
+                  <SettingRow
+                     label={translate(zh, 'settings.privacy.dns_over_https')}
+                     hint={translate(zh, 'settings.privacy.dns_over_https_hint')}
+                  >
+                     <Select
+                        value={config.doh_mode || 'auto'}
+                        onChange={(e) =>
+                           updateConfig({ doh_mode: e.target.value })
+                        }
+                        className="w-48"
+                     >
+                        <option value="auto">
+                           {translate(zh, 'settings.privacy.doh_auto')}
+                        </option>
+                        <option value="cloudflare">Cloudflare (1.1.1.1)</option>
+                        <option value="google">Google (8.8.8.8)</option>
+                        <option value="quad9">Quad9 (9.9.9.9)</option>
+                        <option value="custom">
+                           {translate(zh, 'settings.privacy.doh_custom')}
+                        </option>
+                        <option value="off">
+                           {translate(zh, 'settings.privacy.doh_off')}
+                        </option>
+                     </Select>
+                  </SettingRow>
+
+                  {config.doh_mode === 'custom' && (
+                     <SettingRow
+                        label={translate(zh, 'settings.privacy.doh_custom_url')}
+                        hint="https://dns.example.com/dns-query"
+                     >
+                        <div className="flex items-center gap-1.5">
+                           <Input
+                              value={dohCustomUrl}
+                              onChange={(e) => setDohCustomUrl(e.target.value)}
+                              placeholder="https://dns.example.com/dns-query"
+                              className="w-60 font-mono text-[12px]"
+                           />
+                           <Button
+                              size="sm"
+                              onClick={() => {
+                                 const cleaned = dohCustomUrl.trim();
+                                 if (
+                                    cleaned &&
+                                    (!/^https:\/\/[^\s"'\\]+\.[^\s"'\\]+/.test(
+                                       cleaned,
+                                    ) ||
+                                       cleaned.length > 256)
+                                 ) {
+                                    showToast(
+                                       zh
+                                          ? '请输入有效的 https:// DoH 服务器地址'
+                                          : 'Enter a valid https:// DoH endpoint URL',
+                                    );
+                                    return;
+                                 }
+                                 updateConfig({ doh_custom_url: cleaned });
+                              }}
+                           >
+                              {translate(zh, 'settings.privacy.save')}
+                           </Button>
+                        </div>
+                     </SettingRow>
+                  )}
+
+                  <SettingRow
+                     label={translate(zh, 'settings.privacy.webrtc_ip_guard')}
+                     hint={translate(zh, 'settings.privacy.webrtc_ip_guard_hint')}
+                  >
+                     <Select
+                        value={config.webrtc_ip_policy || 'default'}
+                        onChange={(e) =>
+                           updateConfig({ webrtc_ip_policy: e.target.value })
+                        }
+                        className="w-48"
+                     >
+                        <option value="default">
+                           {translate(zh, 'settings.privacy.webrtc_default')}
+                        </option>
+                        <option value="default_public_interface_only">
+                           {translate(zh, 'settings.privacy.webrtc_public_only')}
+                        </option>
+                        <option value="disable_non_proxied_udp">
+                           {translate(zh, 'settings.privacy.webrtc_disable_udp')}
+                        </option>
+                     </Select>
+                  </SettingRow>
+
+                  <SettingRow
+                     label={translate(zh, 'settings.privacy.enable_quic')}
+                     hint={translate(zh, 'settings.privacy.enable_quic_hint')}
+                  >
+                     <Switch
+                        checked={config.enable_quic !== false}
+                        onChange={(v) => updateConfig({ enable_quic: v })}
+                     />
+                  </SettingRow>
+               </>
+            )}
 
             <SettingRow
                label={
@@ -334,6 +446,64 @@ export const PrivacySection: React.FC = () => {
                         )}
                      </div>
                   </SettingRow>
+                  {proxyMode === 'custom' && (
+                     <SettingRow
+                        label={translate(zh, 'settings.privacy.proxy_routing_rules')}
+                        hint={translate(zh, 'settings.privacy.proxy_routing_rules_hint')}
+                        stacked
+                     >
+                        <div className="flex w-full flex-col gap-2.5">
+                           <SegmentedControl
+                              value={proxyRulesMode}
+                              options={[
+                                 {
+                                    value: 'all',
+                                    label: translate(zh, 'settings.privacy.proxy_rules_all'),
+                                 },
+                                 {
+                                    value: 'proxy_only',
+                                    label: translate(zh, 'settings.privacy.proxy_rules_only'),
+                                 },
+                                 {
+                                    value: 'proxy_except',
+                                    label: translate(zh, 'settings.privacy.proxy_rules_except'),
+                                 },
+                              ]}
+                              onChange={(v) =>
+                                 updateConfig({ proxy_rules_mode: v })
+                              }
+                           />
+                           {proxyRulesMode !== 'all' && (
+                              <DomainTagEditor
+                                 items={proxyRulesDomains}
+                                 placeholder="playnite.link"
+                                 addLabel={translate(zh, 'settings.privacy.add')}
+                                 emptyText={translate(
+                                    zh,
+                                    'settings.privacy.no_proxy_rule_domains',
+                                 )}
+                                 onAdd={(d) => {
+                                    if (proxyRulesDomains.includes(d)) return;
+                                    updateConfig({
+                                       proxy_rules_domains: [
+                                          ...proxyRulesDomains,
+                                          d,
+                                       ],
+                                    });
+                                 }}
+                                 onRemove={(d) =>
+                                    updateConfig({
+                                       proxy_rules_domains:
+                                          proxyRulesDomains.filter(
+                                             (x) => x !== d,
+                                          ),
+                                    })
+                                 }
+                              />
+                           )}
+                        </div>
+                     </SettingRow>
+                  )}
                </SettingCard>
             )}
 

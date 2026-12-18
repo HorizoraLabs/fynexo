@@ -225,7 +225,7 @@ export const BookmarksBar: React.FC<{ verticalLeftRail?: boolean }> = ({
                      draggable
                      onDragStart={(e) => {
                         setDragUrl(bm.url);
-                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.effectAllowed = 'copyMove';
                         e.dataTransfer.setData(BM_DRAG_MIME, bm.url);
                         e.dataTransfer.setData('text/plain', bm.url);
                      }}

@@ -300,6 +300,12 @@ export interface AppConfig {
   force_dark?: boolean;
   incognito?: boolean;
   https_first?: boolean;
+  doh_mode?: string;
+  doh_custom_url?: string;
+  webrtc_ip_policy?: string;
+  enable_quic?: boolean;
+  proxy_rules_mode?: 'all' | 'proxy_only' | 'proxy_except' | string;
+  proxy_rules_domains?: string[];
   allow_page_eval?: boolean;
   devtools_mode?: string;
   devtools_dock_side?: string;
