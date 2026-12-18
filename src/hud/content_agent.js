@@ -1984,11 +1984,7 @@
          blockBtn.onclick = () => {
             const sel = (pickerSelInputEl && pickerSelInputEl.value.trim()) || '';
             if (sel) {
-               const dom = String(window.location.hostname || '').toLowerCase().replace(/^www\./, '');
                sendIpc({ type: 'ADBLOCK_ADD_COSMETIC_RULE', selector: sel });
-               if (dom) {
-                  sendIpc({ type: 'PATCH_HUD_PREFS', append_site_css_rule: { domain: dom, selector: sel } });
-               }
             }
             stopVisualElementPicker();
          };

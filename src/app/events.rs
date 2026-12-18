@@ -256,6 +256,34 @@ pub enum UserEvent {
         tab_id: usize,
         frontend_url: Option<String>,
     },
+    JumpTabHistory {
+        win_id: usize,
+        offset: i32,
+    },
+    MediaControl {
+        win_id: usize,
+        tab_id: usize,
+        action: String,
+    },
+    OpenDroppedFiles {
+        win_id: usize,
+        paths: Vec<std::path::PathBuf>,
+    },
+    QueryTlsCert {
+        win_id: usize,
+        url: String,
+    },
+    TlsCertReady {
+        win_id: usize,
+        info: super::tls_info::TlsCertInfo,
+    },
+    CheckBookmarksHealth {
+        win_id: usize,
+    },
+    BookmarksHealthResult {
+        win_id: usize,
+        results: Vec<super::tls_info::BookmarkHealthItem>,
+    },
     EvalScript { win_id: usize, script: String },
     /// Strictly gated script evaluation that ONLY executes when the visible tab is an internal `fynexo://` page.
     EvalInternalScript { win_id: usize, script: String },

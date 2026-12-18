@@ -129,6 +129,76 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 }
             }
         }
+        "REMOVE_BOOKMARKS_BATCH" => {
+            if let Some(arr) = val["urls"].as_array() {
+                let urls: Vec<String> = arr
+                    .iter()
+                    .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                    .take(500)
+                    .collect();
+                let mut locked = app_state.lock_safe();
+                let zh = is_zh_lang(&locked.config.language);
+                let removed = locked.userdata.remove_bookmarks_batch(&urls);
+                if removed > 0 {
+                    locked.shortcuts_mtime = UserData::shortcuts_mtime();
+                    drop(locked);
+                    let _ = proxy.send_event(UserEvent::SyncConfig);
+                    let _ = proxy.send_event(UserEvent::Toast(if zh {
+                        format!("已移除 {} 个失效书签", removed)
+                    } else {
+                        format!("Removed {} broken bookmarks", removed)
+                    }));
+                }
+            }
+        }
+        "DEDUPLICATE_BOOKMARKS" => {
+            let mut locked = app_state.lock_safe();
+            let zh = is_zh_lang(&locked.config.language);
+            let removed = locked.userdata.deduplicate_bookmarks();
+            if removed > 0 {
+                locked.shortcuts_mtime = UserData::shortcuts_mtime();
+                drop(locked);
+                let _ = proxy.send_event(UserEvent::SyncConfig);
+                let _ = proxy.send_event(UserEvent::Toast(if zh {
+                    format!("已清理 {} 个重复书签", removed)
+                } else {
+                    format!("Removed {} duplicate bookmarks", removed)
+                }));
+            } else {
+                drop(locked);
+                let _ = proxy.send_event(UserEvent::Toast(if zh {
+                    "没有发现重复书签".to_string()
+                } else {
+                    "No duplicate bookmarks found".to_string()
+                }));
+            }
+        }
+        "DEDUPLICATE_HISTORY" => {
+            let mut locked = app_state.lock_safe();
+            let zh = is_zh_lang(&locked.config.language);
+            let removed = locked.userdata.deduplicate_history();
+            if removed > 0 {
+                drop(locked);
+                let _ = proxy.send_event(UserEvent::SyncConfig);
+                let _ = proxy.send_event(UserEvent::Toast(if zh {
+                    format!("已合并 {} 条重复历史记录", removed)
+                } else {
+                    format!("Merged {} duplicate history entries", removed)
+                }));
+            } else {
+                drop(locked);
+                let _ = proxy.send_event(UserEvent::Toast(if zh {
+                    "没有发现重复历史记录".to_string()
+                } else {
+                    "No duplicate history entries found".to_string()
+                }));
+            }
+        }
+        "CHECK_BOOKMARKS_HEALTH" => {
+            let _ = proxy.send_event(UserEvent::CheckBookmarksHealth {
+                win_id: source_win_id,
+            });
+        }
         "REORDER_BOOKMARK" => {
             if let (Some(from_url), Some(to_url)) =
                 (val["from_url"].as_str(), val["to_url"].as_str())

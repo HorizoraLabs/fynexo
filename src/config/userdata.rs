@@ -748,6 +748,52 @@ impl UserData {
         changed
     }
 
+    pub fn remove_bookmarks_batch(&mut self, urls: &[String]) -> usize {
+        if urls.is_empty() {
+            return 0;
+        }
+        let keys: std::collections::HashSet<String> = urls
+            .iter()
+            .map(|u| normalize_url_key(u).to_ascii_lowercase())
+            .collect();
+        let before = self.bookmarks.len();
+        self.bookmarks
+            .retain(|b| !keys.contains(&normalize_url_key(&b.url).to_ascii_lowercase()));
+        let removed = before.saturating_sub(self.bookmarks.len());
+        if removed > 0 {
+            self.save_shortcuts();
+        }
+        removed
+    }
+
+    pub fn deduplicate_bookmarks(&mut self) -> usize {
+        let mut seen = std::collections::HashSet::<String>::new();
+        let before = self.bookmarks.len();
+        self.bookmarks.retain(|b| {
+            let k = normalize_url_key(&b.url).to_ascii_lowercase();
+            seen.insert(k)
+        });
+        let removed = before.saturating_sub(self.bookmarks.len());
+        if removed > 0 {
+            self.save_shortcuts();
+        }
+        removed
+    }
+
+    pub fn deduplicate_history(&mut self) -> usize {
+        let mut seen = std::collections::HashSet::<String>::new();
+        let before = self.history.len();
+        self.history.retain(|h| {
+            let k = normalize_url_key(&h.url).to_ascii_lowercase();
+            seen.insert(k)
+        });
+        let removed = before.saturating_sub(self.history.len());
+        if removed > 0 {
+            self.save_history();
+        }
+        removed
+    }
+
     pub fn reorder_bookmark(&mut self, from_url: &str, to_url: &str) -> bool {
         let from_key = normalize_url_key(from_url);
         let to_key = normalize_url_key(to_url);

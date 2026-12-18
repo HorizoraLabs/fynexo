@@ -1056,6 +1056,37 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
         "GO_FORWARD" => {
             let _ = proxy.send_event(UserEvent::GoForward(source_win_id));
         }
+        "JUMP_TAB_HISTORY" => {
+            if let Some(off) = val["offset"].as_i64() {
+                if off != 0 && (-30..=30).contains(&off) {
+                    let _ = proxy.send_event(UserEvent::JumpTabHistory {
+                        win_id: source_win_id,
+                        offset: off as i32,
+                    });
+                }
+            }
+        }
+        "MEDIA_CONTROL" => {
+            if let (Some(tid), Some(act)) = (val["tab_id"].as_u64(), val["action"].as_str()) {
+                let action = act.trim().to_ascii_lowercase();
+                if matches!(action.as_str(), "toggle_play" | "pip" | "mute") {
+                    let _ = proxy.send_event(UserEvent::MediaControl {
+                        win_id: source_win_id,
+                        tab_id: tid as usize,
+                        action,
+                    });
+                }
+            }
+        }
+        "GET_TLS_CERT" => {
+            let url = val["url"].as_str().unwrap_or("").trim().to_string();
+            if url.starts_with("https://") || url.starts_with("http://") {
+                let _ = proxy.send_event(UserEvent::QueryTlsCert {
+                    win_id: source_win_id,
+                    url,
+                });
+            }
+        }
         "SYNC_NAV_STATE" => {
             let tid = if source_tab_id == 0 {
                 tab_manager.lock_safe().active_id

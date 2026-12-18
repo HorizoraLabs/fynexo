@@ -17,6 +17,12 @@ fn is_false(v: &bool) -> bool {
     !*v
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct TabNavEntry {
+    pub url: String,
+    pub title: String,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct TabItem {
     pub id: usize,
@@ -39,6 +45,67 @@ pub struct TabItem {
     pub group_id: String,
     #[serde(default, skip_serializing_if = "is_false")]
     pub private_ephemeral: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nav_history: Vec<TabNavEntry>,
+    #[serde(default)]
+    pub nav_index: usize,
+}
+
+impl TabItem {
+    fn seed_history(&mut self) {
+        if self.nav_history.is_empty() && !self.url.trim().is_empty() {
+            self.nav_history.push(TabNavEntry {
+                url: self.url.clone(),
+                title: self.title.clone(),
+            });
+            self.nav_index = 0;
+        } else if !self.nav_history.is_empty() {
+            self.nav_index = self.nav_index.min(self.nav_history.len() - 1);
+        }
+    }
+
+    fn record_nav_url(&mut self, url: &str) {
+        self.seed_history();
+        let norm_new = crate::config::normalize_url_key(url);
+        if let Some(cur) = self.nav_history.get(self.nav_index) {
+            if crate::config::normalize_url_key(&cur.url).eq_ignore_ascii_case(norm_new) {
+                return;
+            }
+        }
+        if self.nav_index > 0 {
+            if let Some(prev) = self.nav_history.get(self.nav_index - 1) {
+                if crate::config::normalize_url_key(&prev.url).eq_ignore_ascii_case(norm_new) {
+                    self.nav_index -= 1;
+                    return;
+                }
+            }
+        }
+        if let Some(next) = self.nav_history.get(self.nav_index + 1) {
+            if crate::config::normalize_url_key(&next.url).eq_ignore_ascii_case(norm_new) {
+                self.nav_index += 1;
+                return;
+            }
+        }
+        if self.nav_index + 1 < self.nav_history.len() {
+            self.nav_history.truncate(self.nav_index + 1);
+        }
+        self.nav_history.push(TabNavEntry {
+            url: url.to_string(),
+            title: initial_title_for(url),
+        });
+        if self.nav_history.len() > 30 {
+            let excess = self.nav_history.len() - 30;
+            self.nav_history.drain(0..excess);
+        }
+        self.nav_index = self.nav_history.len().saturating_sub(1);
+    }
+
+    fn sync_current_nav_title(&mut self) {
+        self.seed_history();
+        if let Some(cur) = self.nav_history.get_mut(self.nav_index) {
+            cur.title = self.title.clone();
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -151,19 +218,27 @@ impl TabManager {
         let tabs: Vec<TabItem> = list
             .iter()
             .enumerate()
-            .map(|(idx, u)| TabItem {
-                id: idx + 1,
-                title: initial_title_for(u),
-                url: (*u).to_string(),
-                is_active: idx == 0,
-                scroll_y: 0.0,
-                pinned: false,
-                background_play: false,
-                muted: false,
-                playing_audio: false,
-                suspended: idx != 0,
-                group_id: String::new(),
-                private_ephemeral: false,
+            .map(|(idx, u)| {
+                let title = initial_title_for(u);
+                TabItem {
+                    id: idx + 1,
+                    title: title.clone(),
+                    url: (*u).to_string(),
+                    is_active: idx == 0,
+                    scroll_y: 0.0,
+                    pinned: false,
+                    background_play: false,
+                    muted: false,
+                    playing_audio: false,
+                    suspended: idx != 0,
+                    group_id: String::new(),
+                    private_ephemeral: false,
+                    nav_history: vec![TabNavEntry {
+                        url: (*u).to_string(),
+                        title,
+                    }],
+                    nav_index: 0,
+                }
             })
             .collect();
         let counter = tabs.len();
@@ -299,6 +374,8 @@ impl TabManager {
                 suspended: false,
                 group_id: String::new(),
                 private_ephemeral: false,
+                nav_history: Vec::new(),
+                nav_index: 0,
             });
         }
         let active_id = if tabs.iter().any(|t| t.id == self.active_id) {
@@ -308,6 +385,8 @@ impl TabManager {
         };
         for t in &mut tabs {
             t.is_active = t.id == active_id;
+            t.nav_history.clear();
+            t.nav_index = 0;
         }
         let valid_groups: Vec<TabGroup> = self
             .groups
@@ -585,9 +664,10 @@ impl TabManager {
                 t.is_active = false;
             }
         }
+        let init_title = initial_title_for(url);
         let item = TabItem {
             id,
-            title: initial_title_for(url),
+            title: init_title.clone(),
             url: url.to_string(),
             is_active: activate,
             scroll_y: 0.0,
@@ -598,6 +678,11 @@ impl TabManager {
             suspended: !activate,
             group_id: String::new(),
             private_ephemeral,
+            nav_history: vec![TabNavEntry {
+                url: url.to_string(),
+                title: init_title,
+            }],
+            nav_index: 0,
         };
         if activate {
             if self.new_tab_position == "after_active" {
@@ -745,9 +830,10 @@ impl TabManager {
         for t in &mut self.tabs {
             t.is_active = false;
         }
+        let reopened_title = entry.title;
         self.tabs.push(TabItem {
             id,
-            title: entry.title,
+            title: reopened_title.clone(),
             url: entry.url.clone(),
             is_active: true,
             scroll_y: entry.scroll_y,
@@ -758,6 +844,11 @@ impl TabManager {
             suspended: false,
             group_id: String::new(),
             private_ephemeral: false,
+            nav_history: vec![TabNavEntry {
+                url: entry.url.clone(),
+                title: reopened_title,
+            }],
+            nav_index: 0,
         });
         self.active_id = id;
         self.touch_mru(id);
@@ -775,7 +866,7 @@ impl TabManager {
         }
         let new_tab = TabItem {
             id: new_id,
-            title: clone_item.title,
+            title: clone_item.title.clone(),
             url: clone_item.url.clone(),
             is_active: true,
             scroll_y: clone_item.scroll_y,
@@ -786,6 +877,11 @@ impl TabManager {
             suspended: false,
             group_id: clone_item.group_id,
             private_ephemeral: clone_item.private_ephemeral,
+            nav_history: vec![TabNavEntry {
+                url: clone_item.url.clone(),
+                title: clone_item.title,
+            }],
+            nav_index: 0,
         };
         let first_unpinned = self.tabs.iter().position(|t| !t.pinned).unwrap_or(self.tabs.len());
         let insert_pos = (pos + 1).max(first_unpinned).min(self.tabs.len());
@@ -846,9 +942,10 @@ impl TabManager {
         self.groups.clear();
         self.counter += 1;
         let id = self.counter;
+        let reset_title = initial_title_for(default_url);
         self.tabs.push(TabItem {
             id,
-            title: initial_title_for(default_url),
+            title: reset_title.clone(),
             url: default_url.to_string(),
             is_active: true,
             scroll_y: 0.0,
@@ -859,6 +956,11 @@ impl TabManager {
             suspended: false,
             group_id: String::new(),
             private_ephemeral: false,
+            nav_history: vec![TabNavEntry {
+                url: default_url.to_string(),
+                title: reset_title,
+            }],
+            nav_index: 0,
         });
         self.active_id = id;
         self.tab_mru.clear();
@@ -909,8 +1011,16 @@ impl TabManager {
                 t.url = default_url.to_string();
                 t.scroll_y = 0.0;
                 t.pinned = false;
+                t.background_play = false;
+                t.muted = false;
+                t.playing_audio = false;
                 t.group_id.clear();
                 t.private_ephemeral = false;
+                t.nav_history = vec![TabNavEntry {
+                    url: default_url.to_string(),
+                    title: t.title.clone(),
+                }];
+                t.nav_index = 0;
                 self.groups.clear();
                 self.save();
                 return Ok(Some(default_url.to_string()));
@@ -1005,6 +1115,7 @@ impl TabManager {
                         t.title = initial_title_for(trimmed);
                     }
                     t.private_ephemeral = ephemeral;
+                    t.record_nav_url(trimmed);
                     changed = true;
                 } else if ephemeral && !t.private_ephemeral {
                     t.private_ephemeral = true;
@@ -1016,6 +1127,7 @@ impl TabManager {
                 if !trimmed.is_empty() && t.title != trimmed {
                     t.title.clear();
                     t.title.push_str(trimmed);
+                    t.sync_current_nav_title();
                     changed = true;
                 }
             }
@@ -1024,6 +1136,27 @@ impl TabManager {
             self.save();
         }
         changed
+    }
+
+    pub fn jump_tab_history(&mut self, id: usize, offset: i32) -> Option<String> {
+        let t = self.tabs.iter_mut().find(|t| t.id == id)?;
+        t.seed_history();
+        if t.nav_history.is_empty() || offset == 0 {
+            return None;
+        }
+        let target_i = (t.nav_index as isize) + (offset as isize);
+        if target_i < 0 || (target_i as usize) >= t.nav_history.len() {
+            return None;
+        }
+        let idx = target_i as usize;
+        t.nav_index = idx;
+        let entry = t.nav_history[idx].clone();
+        t.url = entry.url.clone();
+        if !entry.title.trim().is_empty() {
+            t.title = entry.title;
+        }
+        self.save();
+        Some(entry.url)
     }
 
     pub fn update_active_info(&mut self, title: Option<&str>, url: Option<&str>) -> bool {

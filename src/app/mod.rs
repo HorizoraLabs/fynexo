@@ -13,6 +13,7 @@ pub mod state;
 pub mod suggest;
 pub mod sync;
 pub mod tab_pool;
+pub mod tls_info;
 pub mod translate;
 pub mod url;
 pub mod webview;
@@ -113,7 +114,7 @@ struct BrowserWindow {
     #[cfg(target_os = "windows")]
     last_applied_split: (Option<usize>, u32),
     #[cfg(target_os = "windows")]
-    last_applied_devtools: (bool, u8, u32, bool),
+    last_applied_devtools: (bool, u8, u32, bool, u32),
     #[cfg(target_os = "windows")]
     last_backdrop_sig: Option<(String, bool)>,
     #[cfg(target_os = "windows")]
@@ -136,7 +137,7 @@ impl BrowserWindow {
     #[cfg(target_os = "windows")]
     fn devtools_layout_metrics(&self) -> (ContentBounds, Option<ContentBounds>) {
         let cb = self.content_bounds;
-        if !self.devtools_open {
+        if !self.devtools_open || self.window.fullscreen().is_some() {
             return (cb, None);
         }
         let sf = self.window.scale_factor().max(0.1);
@@ -147,18 +148,22 @@ impl BrowserWindow {
         if self.devtools_dock_side == "bottom" {
             let min_dt = (180.0 * sf).round() as u32;
             let min_page = (160.0 * sf).round() as u32;
+            let max_dt = cb.height.saturating_sub(gap + 1).max(1);
             let dt_h = if cb.height <= min_dt + min_page + gap {
+                let small_reserve = (60.0 * sf).round() as u32;
+                let upper = cb.height.saturating_sub(header_h + gap + small_reserve).max(header_h + 1);
                 ((cb.height as f64) * 0.45)
                     .round()
                     .max((140.0 * sf).round())
-                    .min(cb.height.saturating_sub(header_h + gap + 60) as f64)
+                    .min(upper as f64)
                     .max(header_h as f64 + 1.0) as u32
             } else {
                 ((cb.height as f64) * ratio)
                     .round()
                     .clamp(min_dt as f64, (cb.height.saturating_sub(min_page + gap)) as f64)
                     as u32
-            };
+            }
+            .min(max_dt);
             let page_h = cb.height.saturating_sub(dt_h + gap).max(1);
             let page = ContentBounds {
                 x: cb.x,
@@ -176,18 +181,23 @@ impl BrowserWindow {
         } else {
             let min_dt = (260.0 * sf).round() as u32;
             let min_page = (220.0 * sf).round() as u32;
+            let max_dt = cb.width.saturating_sub(gap + 1).max(1);
             let dt_w = if cb.width <= min_dt + min_page + gap {
+                let small_reserve = (80.0 * sf).round() as u32;
+                let min_small = (120.0 * sf).round();
+                let upper = cb.width.saturating_sub(gap + small_reserve).max(min_small as u32);
                 ((cb.width as f64) * 0.45)
                     .round()
                     .max((180.0 * sf).round())
-                    .min(cb.width.saturating_sub(gap + 80) as f64)
-                    .max(120.0) as u32
+                    .min(upper as f64)
+                    .max(min_small) as u32
             } else {
                 ((cb.width as f64) * ratio)
                     .round()
                     .clamp(min_dt as f64, (cb.width.saturating_sub(min_page + gap)) as f64)
                     as u32
-            };
+            }
+            .min(max_dt);
             let page_w = cb.width.saturating_sub(dt_w + gap).max(1);
             let page = ContentBounds {
                 x: cb.x,
@@ -391,11 +401,13 @@ impl BrowserWindow {
         let split_key = (effective_split_id, (self.split_ratio * 1000.0).round() as u32);
         let (eff_page_bounds, dt_bounds_opt) = self.devtools_layout_metrics();
         let dt_side_id: u8 = if self.devtools_dock_side == "bottom" { 1 } else { 0 };
+        let dt_visible = self.devtools_open && self.window.fullscreen().is_none();
         let dt_key = (
-            self.devtools_open,
+            dt_visible,
             dt_side_id,
             (self.devtools_ratio * 1000.0).round() as u32,
             self.devtools_webview.is_some(),
+            (sf * 100.0).round() as u32,
         );
         let bounds_changed = self.content_bounds != self.last_applied_content_bounds;
         let split_changed = split_key != self.last_applied_split
@@ -407,7 +419,10 @@ impl BrowserWindow {
                 place_behind_hud(vis, &self.hud_webview);
             }
             if let Some(ref dt_wv) = self.devtools_webview {
-                place_behind_hud(dt_wv, &self.hud_webview);
+                let _ = dt_wv.set_visible(dt_visible);
+                if dt_visible {
+                    place_behind_hud(dt_wv, &self.hud_webview);
+                }
             }
         }
         if bounds_changed || split_changed || dt_changed {
@@ -619,7 +634,7 @@ fn spawn_browser_window(
         #[cfg(target_os = "windows")]
         last_applied_split: (None, 500),
         #[cfg(target_os = "windows")]
-        last_applied_devtools: (false, 0, 380, false),
+        last_applied_devtools: (false, 0, 380, false, 100),
         #[cfg(target_os = "windows")]
         last_backdrop_sig: None,
         #[cfg(target_os = "windows")]
@@ -670,7 +685,17 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let event_proxy: EventLoopProxy<UserEvent> = event_loop.create_proxy();
     os_integration::start_single_instance_listener(active_prof, event_proxy.clone());
-    let mut web_context = WebContext::new(Some(data_dir().join("webview_profile")));
+    let webview_profile_dir = data_dir().join("webview_profile");
+    #[cfg(target_os = "windows")]
+    {
+        let st = app_state.lock_safe();
+        webview::sync_windows_doh_local_state(
+            &webview_profile_dir,
+            &st.boot_doh_mode,
+            &st.boot_doh_custom_url,
+        );
+    }
+    let mut web_context = WebContext::new(Some(webview_profile_dir));
     #[cfg(target_os = "windows")]
     let mut devtools_web_context: Option<WebContext> = None;
 
@@ -1225,6 +1250,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     #[cfg(target_os = "windows")]
                     {
                         bw.split_tab_id = None;
+                        bw.devtools_attached_tab = 0;
+                        bw.devtools_loaded_url.clear();
                         bw.sync_split_hud_state(&bridge_tok_js);
                         bw.recompute_dual_layout();
                     }
@@ -3140,6 +3167,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         let _ = event_proxy_for_run.send_event(UserEvent::Toast(msg.to_string()));
                     } else {
                         bw.pool.drop_crashed(tab_id);
+                        #[cfg(target_os = "windows")]
+                        if bw.devtools_attached_tab == tab_id {
+                            bw.devtools_attached_tab = 0;
+                            bw.devtools_loaded_url.clear();
+                        }
                         let msg = if zh {
                             "标签页渲染进程意外退出，已自动为你恢复"
                         } else {
@@ -3416,6 +3448,180 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     navigate_webview_history(bw, true, &bridge_tok_js);
                 }
             }
+            Event::UserEvent(UserEvent::JumpTabHistory { win_id, offset }) => {
+                if let Some(bw) = windows.get_mut(&win_id) {
+                    let active_id = bw.active_tab_id;
+                    let target_url = bw
+                        .tab_manager
+                        .lock_safe()
+                        .jump_tab_history(active_id, offset);
+                    if let Some(wv) = bw.pool.get_webview(active_id) {
+                        // Prefer native browser history traversal so WebView2's Forward stack stays intact.
+                        let script = format!("window.history.go({});", offset);
+                        let _ = wv.evaluate_script(&script);
+                        let _ = event_proxy_for_run.send_event(UserEvent::SyncTabs(win_id));
+                    } else if let Some(url) = target_url {
+                        perform_switch_tab(
+                            bw,
+                            active_id,
+                            &url,
+                            &mut web_context,
+                            &state_for_event,
+                            &reveal_scheduler,
+                            &bridge_tok_js,
+                        );
+                        let _ = event_proxy_for_run.send_event(UserEvent::SyncTabs(win_id));
+                    }
+                }
+            }
+            Event::UserEvent(UserEvent::MediaControl {
+                win_id,
+                tab_id,
+                action,
+            }) => {
+                if let Some(bw) = windows.get_mut(&win_id) {
+                    if action == "mute" {
+                        let next_muted = {
+                            let mut tm = bw.tab_manager.lock_safe();
+                            let cur = tm.tab_meta(tab_id).map(|(_, m)| m).unwrap_or(false);
+                            tm.set_tab_muted(tab_id, !cur);
+                            !cur
+                        };
+                        if let Some(wv) = bw.pool.get_webview(tab_id) {
+                            set_webview_os_muted(wv, next_muted);
+                            let js = format!(
+                                "window.__fnx_set_tab_muted__ && window.__fnx_set_tab_muted__({}, {});",
+                                if next_muted { "true" } else { "false" },
+                                bridge_tok_js
+                            );
+                            let _ = wv.evaluate_script(&js);
+                        }
+                        let _ = event_proxy_for_run.send_event(UserEvent::SyncTabs(win_id));
+                    } else {
+                        // Picture-in-Picture requires a visible active WebView in Chromium/WebView2.
+                        if action == "pip" && tab_id != bw.active_tab_id {
+                            let target_url_opt = bw.tab_manager.lock_safe().switch_tab(tab_id);
+                            if let Some(target_url) = target_url_opt {
+                                perform_switch_tab(
+                                    bw,
+                                    tab_id,
+                                    &target_url,
+                                    &mut web_context,
+                                    &state_for_event,
+                                    &reveal_scheduler,
+                                    &bridge_tok_js,
+                                );
+                                let _ = event_proxy_for_run.send_event(UserEvent::SyncTabs(win_id));
+                            }
+                        }
+                        if let Some(wv) = bw.pool.get_webview(tab_id) {
+                            let ca = if action == "pip" {
+                                "toggle_pip"
+                            } else {
+                                "media_play_pause"
+                            };
+                            let act_js = serde_json::to_string(ca)
+                                .unwrap_or_else(|_| "\"media_play_pause\"".to_string());
+                            let js = format!(
+                                "window.__fynexo_content_action__ && window.__fynexo_content_action__({}, {{}}, {});",
+                                act_js, bridge_tok_js
+                            );
+                            let _ = wv.evaluate_script(&js);
+                        }
+                    }
+                }
+            }
+            Event::UserEvent(UserEvent::OpenDroppedFiles { win_id, paths }) => {
+                if let Some(bw) = windows.get_mut(&win_id) {
+                    let mut opened_any = false;
+                    let mut last_opened: Option<(usize, String)> = None;
+                    for p in paths.iter().take(8) {
+                        if let Some(file_url) = os_integration::parse_dropped_file_path(p) {
+                            let (tid, nav_url) = bw
+                                .tab_manager
+                                .lock_safe()
+                                .new_tab_with_options(&file_url, true, false);
+                            last_opened = Some((tid, nav_url));
+                            opened_any = true;
+                        }
+                    }
+                    if let Some((tid, nav_url)) = last_opened {
+                        perform_switch_tab(
+                            bw,
+                            tid,
+                            &nav_url,
+                            &mut web_context,
+                            &state_for_event,
+                            &reveal_scheduler,
+                            &bridge_tok_js,
+                        );
+                        let _ = event_proxy_for_run.send_event(UserEvent::SyncTabs(win_id));
+                    } else if !opened_any {
+                        let zh =
+                            crate::util::is_zh_lang(&state_for_event.lock_safe().config.language);
+                        let _ = event_proxy_for_run.send_event(UserEvent::Toast(
+                            crate::util::i18n(
+                                zh,
+                                "暂不支持直接打开此文件类型",
+                                "File type cannot be previewed directly",
+                            )
+                            .to_string(),
+                        ));
+                    }
+                }
+            }
+            Event::UserEvent(UserEvent::QueryTlsCert { win_id, url }) => {
+                tls_info::spawn_query_tls_cert(win_id, url, event_proxy_for_run.clone());
+            }
+            Event::UserEvent(UserEvent::TlsCertReady { win_id, info }) => {
+                if let Some(bw) = windows.get(&win_id) {
+                    if let Ok(json) = serde_json::to_string(&info) {
+                        let js = format!(
+                            "window.__fynexo_on_tls_cert__ && window.__fynexo_on_tls_cert__({}, {});",
+                            json, bridge_tok_js
+                        );
+                        bw.eval_hud(&js);
+                    }
+                }
+            }
+            Event::UserEvent(UserEvent::CheckBookmarksHealth { win_id }) => {
+                let urls: Vec<String> = state_for_event
+                    .lock_safe()
+                    .userdata
+                    .bookmarks
+                    .iter()
+                    .map(|b| b.url.clone())
+                    .collect();
+                tls_info::spawn_check_bookmarks_health(win_id, urls, event_proxy_for_run.clone());
+            }
+            Event::UserEvent(UserEvent::BookmarksHealthResult { win_id, results }) => {
+                if let Some(bw) = windows.get(&win_id) {
+                    if let Ok(json) = serde_json::to_string(&results) {
+                        // Deliver ONLY to live internal `fynexo://bookmarks` tabs (never external sites,
+                        // and never pass `bridge_tok_js` into content webviews).
+                        let bm_tab_ids: Vec<usize> = {
+                            let tm = bw.tab_manager.lock_safe();
+                            tm.tabs
+                                .iter()
+                                .filter(|t| {
+                                    self::url::normalize_logical_url(&t.url)
+                                        .starts_with("fynexo://bookmarks")
+                                })
+                                .map(|t| t.id)
+                                .collect()
+                        };
+                        let js = format!(
+                            "window.__fynexo_on_bookmarks_health__ && window.__fynexo_on_bookmarks_health__({});",
+                            json
+                        );
+                        for tid in bm_tab_ids {
+                            if let Some(wv) = bw.pool.get_webview(tid) {
+                                let _ = wv.evaluate_script(&js);
+                            }
+                        }
+                    }
+                }
+            }
             Event::UserEvent(UserEvent::Reload(win_id)) => {
                 if let Some(bw) = windows.get_mut(&win_id) {
                     #[cfg(target_os = "android")]
@@ -3498,23 +3704,25 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             ));
                         } else {
                             let active_id = bw.active_tab_id;
-                            let active_url = {
-                                let raw = bw.tab_manager.lock_safe().url_and_scroll_for(active_id).0;
-                                to_webview_url(&raw)
-                            };
-                            bw.devtools_open = true;
-                            bw.devtools_attached_tab = active_id;
-                            bw.recompute_dual_layout();
-                            bw.sync_devtools_hud_state(&bridge_tok_js);
-                            if let Some(fg) = bw.pool.get_webview(active_id) {
-                                devtools::query_cdp_target_for_webview(
-                                    fg,
-                                    cdp_port,
-                                    active_url,
-                                    win_id,
-                                    active_id,
-                                    event_proxy_for_run.clone(),
-                                );
+                            if bw.pool.get_webview(active_id).is_some() {
+                                let active_url = {
+                                    let raw = bw.tab_manager.lock_safe().url_and_scroll_for(active_id).0;
+                                    to_webview_url(&raw)
+                                };
+                                bw.devtools_open = true;
+                                bw.devtools_attached_tab = active_id;
+                                bw.recompute_dual_layout();
+                                bw.sync_devtools_hud_state(&bridge_tok_js);
+                                if let Some(fg) = bw.pool.get_webview(active_id) {
+                                    devtools::query_cdp_target_for_webview(
+                                        fg,
+                                        cdp_port,
+                                        active_url,
+                                        win_id,
+                                        active_id,
+                                        event_proxy_for_run.clone(),
+                                    );
+                                }
                             }
                         }
                     }
@@ -4590,6 +4798,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         #[cfg(target_os = "windows")]
                         unsafe {
                             let _ = bw.hud_webview.controller().NotifyParentWindowPositionChanged();
+                            if let Some(ref dt_wv) = bw.devtools_webview {
+                                let _ = dt_wv.controller().NotifyParentWindowPositionChanged();
+                            }
                         }
                         bw.pool.notify_parent_moved();
                     }
@@ -4658,6 +4869,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                 for wv in b.pool.all_webviews() {
                                     adblock::apply_windows_color_scheme(wv, focus_prefer_dark);
                                     let _ = wv.set_background_color(tab_bg);
+                                }
+                                if let Some(ref dt_wv) = b.devtools_webview {
+                                    adblock::apply_windows_color_scheme(dt_wv, focus_prefer_dark);
+                                    let _ = dt_wv.set_background_color(tab_bg);
                                 }
                             }
                             let (hud_json_res, page_json_res, zoom_f) = {

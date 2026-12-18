@@ -16940,6 +16940,10 @@
          let devInspectOnClick = null;
          let devInspectOnKeydown = null;
 
+         let devInspectOnDown = null;
+         let devInspectCancelBar = null;
+         let devInspectHidDrawer = false;
+
          function stopDevInspectPicker() {
             if (!devInspectActive) return;
             devInspectActive = false;
@@ -16947,16 +16951,33 @@
                window.removeEventListener('mousemove', devInspectOnHover, true);
                window.removeEventListener('mouseover', devInspectOnHover, true);
             }
+            if (devInspectOnDown) {
+               window.removeEventListener('pointerdown', devInspectOnDown, true);
+               window.removeEventListener('touchstart', devInspectOnDown, true);
+               window.removeEventListener('mousedown', devInspectOnDown, true);
+               devInspectOnDown = null;
+            }
             if (devInspectOnClick) {
                window.removeEventListener('click', devInspectOnClick, true);
             }
             if (devInspectOnKeydown) {
                window.removeEventListener('keydown', devInspectOnKeydown, true);
             }
+            if (devInspectCancelBar && devInspectCancelBar.parentNode) {
+               devInspectCancelBar.parentNode.removeChild(devInspectCancelBar);
+               devInspectCancelBar = null;
+            }
             if (pickerHighlightBox) pickerHighlightBox.style.display = 'none';
             if (devDrawerRefs && devDrawerRefs.btnDomPick) {
                devDrawerRefs.btnDomPick.style.borderColor = '';
                devDrawerRefs.btnDomPick.style.color = '';
+            }
+            if (devInspectHidDrawer && isDevDrawerOpen && devDrawerEl) {
+               devInspectHidDrawer = false;
+               devDrawerEl.style.display = 'flex';
+               syncDevDrawerViewportMetrics();
+            } else {
+               devInspectHidDrawer = false;
             }
          }
 
@@ -17375,24 +17396,34 @@
             return (Math.max(44, parseInt(styles.mobile_bar.height || '54', 10) || 54)) + 16;
          }
 
-         let devDrawerHasUserSized = false;
+         let devDrawerUserHeight = 0;
          let devViewportListenerBound = false;
-         function syncDevDrawerViewportMetrics() {
-            if (!devDrawerEl || !isDevDrawerOpen) return;
+         function computeDevDrawerLayout() {
             const vv = window.visualViewport;
             const winH = window.innerHeight || 800;
             const visibleH = vv && vv.height > 0 ? Math.round(vv.height) : winH;
-            const keyboardInset = vv && vv.height > 0 ? Math.max(0, Math.round(winH - vv.height - (vv.offsetTop || 0))) : 0;
+            const keyboardInset =
+               vv && vv.height > 0
+                  ? Math.max(0, Math.round(winH - vv.height - (vv.offsetTop || 0)))
+                  : 0;
             const dockBottomPx = keyboardInset > 40 ? keyboardInset : measureDevDrawerBottomPx();
             const topReserve = measureDevDrawerTopReservePx();
-            const availH = Math.max(180, Math.round(visibleH - (keyboardInset > 40 ? 0 : dockBottomPx) - topReserve));
+            const availH = Math.max(
+               180,
+               Math.round(visibleH - (keyboardInset > 40 ? 0 : dockBottomPx) - topReserve),
+            );
+            return { dockBottomPx, availH };
+         }
+         function syncDevDrawerViewportMetrics() {
+            if (!devDrawerEl || !isDevDrawerOpen) return;
+            const { dockBottomPx, availH } = computeDevDrawerLayout();
             devDrawerEl.style.bottom = dockBottomPx + 'px';
             devDrawerEl.style.maxHeight = availH + 'px';
             const defaultH = isMobilePlatform()
                ? Math.round(Math.min(440, Math.max(260, availH * 0.56)))
                : 340;
-            const curH = devDrawerHasUserSized ? (parseInt(devDrawerEl.style.height, 10) || defaultH) : defaultH;
-            devDrawerEl.style.height = Math.max(180, Math.min(availH, curH)) + 'px';
+            const desiredH = devDrawerUserHeight > 0 ? devDrawerUserHeight : defaultH;
+            devDrawerEl.style.height = Math.max(180, Math.min(availH, desiredH)) + 'px';
          }
 
          function ensureDevDrawerMounted() {
@@ -17416,11 +17447,7 @@
                dragResizing = true;
                dragStartY = ev.clientY || 0;
                dragStartH = devDrawerEl.getBoundingClientRect().height || 340;
-               const dockB = measureDevDrawerBottomPx();
-               dragMaxH = Math.max(
-                  220,
-                  Math.round((window.innerHeight || 800) - dockB - 20),
-               );
+               dragMaxH = computeDevDrawerLayout().availH;
                lastDragH = dragStartH;
                dragMovedDown = 0;
                try { resizeHandle.setPointerCapture(ev.pointerId); } catch (_) {}
@@ -17450,14 +17477,15 @@
                }
                try { resizeHandle.releasePointerCapture(ev.pointerId); } catch (_) {}
                if (lastDragH < 150 || (isMobilePlatform() && dragMovedDown > 130 && lastDragH < 210)) {
-                  devDrawerHasUserSized = false;
+                  devDrawerUserHeight = 0;
                   devDrawerEl.style.height = '340px';
                   toggleDevDrawer(false);
                } else if (lastDragH < 200) {
-                  devDrawerHasUserSized = true;
+                  devDrawerUserHeight = 200;
                   devDrawerEl.style.height = '200px';
                } else {
-                  devDrawerHasUserSized = true;
+                  devDrawerUserHeight = lastDragH;
+                  devDrawerEl.style.height = lastDragH + 'px';
                }
             };
             resizeHandle.addEventListener('pointerup', endResize);
@@ -18072,9 +18100,28 @@
                }
                ensurePickerUi();
                devInspectActive = true;
-               const hideDuringTouchPick = isMobilePlatform() && devDrawerEl;
-               if (hideDuringTouchPick) {
+               devInspectHidDrawer = Boolean(isMobilePlatform() && devDrawerEl);
+               if (devInspectHidDrawer) {
                   devDrawerEl.style.display = 'none';
+                  const bar = document.createElement('div');
+                  bar.style.cssText =
+                     'position: fixed; left: 50%; transform: translateX(-50%); top: 14px; z-index: 2147483647; display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 999px; background: var(--fnx-panel, #181a20); color: var(--fnx-fg, #f4f4f5); border: 1px solid var(--fnx-accent, #38bdf8); box-shadow: 0 8px 24px rgba(0,0,0,0.45); font: 12.5px/1.3 system-ui, sans-serif; pointer-events: auto;';
+                  const lbl = document.createElement('span');
+                  lbl.textContent = isZh()
+                     ? '轻触页面元素进行检查'
+                     : 'Tap an element to inspect';
+                  const cancelBtn = document.createElement('button');
+                  cancelBtn.type = 'button';
+                  cancelBtn.className = 'fnx-pop-btn';
+                  cancelBtn.style.cssText = 'width: auto; height: 26px; padding: 0 10px; font-size: 12px;';
+                  cancelBtn.textContent = isZh() ? '取消' : 'Cancel';
+                  cancelBtn.onclick = (ev) => {
+                     ev.stopPropagation();
+                     stopDevInspectPicker();
+                  };
+                  bar.append(lbl, cancelBtn);
+                  shell.appendChild(bar);
+                  devInspectCancelBar = bar;
                }
                btnDomPick.style.borderColor = 'var(--fnx-accent)';
                btnDomPick.style.color = 'var(--fnx-accent)';
@@ -18099,6 +18146,31 @@
                   pickerHighlightBox.style.height = r.height + 'px';
                   pickerHighlightBox.style.display = 'block';
                };
+               devInspectOnDown = (ev) => {
+                  if (!devInspectActive) return;
+                  if (isHudOwnTarget(ev.target)) return;
+                  ev.preventDefault();
+                  ev.stopPropagation();
+                  if (typeof ev.stopImmediatePropagation === 'function') {
+                     ev.stopImmediatePropagation();
+                  }
+                  if (ev.type === 'touchstart' || ev.type === 'pointerdown') {
+                     const touch = ev.touches && ev.touches[0];
+                     const x = touch ? touch.clientX : ev.clientX || 0;
+                     const y = touch ? touch.clientY : ev.clientY || 0;
+                     const el =
+                        ev.target && ev.target.nodeType === 1
+                           ? ev.target
+                           : document.elementFromPoint(x, y);
+                     stopDevInspectPicker();
+                     if (el) {
+                        try {
+                           window.$fnx = el;
+                        } catch (_) {}
+                        renderDevDomInfo(el);
+                     }
+                  }
+               };
                devInspectOnClick = (ev) => {
                   if (!devInspectActive) return;
                   if (isHudOwnTarget(ev.target)) return;
@@ -18112,10 +18184,6 @@
                         ? ev.target
                         : document.elementFromPoint(ev.clientX || 0, ev.clientY || 0);
                   stopDevInspectPicker();
-                  if (hideDuringTouchPick && isDevDrawerOpen && devDrawerEl) {
-                     devDrawerEl.style.display = 'flex';
-                     syncDevDrawerViewportMetrics();
-                  }
                   if (el) {
                      try {
                         window.$fnx = el;
@@ -18128,21 +18196,20 @@
                      ev.preventDefault();
                      ev.stopPropagation();
                      stopDevInspectPicker();
-                     if (hideDuringTouchPick && isDevDrawerOpen && devDrawerEl) {
-                        devDrawerEl.style.display = 'flex';
-                        syncDevDrawerViewportMetrics();
-                     }
                   }
                };
                window.addEventListener('mousemove', devInspectOnHover, true);
                window.addEventListener('mouseover', devInspectOnHover, true);
+               window.addEventListener('pointerdown', devInspectOnDown, true);
+               window.addEventListener('touchstart', devInspectOnDown, true);
+               window.addEventListener('mousedown', devInspectOnDown, true);
                window.addEventListener('click', devInspectOnClick, true);
                window.addEventListener('keydown', devInspectOnKeydown, true);
-               showHudToast(
-                  isMobilePlatform()
-                     ? (isZh() ? '轻触页面任意元素查看样式与盒模型 ($fnx)' : 'Tap any element on page to inspect ($fnx)')
-                     : (isZh() ? '请点击页面任意元素查看样式与盒模型' : 'Click any element to inspect box & CSS'),
-               );
+               if (!devInspectHidDrawer) {
+                  showHudToast(
+                     isZh() ? '请点击页面任意元素查看样式与盒模型' : 'Click any element to inspect box & CSS',
+                  );
+               }
             };
 
             paneDom.appendChild(domHead);
@@ -18248,6 +18315,7 @@
                window.addEventListener('resize', syncDevDrawerViewportMetrics);
                if (window.visualViewport) {
                   window.visualViewport.addEventListener('resize', syncDevDrawerViewportMetrics);
+                  window.visualViewport.addEventListener('scroll', syncDevDrawerViewportMetrics);
                }
             }
             devDrawerEl.style.display = 'flex';
