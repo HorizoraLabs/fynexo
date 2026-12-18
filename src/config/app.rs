@@ -137,6 +137,14 @@ fn default_window_mode() -> String {
     "multi".to_string()
 }
 
+fn default_doh_mode() -> String {
+    "auto".to_string()
+}
+
+fn default_webrtc_ip_policy() -> String {
+    "default".to_string()
+}
+
 fn default_devtools_mode() -> String {
     "docked".to_string()
 }
@@ -167,6 +175,10 @@ fn default_selection_translate_lang() -> String {
 
 fn default_proxy_mode() -> String {
     "system".to_string()
+}
+
+fn default_proxy_rules_mode() -> String {
+    "all".to_string()
 }
 
 fn default_download_threads() -> u8 {
@@ -426,6 +438,12 @@ pub struct AppConfig {
     pub incognito: bool,
     #[serde(default = "default_true")]
     pub https_first: bool,
+    #[serde(default = "default_doh_mode")]
+    pub doh_mode: String,
+    #[serde(default)]
+    pub doh_custom_url: String,
+    #[serde(default = "default_webrtc_ip_policy")]
+    pub webrtc_ip_policy: String,
     #[serde(default)]
     pub allow_page_eval: bool,
     #[serde(default = "default_devtools_mode")]
@@ -536,6 +554,12 @@ pub struct AppConfig {
     pub proxy_mode: String,
     #[serde(default)]
     pub proxy_server: String,
+    #[serde(default = "default_proxy_rules_mode")]
+    pub proxy_rules_mode: String,
+    #[serde(default)]
+    pub proxy_rules_domains: Vec<String>,
+    #[serde(default = "default_true")]
+    pub enable_quic: bool,
     #[serde(default)]
     pub page_font_family: String,
     #[serde(default)]
@@ -635,6 +659,9 @@ impl Default for AppConfig {
             force_dark: false,
             incognito: false,
             https_first: true,
+            doh_mode: default_doh_mode(),
+            doh_custom_url: String::new(),
+            webrtc_ip_policy: default_webrtc_ip_policy(),
             allow_page_eval: false,
             devtools_mode: default_devtools_mode(),
             devtools_dock_side: default_devtools_dock_side(),
@@ -691,6 +718,9 @@ impl Default for AppConfig {
             selection_popup: true,
             proxy_mode: default_proxy_mode(),
             proxy_server: String::new(),
+            proxy_rules_mode: default_proxy_rules_mode(),
+            proxy_rules_domains: Vec::new(),
+            enable_quic: true,
             page_font_family: String::new(),
             min_font_size: 0,
             search_engines: default_search_engines(),
@@ -738,6 +768,8 @@ impl AppConfig {
         c.sync_username.clear();
         c.sync_url.clear();
         c.proxy_server.clear();
+        c.proxy_rules_domains.clear();
+        c.doh_custom_url.clear();
         c.private_history_domains.clear();
         c.shield_pin_hash.clear();
         c
@@ -749,6 +781,50 @@ impl AppConfig {
             "custom" | "manual" => "custom",
             _ => "system",
         }
+    }
+
+    pub fn normalize_proxy_rules_mode(raw: &str) -> &'static str {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "proxy_only" | "include" | "only" => "proxy_only",
+            "proxy_except" | "bypass" | "except" => "proxy_except",
+            _ => "all",
+        }
+    }
+
+    pub fn sanitize_proxy_domains(domains: &[String]) -> Vec<String> {
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for raw in domains {
+            let mut s = raw.trim().to_ascii_lowercase();
+            if let Some(rest) = s.strip_prefix("https://").or_else(|| s.strip_prefix("http://")) {
+                s = rest.to_string();
+            }
+            s = s.split(['/', '?', '#']).next().unwrap_or("").to_string();
+            s = s.rsplit('@').next().unwrap_or("").to_string();
+            if let Some((h, _)) = s.rsplit_once(':') {
+                s = h.to_string();
+            }
+            while let Some(rest) = s.strip_prefix("*.").or_else(|| s.strip_prefix('.')) {
+                s = rest.to_string();
+            }
+            let s = s.trim_end_matches('.').to_string();
+            if s.is_empty()
+                || s.len() > 253
+                || !s.contains('.')
+                || !s
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'.')
+            {
+                continue;
+            }
+            if seen.insert(s.clone()) {
+                out.push(s);
+                if out.len() >= 128 {
+                    break;
+                }
+            }
+        }
+        out
     }
 
     /// Sanitise a Chromium `--proxy-server` value (rejects whitespace, quotes, or switch injection).
@@ -817,6 +893,52 @@ impl AppConfig {
         }
     }
 
+    pub fn normalize_doh_mode(raw: &str) -> &'static str {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "off" | "disabled" => "off",
+            "cloudflare" | "cf" => "cloudflare",
+            "google" => "google",
+            "quad9" => "quad9",
+            "custom" => "custom",
+            _ => "auto",
+        }
+    }
+
+    pub fn sanitize_doh_custom_url(raw: &str) -> String {
+        let s = raw.trim();
+        let Some(rest) = s.strip_prefix("https://") else {
+            return String::new();
+        };
+        if s.len() > 256
+            || s.bytes()
+                .any(|b| b <= 0x20 || b == 0x7f || b == b'"' || b == b'\'' || b == b'\\')
+        {
+            return String::new();
+        }
+        let host_port = rest.split(['/', '?', '#']).next().unwrap_or("");
+        let host = host_port
+            .rsplit('@')
+            .next()
+            .unwrap_or("")
+            .split(':')
+            .next()
+            .unwrap_or("");
+        if host.is_empty() || !host.contains('.') {
+            return String::new();
+        }
+        s.to_string()
+    }
+
+    pub fn normalize_webrtc_ip_policy(raw: &str) -> &'static str {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "disable_non_proxied_udp" => "disable_non_proxied_udp",
+            "default_public_interface_only" | "public_interface_only" => {
+                "default_public_interface_only"
+            }
+            _ => "default",
+        }
+    }
+
     pub fn normalize_devtools_mode(raw: &str) -> &'static str {
         match raw.trim().to_ascii_lowercase().as_str() {
             "window" | "separate" | "native" => "window",
@@ -848,6 +970,13 @@ impl AppConfig {
         self.selection_translate_lang =
             Self::normalize_selection_translate_lang(&self.selection_translate_lang).to_string();
         self.devtools_mode = Self::normalize_devtools_mode(&self.devtools_mode).to_string();
+        self.doh_mode = Self::normalize_doh_mode(&self.doh_mode).to_string();
+        self.doh_custom_url = Self::sanitize_doh_custom_url(&self.doh_custom_url);
+        self.webrtc_ip_policy =
+            Self::normalize_webrtc_ip_policy(&self.webrtc_ip_policy).to_string();
+        self.proxy_rules_mode =
+            Self::normalize_proxy_rules_mode(&self.proxy_rules_mode).to_string();
+        self.proxy_rules_domains = Self::sanitize_proxy_domains(&self.proxy_rules_domains);
         self.devtools_dock_side =
             Self::normalize_devtools_dock_side(&self.devtools_dock_side).to_string();
         if !self.devtools_size_ratio.is_finite() {

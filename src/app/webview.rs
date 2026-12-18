@@ -485,46 +485,201 @@ pub fn effective_zoom_for_url(state: &AppState, raw_url: &str) -> f64 {
 }
 
 #[cfg(target_os = "windows")]
-pub fn windows_browser_args(
-    hw_accel: bool,
-    proxy_mode: &str,
-    proxy_server: &str,
-    parallel_downloads: bool,
-    cdp_port: u16,
-) -> String {
-    let gpu_args = if hw_accel {
+#[derive(Clone, Debug)]
+pub struct BootBrowserArgs {
+    pub hw_accel: bool,
+    pub proxy_mode: String,
+    pub proxy_server: String,
+    pub proxy_rules_mode: String,
+    pub proxy_rules_domains: Vec<String>,
+    pub enable_quic: bool,
+    pub parallel_downloads: bool,
+    pub cdp_port: u16,
+    pub doh_mode: String,
+    pub doh_custom_url: String,
+    pub webrtc_ip_policy: String,
+}
+
+#[cfg(target_os = "windows")]
+impl BootBrowserArgs {
+    pub fn from_state(st: &AppState) -> Self {
+        Self {
+            hw_accel: st.boot_hw_accel,
+            proxy_mode: st.boot_proxy_mode.clone(),
+            proxy_server: st.boot_proxy_server.clone(),
+            proxy_rules_mode: st.boot_proxy_rules_mode.clone(),
+            proxy_rules_domains: st.boot_proxy_rules_domains.clone(),
+            enable_quic: st.boot_enable_quic,
+            parallel_downloads: st.boot_parallel_downloads,
+            cdp_port: st.boot_cdp_port,
+            doh_mode: st.boot_doh_mode.clone(),
+            doh_custom_url: st.boot_doh_custom_url.clone(),
+            webrtc_ip_policy: st.boot_webrtc_ip_policy.clone(),
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn proxy_server_to_pac_directive(clean_server: &str) -> String {
+    let low = clean_server.to_ascii_lowercase();
+    if let Some(rest) = low.strip_prefix("socks5://").or_else(|| low.strip_prefix("socks://")) {
+        let hp = &clean_server[clean_server.len() - rest.len()..].trim_end_matches('/');
+        format!("SOCKS5 {}; SOCKS {}", hp, hp)
+    } else if let Some(rest) = low.strip_prefix("https://") {
+        let hp = &clean_server[clean_server.len() - rest.len()..].trim_end_matches('/');
+        format!("HTTPS {}", hp)
+    } else if let Some(rest) = low.strip_prefix("http://") {
+        let hp = &clean_server[clean_server.len() - rest.len()..].trim_end_matches('/');
+        format!("PROXY {}", hp)
+    } else {
+        format!("PROXY {}", clean_server.trim_end_matches('/'))
+    }
+}
+
+/// Writes Chromium/WebView2 DNS-over-HTTPS preferences (`dns_over_https.mode` and
+/// `dns_over_https.templates`) into `<profile_dir>/EBWebView/Local State` before WebView2 boots.
+/// Chromium does not read DoH from CLI flags, so persisting Local State is the reliable native path.
+#[cfg(target_os = "windows")]
+pub fn sync_windows_doh_local_state(
+    profile_dir: &std::path::Path,
+    doh_mode: &str,
+    doh_custom_url: &str,
+) {
+    let eb_dir = profile_dir.join("EBWebView");
+    let local_state_path = eb_dir.join("Local State");
+    let (mode_val, templates_val) = match doh_mode.trim().to_ascii_lowercase().as_str() {
+        "off" => ("off", String::new()),
+        "cloudflare" => (
+            "secure",
+            "https://cloudflare-dns.com/dns-query".to_string(),
+        ),
+        "google" => ("secure", "https://dns.google/dns-query".to_string()),
+        "quad9" => ("secure", "https://dns.quad9.net/dns-query".to_string()),
+        "custom" => {
+            let clean = crate::config::AppConfig::sanitize_doh_custom_url(doh_custom_url);
+            if clean.is_empty() {
+                ("automatic", String::new())
+            } else {
+                ("secure", clean)
+            }
+        }
+        _ => ("automatic", String::new()),
+    };
+
+    let mut root: serde_json::Value = std::fs::read_to_string(&local_state_path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .filter(|v: &serde_json::Value| v.is_object())
+        .unwrap_or_else(|| serde_json::json!({}));
+
+    let Some(obj) = root.as_object_mut() else {
+        return;
+    };
+    let doh_obj = obj
+        .entry("dns_over_https")
+        .or_insert_with(|| serde_json::json!({}));
+    if !doh_obj.is_object() {
+        *doh_obj = serde_json::json!({});
+    }
+    if let Some(m) = doh_obj.as_object_mut() {
+        let cur_mode = m.get("mode").and_then(|v| v.as_str()).unwrap_or("");
+        let cur_tpl = m.get("templates").and_then(|v| v.as_str()).unwrap_or("");
+        if cur_mode == mode_val && cur_tpl == templates_val {
+            return;
+        }
+        m.insert(
+            "mode".to_string(),
+            serde_json::Value::String(mode_val.to_string()),
+        );
+        m.insert(
+            "templates".to_string(),
+            serde_json::Value::String(templates_val),
+        );
+    }
+
+    let _ = std::fs::create_dir_all(&eb_dir);
+    if let Ok(bytes) = serde_json::to_vec(&root) {
+        let _ = std::fs::write(&local_state_path, bytes);
+    }
+}
+
+#[cfg(target_os = "windows")]
+pub fn windows_browser_args(cfg: &BootBrowserArgs) -> String {
+    let gpu_args = if cfg.hw_accel {
         "--enable-gpu-rasterization --enable-zero-copy"
     } else {
         "--disable-gpu-rasterization --disable-gpu-compositing"
     };
-    let proxy_arg = match proxy_mode.trim().to_ascii_lowercase().as_str() {
+    let proxy_arg = match cfg.proxy_mode.trim().to_ascii_lowercase().as_str() {
         "direct" => " --no-proxy-server".to_string(),
         "custom" => {
-            let clean = crate::config::AppConfig::sanitize_proxy_server(proxy_server);
+            let clean = crate::config::AppConfig::sanitize_proxy_server(&cfg.proxy_server);
             if clean.is_empty() {
                 String::new()
             } else {
-                format!(" --proxy-server={}", clean)
+                let domains = crate::config::AppConfig::sanitize_proxy_domains(&cfg.proxy_rules_domains);
+                let rules_mode = crate::config::AppConfig::normalize_proxy_rules_mode(&cfg.proxy_rules_mode);
+                if rules_mode == "proxy_only" && !domains.is_empty() {
+                    let pac_dir = proxy_server_to_pac_directive(&clean);
+                    let domains_json = serde_json::to_string(&domains).unwrap_or_else(|_| "[]".to_string());
+                    let pac = format!(
+                        "function FindProxyForURL(u,h){{h=(h||\"\").toLowerCase();var d={};for(var i=0;i<d.length;i++){{if(h===d[i]||dnsDomainIs(h,\".\"+d[i]))return \"{}; DIRECT\";}}return \"DIRECT\";}}",
+                        domains_json, pac_dir
+                    );
+                    let b64 = super::sync::base64_encode(pac.as_bytes());
+                    format!(" --proxy-pac-url=data:application/x-ns-proxy-autoconfig;base64,{}", b64)
+                } else if rules_mode == "proxy_except" && !domains.is_empty() {
+                    let mut bypass = vec![
+                        "<local>".to_string(),
+                        "localhost".to_string(),
+                        "127.0.0.1".to_string(),
+                        "::1".to_string(),
+                    ];
+                    for d in domains {
+                        bypass.push(d.clone());
+                        bypass.push(format!("*.{}", d));
+                    }
+                    format!(
+                        " --proxy-server={} --proxy-bypass-list={}",
+                        clean,
+                        bypass.join(";")
+                    )
+                } else {
+                    format!(" --proxy-server={}", clean)
+                }
             }
         }
         _ => String::new(),
     };
-    let parallel_feat = if parallel_downloads {
+    let quic_arg = if cfg.enable_quic {
+        "--enable-quic"
+    } else {
+        "--disable-quic"
+    };
+    let parallel_feat = if cfg.parallel_downloads {
         ",ParallelDownloading"
     } else {
         ""
     };
-    let cdp_arg = if cdp_port > 0 {
+    let cdp_arg = if cfg.cdp_port > 0 {
         format!(
             " --remote-debugging-port={} --remote-allow-origins=http://127.0.0.1:{}",
-            cdp_port, cdp_port
+            cfg.cdp_port, cfg.cdp_port
         )
     } else {
         String::new()
     };
+    let webrtc_arg = match cfg.webrtc_ip_policy.as_str() {
+        "disable_non_proxied_udp" => {
+            " --force-webrtc-ip-handling-policy=disable_non_proxied_udp".to_string()
+        }
+        "default_public_interface_only" => {
+            " --force-webrtc-ip-handling-policy=default_public_interface_only".to_string()
+        }
+        _ => String::new(),
+    };
     format!(
-        "{}{}{} \
-        --enable-quic \
+        "{}{}{}{} {} \
         --enable-smooth-scrolling \
         --disable-background-networking \
         --disable-component-update \
@@ -534,7 +689,7 @@ pub fn windows_browser_args(
         --no-first-run \
         --disable-features=msWebOOUI,msPdfOOUI,Prerender2,TopicsAPI,Translate,MediaRouter,OptimizationHints \
         --enable-features=OverlayScrollbar,OverlayScrollbarWinStyle,OverlayScrollbarWinStyleAnimation,FluentOverlayScrollbar{}",
-        gpu_args, proxy_arg, cdp_arg, parallel_feat
+        gpu_args, proxy_arg, cdp_arg, webrtc_arg, quic_arg, parallel_feat
     )
 }
 
@@ -560,12 +715,8 @@ pub fn build_tab_webview(
     #[cfg(target_os = "windows")]
     let (
         initial_script,
-        boot_hw_accel,
+        boot_browser_args,
         boot_chrome_ext,
-        boot_proxy_mode,
-        boot_proxy_server,
-        boot_parallel_downloads,
-        boot_cdp_port,
         adblock_cfg,
         incognito,
         password_autosave,
@@ -584,12 +735,8 @@ pub fn build_tab_webview(
         let dark = st.prefers_dark_color_scheme();
         (
             script,
-            st.boot_hw_accel,
+            BootBrowserArgs::from_state(&st),
             st.boot_chrome_ext_enabled,
-            st.boot_proxy_mode.clone(),
-            st.boot_proxy_server.clone(),
-            st.boot_parallel_downloads,
-            st.boot_cdp_port,
             st.adblock.clone(),
             incog,
             st.config.password_autosave && !incog,
@@ -632,13 +779,7 @@ pub fn build_tab_webview(
 
     #[cfg(target_os = "windows")]
     {
-        let args = windows_browser_args(
-            boot_hw_accel,
-            &boot_proxy_mode,
-            &boot_proxy_server,
-            boot_parallel_downloads,
-            boot_cdp_port,
-        );
+        let args = windows_browser_args(&boot_browser_args);
         builder = builder
             .with_additional_browser_args(&args)
             .with_browser_extensions_enabled(boot_chrome_ext)
@@ -765,6 +906,7 @@ pub fn build_tab_webview(
             || lower.starts_with("fynexo://")
             || super::security::is_safe_chrome_extension_url(&url)
             || super::os_integration::is_safe_local_document_file_url(&url)
+            || super::os_integration::is_allowed_dropped_file_url(&url)
             || lower.starts_with("about:")
             || lower.starts_with("blob:")
             || lower.starts_with("javascript:");
@@ -1148,24 +1290,13 @@ pub fn build_extension_popup_webview(
     }
 
     #[cfg(target_os = "windows")]
-    let (
-        boot_hw_accel,
-        boot_chrome_ext,
-        boot_proxy_mode,
-        boot_proxy_server,
-        boot_parallel_downloads,
-        boot_cdp_port,
-    );
+    let (boot_browser_args, boot_chrome_ext);
     let (incognito, resolved_ua, allow_devtools) = {
         let st = app_state.lock_safe();
         #[cfg(target_os = "windows")]
         {
-            boot_hw_accel = st.boot_hw_accel;
+            boot_browser_args = BootBrowserArgs::from_state(&st);
             boot_chrome_ext = st.boot_chrome_ext_enabled;
-            boot_proxy_mode = st.boot_proxy_mode.clone();
-            boot_proxy_server = st.boot_proxy_server.clone();
-            boot_parallel_downloads = st.boot_parallel_downloads;
-            boot_cdp_port = st.boot_cdp_port;
         }
         (
             st.config.incognito,
@@ -1191,13 +1322,7 @@ pub fn build_extension_popup_webview(
 
     #[cfg(target_os = "windows")]
     {
-        let args = windows_browser_args(
-            boot_hw_accel,
-            &boot_proxy_mode,
-            &boot_proxy_server,
-            boot_parallel_downloads,
-            boot_cdp_port,
-        );
+        let args = windows_browser_args(&boot_browser_args);
         builder = builder
             .with_additional_browser_args(&args)
             .with_browser_extensions_enabled(boot_chrome_ext)
@@ -1272,27 +1397,13 @@ pub fn build_hud_webview(
     tab_manager: &Arc<Mutex<TabManager>>,
     event_proxy: &EventLoopProxy<UserEvent>,
 ) -> Result<(wry::WebView, Vec<HudRegionRectLogical>), Box<dyn Error>> {
-    let (
-        incognito,
-        boot_hw_accel,
-        boot_chrome_ext,
-        boot_proxy_mode,
-        boot_proxy_server,
-        boot_parallel_downloads,
-        boot_cdp_port,
-        allow_devtools,
-        hud_prefer_dark,
-    ) = {
+    let (incognito, boot_browser_args, boot_chrome_ext, allow_devtools, hud_prefer_dark) = {
         let mut st = app_state.lock_safe();
         let _ = st.reload_if_changed();
         (
             st.config.incognito || incognito_window,
-            st.boot_hw_accel,
+            BootBrowserArgs::from_state(&st),
             st.boot_chrome_ext_enabled,
-            st.boot_proxy_mode.clone(),
-            st.boot_proxy_server.clone(),
-            st.boot_parallel_downloads,
-            st.boot_cdp_port,
             cfg!(debug_assertions) || st.config.allow_page_eval,
             st.prefers_dark_color_scheme(),
         )
@@ -1305,16 +1416,23 @@ pub fn build_hud_webview(
         .with_incognito(incognito)
         .with_theme(if hud_prefer_dark { wry::Theme::Dark } else { wry::Theme::Light });
 
-    let args = windows_browser_args(
-        boot_hw_accel,
-        &boot_proxy_mode,
-        &boot_proxy_server,
-        boot_parallel_downloads,
-        boot_cdp_port,
-    );
+    let args = windows_browser_args(&boot_browser_args);
+    let proxy_for_drop = event_proxy.clone();
     builder = builder
         .with_additional_browser_args(&args)
-        .with_browser_extensions_enabled(boot_chrome_ext);
+        .with_browser_extensions_enabled(boot_chrome_ext)
+        .with_drag_drop_handler(move |ev| {
+            if let wry::DragDropEvent::Drop { paths, .. } = ev {
+                if !paths.is_empty() {
+                    let _ = proxy_for_drop.send_event(UserEvent::OpenDroppedFiles {
+                        win_id,
+                        paths,
+                    });
+                    return true;
+                }
+            }
+            false
+        });
 
     builder = builder.with_navigation_handler(|url| {
         let lower = url.trim().to_ascii_lowercase();

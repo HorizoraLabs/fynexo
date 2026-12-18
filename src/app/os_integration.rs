@@ -2,21 +2,123 @@
 //! per-profile single-instance Named Pipe hand-off, local HTML/PDF CLI URL resolution,
 //! and procedural branded window icon generation.
 
+use std::collections::HashSet;
 use std::path::Path;
+use std::sync::{LazyLock, RwLock};
 use tao::event_loop::EventLoopProxy;
 
 use super::events::UserEvent;
 use super::security;
 use super::url::normalize_logical_url;
 
-/// True when `url` is a local `file://` document URL pointing to a safe static document (`.htm`, `.html`, `.pdf`).
+static DROPPED_FILE_URLS: LazyLock<RwLock<HashSet<String>>> =
+    LazyLock::new(|| RwLock::new(HashSet::new()));
+
+pub fn register_dropped_file_url(url: &str) {
+    let key = url.trim().to_ascii_lowercase();
+    if key.starts_with("file:///") && !key.starts_with("file:////") {
+        if let Ok(mut set) = DROPPED_FILE_URLS.write() {
+            if set.len() > 256 {
+                set.clear();
+            }
+            set.insert(key);
+        }
+    }
+}
+
+pub fn is_allowed_dropped_file_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    if trimmed.bytes().any(|b| b <= 0x1f || b == 0x7f) {
+        return false;
+    }
+    let key = trimmed.split(['?', '#']).next().unwrap_or(trimmed).to_ascii_lowercase();
+    DROPPED_FILE_URLS
+        .read()
+        .ok()
+        .is_some_and(|set| set.contains(&key))
+}
+
+fn path_to_local_file_url(path: &Path) -> String {
+    let abs = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut s = abs.to_string_lossy().replace('\\', "/");
+    if let Some(stripped) = s.strip_prefix("//?/") {
+        s = stripped.to_string();
+    }
+    let encoded = s
+        .replace('%', "%25")
+        .replace(' ', "%20")
+        .replace('#', "%23")
+        .replace('?', "%3F");
+    if encoded.starts_with('/') {
+        format!("file://{}", encoded)
+    } else {
+        format!("file:///{}", encoded)
+    }
+}
+
+/// True when `url` is a local `file:///` document URL pointing to a safe static document (`.htm`, `.html`, `.pdf`).
+/// Rejects remote UNC/SMB `file://host/...` URLs, control chars, and non-document extensions.
 pub fn is_safe_local_document_file_url(url: &str) -> bool {
-    let lower = url.trim().to_ascii_lowercase();
-    let Some(rest) = lower.strip_prefix("file://") else {
+    let trimmed = url.trim();
+    if trimmed.is_empty() || trimmed.bytes().any(|b| b <= 0x1f || b == 0x7f) {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let Some(rest) = lower.strip_prefix("file:///") else {
         return false;
     };
+    if rest.starts_with('/') {
+        return false;
+    }
     let clean = rest.split(['?', '#']).next().unwrap_or("");
-    clean.ends_with(".html") || clean.ends_with(".htm") || clean.ends_with(".pdf")
+    let filename = clean.rsplit('/').next().unwrap_or("");
+    let Some((_, ext)) = filename.rsplit_once('.') else {
+        return false;
+    };
+    matches!(ext, "html" | "htm" | "pdf")
+}
+
+/// Convert an OS-dropped local file path to a `file:///` URL and register it in the explicit
+/// user-drop allowlist so previewable media/docs can open safely without widening general navigation.
+pub fn parse_dropped_file_path(path: &Path) -> Option<String> {
+    if !path.is_file() {
+        return None;
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    if !matches!(
+        ext.as_str(),
+        "htm"
+            | "html"
+            | "pdf"
+            | "svg"
+            | "png"
+            | "jpg"
+            | "jpeg"
+            | "webp"
+            | "gif"
+            | "bmp"
+            | "ico"
+            | "avif"
+            | "txt"
+            | "md"
+            | "json"
+            | "xml"
+            | "csv"
+            | "mp4"
+            | "webm"
+            | "mp3"
+            | "wav"
+            | "ogg"
+    ) {
+        return None;
+    }
+    let file_url = path_to_local_file_url(path);
+    register_dropped_file_url(&file_url);
+    Some(file_url)
 }
 
 /// Resolve a CLI argument (HTTP/HTTPS/fynexo:// URL or existing local `.htm`/`.html`/`.pdf` file path)
@@ -39,22 +141,7 @@ pub fn parse_launch_target(raw: &str) -> Option<String> {
         .map(|s| s.to_ascii_lowercase())
         .unwrap_or_default();
     if matches!(ext.as_str(), "htm" | "html" | "pdf") && path.is_file() {
-        let abs = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        let mut s = abs.to_string_lossy().replace('\\', "/");
-        if let Some(stripped) = s.strip_prefix("//?/") {
-            s = stripped.to_string();
-        }
-        let encoded = s
-            .replace('%', "%25")
-            .replace(' ', "%20")
-            .replace('#', "%23")
-            .replace('?', "%3F");
-        let file_url = if encoded.starts_with('/') {
-            format!("file://{}", encoded)
-        } else {
-            format!("file:///{}", encoded)
-        };
-        return Some(file_url);
+        return Some(path_to_local_file_url(path));
     }
     None
 }

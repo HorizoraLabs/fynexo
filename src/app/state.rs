@@ -26,8 +26,14 @@ pub struct AppState {
     pub boot_chrome_ext_enabled: bool,
     pub boot_proxy_mode: String,
     pub boot_proxy_server: String,
+    pub boot_proxy_rules_mode: String,
+    pub boot_proxy_rules_domains: Vec<String>,
+    pub boot_enable_quic: bool,
     pub boot_parallel_downloads: bool,
     pub boot_cdp_port: u16,
+    pub boot_doh_mode: String,
+    pub boot_doh_custom_url: String,
+    pub boot_webrtc_ip_policy: String,
     pub recent_downloads: Vec<DownloadEntry>,
     pub config_mtime: Option<SystemTime>,
     pub styles_mtime: Option<SystemTime>,
@@ -67,7 +73,16 @@ impl AppState {
             cfg!(target_os = "windows") && config.chrome_extensions_enabled;
         let boot_proxy_mode = AppConfig::normalize_proxy_mode(&config.proxy_mode).to_string();
         let boot_proxy_server = AppConfig::sanitize_proxy_server(&config.proxy_server);
+        let boot_proxy_rules_mode =
+            AppConfig::normalize_proxy_rules_mode(&config.proxy_rules_mode).to_string();
+        let boot_proxy_rules_domains =
+            AppConfig::sanitize_proxy_domains(&config.proxy_rules_domains);
+        let boot_enable_quic = config.enable_quic;
         let boot_parallel_downloads = config.parallel_downloads;
+        let boot_doh_mode = AppConfig::normalize_doh_mode(&config.doh_mode).to_string();
+        let boot_doh_custom_url = AppConfig::sanitize_doh_custom_url(&config.doh_custom_url);
+        let boot_webrtc_ip_policy =
+            AppConfig::normalize_webrtc_ip_policy(&config.webrtc_ip_policy).to_string();
         let boot_cdp_port = if cfg!(target_os = "windows") && config.devtools_mode == "docked" {
             super::devtools::allocate_local_cdp_port()
         } else {
@@ -92,8 +107,14 @@ impl AppState {
             boot_chrome_ext_enabled,
             boot_proxy_mode,
             boot_proxy_server,
+            boot_proxy_rules_mode,
+            boot_proxy_rules_domains,
+            boot_enable_quic,
             boot_parallel_downloads,
             boot_cdp_port,
+            boot_doh_mode,
+            boot_doh_custom_url,
+            boot_webrtc_ip_policy,
             recent_downloads,
             config_mtime: AppConfig::mtime(),
             styles_mtime: ComponentStyles::mtime(),
