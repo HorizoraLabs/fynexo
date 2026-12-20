@@ -16,6 +16,10 @@ import { SiteEmblem } from '@/components/SiteEmblem';
 import { formatHost } from '@/lib/ipc';
 import { hudIpc, useHud } from '../HudContext';
 import { translate } from '@/lib/i18n';
+import { LinkPeekOverlay } from './LinkPeekOverlay';
+import { QrPreviewModal } from './QrPreviewModal';
+import { ResponsiveStage } from './ResponsiveStage';
+import { WebAppModals } from './WebAppModals';
 
 export const Overlays: React.FC = () => {
    const {
@@ -36,12 +40,18 @@ export const Overlays: React.FC = () => {
       devtoolsDockSide,
       devtoolsRatio,
       setDevtoolsRatioLocal,
+      responsiveState,
+      setResponsiveStateLocal,
+      alwaysOnTop,
+      linkPeekUrl,
+      requestLayoutSync,
       showToast,
+      pickScreenColor,
    } = useHud();
 
    const [, setViewportTick] = useState(0);
    useEffect(() => {
-      if (!devtoolsOpen && splitTabId <= 0) return;
+      if (!devtoolsOpen && splitTabId <= 0 && !responsiveState.active && !linkPeekUrl) return;
       const bump = () => setViewportTick((t) => t + 1);
       window.addEventListener('resize', bump);
       const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(bump) : null;
@@ -68,7 +78,15 @@ export const Overlays: React.FC = () => {
          ro?.disconnect();
          mo?.disconnect();
       };
-   }, [devtoolsOpen, splitTabId, sidePanelOpen, styles, tabsState.active_id]);
+   }, [
+      devtoolsOpen,
+      splitTabId,
+      responsiveState.active,
+      linkPeekUrl,
+      sidePanelOpen,
+      styles,
+      tabsState.active_id,
+   ]);
 
    const [query, setQuery] = useState('');
    const [selIdx, setSelIdx] = useState(0);
@@ -186,6 +204,111 @@ export const Overlays: React.FC = () => {
                en: 'Flush Idle RAM',
                run: () => hudIpc({ type: 'FORCE_TRIM_MEMORY' }),
             },
+            {
+               k: 'responsive',
+               zh: '切换响应式设计视图 (Ctrl+Shift+M)',
+               en: 'Toggle Responsive Design Mode (Ctrl+Shift+M)',
+               run: () => hudIpc({ type: 'TOGGLE_RESPONSIVE_MODE' }),
+            },
+            {
+               k: 'hardreload',
+               zh: '强制刷新 / 忽略缓存 (Ctrl+Shift+R)',
+               en: 'Hard Reload / Bypass Cache (Ctrl+Shift+R)',
+               run: () => hudIpc({ type: 'HARD_RELOAD', clear_site_data: false }),
+            },
+            {
+               k: 'emptycache',
+               zh: '清空本站缓存与 Service Worker 并硬刷新',
+               en: 'Empty Cache, Service Workers & Hard Reload',
+               run: () => hudIpc({ type: 'HARD_RELOAD', clear_site_data: true }),
+            },
+            {
+               k: 'viewportshot',
+               zh: '截取当前精准视口图片 (PNG)',
+               en: 'Capture Exact Viewport Screenshot (PNG)',
+               run: () => hudIpc({ type: 'CAPTURE_VIEWPORT_SCREENSHOT' }),
+            },
+            {
+               k: 'eyedropper',
+               zh: '屏幕取色器 (复制 HEX / RGB)',
+               en: 'Screen Color Picker / EyeDropper (HEX / RGB)',
+               run: () => pickScreenColor(),
+            },
+            {
+               k: 'ruler',
+               zh: '切换轻量元素标尺与样式查看',
+               en: 'Toggle Element Ruler & CSS Inspector',
+               run: () =>
+                  hudIpc({
+                     type: 'CONTENT_ACTION',
+                     action: 'toggle_dev_ruler',
+                     payload: {},
+                  }),
+            },
+            {
+               k: 'installapp',
+               zh: '将当前网页安装为独立桌面应用 (PWA)',
+               en: 'Install Current Site as Standalone App (PWA)',
+               run: () => setActiveModal('install_app'),
+            },
+            {
+               k: 'webapps',
+               zh: '管理已安装的网页应用 (Web Apps)',
+               en: 'Manage Installed Web Apps',
+               run: () => setActiveModal('web_apps'),
+            },
+            {
+               k: 'pinwindow',
+               zh: alwaysOnTop ? '取消窗口置顶悬浮' : '窗口置顶悬浮 (Always on Top)',
+               en: alwaysOnTop ? 'Unpin Window from Top' : 'Pin Window Always on Top',
+               run: () =>
+                  hudIpc({
+                     type: 'SET_WINDOW_ALWAYS_ON_TOP',
+                     enabled: !alwaysOnTop,
+                  }),
+            },
+            {
+               k: 'tray',
+               zh: '最小化到系统托盘后台运行',
+               en: 'Minimize Window to System Tray',
+               run: () => hudIpc({ type: 'MINIMIZE_TO_TRAY' }),
+            },
+            {
+               k: 'videoframe',
+               zh: '截取当前视频高清帧 (PNG)',
+               en: 'Capture HTML5 Video Frame (PNG)',
+               run: () =>
+                  hudIpc({
+                     type: 'CONTENT_ACTION',
+                     action: 'video_capture_frame',
+                     payload: {},
+                  }),
+            },
+            {
+               k: 'abloop',
+               zh: '切换视频 A-B 区间复读循环',
+               en: 'Cycle Video A-B Loop Point',
+               run: () =>
+                  hudIpc({
+                     type: 'CONTENT_ACTION',
+                     action: 'video_ab_loop',
+                     payload: {},
+                  }),
+            },
+            {
+               k: 'container_work',
+               zh: '新建「工作」多账号容器标签页',
+               en: 'New Work Container Tab (Isolated Session)',
+               run: () =>
+                  hudIpc({ type: 'NEW_CONTAINER_TAB', container: 'work' }),
+            },
+            {
+               k: 'container_dev',
+               zh: '新建「开发测试」多账号容器标签页',
+               en: 'New Dev Container Tab (Isolated Session)',
+               run: () =>
+                  hudIpc({ type: 'NEW_CONTAINER_TAB', container: 'dev' }),
+            },
          ];
          for (const c of cmds) {
             const label = zh ? c.zh : c.en;
@@ -253,7 +376,9 @@ export const Overlays: React.FC = () => {
       config.command_chains,
       boot.bookmarks,
       zh,
+      alwaysOnTop,
       setActiveModal,
+      pickScreenColor,
    ]);
 
    return (
@@ -541,74 +666,12 @@ export const Overlays: React.FC = () => {
             </div>
          )}
 
-         {/* 5. Share / Link Card Modal (open_qr) */}
-         {activeModal === 'qr_code' && (
-            <div
-               data-hud-region="overlay"
-               data-hud-radius="14"
-               onMouseDown={(e) => e.stopPropagation()}
-               className="fnx-anim-modal fixed top-[104px] left-1/2 z-50 w-[min(420px,calc(100vw-32px))] -translate-x-1/2 rounded-(--r-xl) border border-[var(--fnx-border-hover)] bg-(--fnx-panel) p-4 shadow-2xl space-y-3"
-            >
-               <div className="flex items-center justify-between">
-                  <span className="text-[14px] font-semibold">
-                     {translate(zh, 'hud.overlays.share_current_page')}
-                  </span>
-                  <button
-                     type="button"
-                     onClick={() => setActiveModal(null)}
-                     className="cursor-pointer text-(--fnx-muted) hover:text-(--fnx-fg)"
-                  >
-                     <X className="h-4 w-4" />
-                  </button>
-               </div>
-               <div className="rounded-(--r-md) border border-(--fnx-border) bg-(--fnx-surface) p-3">
-                  <div className="truncate text-[13px] font-medium text-(--fnx-fg)">
-                     {activeTab?.title || (translate(zh, 'hud.overlays.current_page'))}
-                  </div>
-                  <div className="mt-1 break-all font-mono text-[11.5px] text-(--fnx-muted)">
-                     {activeTab?.url || ''}
-                  </div>
-               </div>
-               <div className="flex justify-end gap-2">
-                  <Button
-                     size="sm"
-                     onClick={() => {
-                        if (activeTab?.url) {
-                           hudIpc({
-                              type: 'SEND_TAB_TO_CLOUD',
-                              title: activeTab.title || activeTab.url,
-                              url: activeTab.url,
-                           });
-                           showToast(
-                              translate(zh, 'hud.overlays.sent_tab_to_cloud_sync'),
-                           );
-                        }
-                        setActiveModal(null);
-                     }}
-                  >
-                     {translate(zh, 'hud.overlays.send_to_devices')}
-                  </Button>
-                  <Button
-                     size="sm"
-                     variant="primary"
-                     onClick={() => {
-                        if (activeTab?.url) {
-                           navigator.clipboard
-                              ?.writeText(activeTab.url)
-                              .catch(() => {});
-                           showToast(translate(zh, 'hud.overlays.copied_link'));
-                        }
-                        setActiveModal(null);
-                     }}
-                  >
-                     {translate(zh, 'hud.overlays.copy_link')}
-                  </Button>
-               </div>
-            </div>
-         )}
+         {/* 5. Share / Phone QR Preview & Universal Web App Modals */}
+         <QrPreviewModal />
+         <WebAppModals />
 
-         {/* 6. Dual-WebView Split Divider & 7. Docked Native DevTools Bar/Divider */}
-         {(splitTabId > 0 || devtoolsOpen) &&
+         {/* 6. Dual-WebView Split Divider, Link Peek Card, Responsive Design Stage & 7. Docked Native DevTools Bar/Divider */}
+         {(splitTabId > 0 || devtoolsOpen || Boolean(linkPeekUrl) || (responsiveState.active && !isFullscreen)) &&
             (() => {
                const vw = window.innerWidth || 1280;
                const vh = window.innerHeight || 720;
@@ -722,6 +785,29 @@ export const Overlays: React.FC = () => {
 
                return (
                   <>
+                     <LinkPeekOverlay
+                        areaLeft={areaLeft}
+                        areaTop={areaTop}
+                        areaW={areaW}
+                        areaH={areaH}
+                        linkPeekUrl={linkPeekUrl}
+                        zh={zh}
+                     />
+                     {responsiveState.active &&
+                        !isFullscreen &&
+                        splitTabId <= 0 && (
+                           <ResponsiveStage
+                              areaLeft={areaLeft}
+                              areaTop={areaTop}
+                              pageW={pageW}
+                              pageH={pageH}
+                              zh={zh}
+                              state={responsiveState}
+                              setStateLocal={setResponsiveStateLocal}
+                              requestLayoutSync={requestLayoutSync}
+                              pickScreenColor={pickScreenColor}
+                           />
+                        )}
                      {splitTabId > 0 && (
                         <div
                            data-hud-region="passive"

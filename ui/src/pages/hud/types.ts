@@ -36,6 +36,7 @@ export interface TabItem {
   suspended?: boolean;
   group_id?: string;
   private_ephemeral?: boolean;
+  container?: string;
   nav_history?: TabNavEntry[];
   nav_index?: number;
 }
@@ -68,6 +69,15 @@ export interface TabState {
   groups?: TabGroup[];
 }
 
+export interface WebAppItem {
+  id: string;
+  name: string;
+  url: string;
+  origin: string;
+  icon_path?: string;
+  created_at?: number;
+}
+
 export interface HudBootPayload {
   config?: AppConfig;
   styles?: ComponentStyles;
@@ -86,6 +96,7 @@ export interface HudBootPayload {
   active_profile_id?: string;
   shared_tabs?: SharedTabItem[];
   reading_list?: ReadingListItem[];
+  web_apps?: WebAppItem[];
   adblock_whitelist?: string[];
   site_blacklist?: string[];
 }
@@ -160,7 +171,8 @@ export type ActivePopover =
   | 'zoom'
   | 'media'
   | 'nav_back'
-  | 'nav_forward';
+  | 'nav_forward'
+  | 'reload_menu';
 
 export type ActiveModal =
   | null
@@ -169,7 +181,9 @@ export type ActiveModal =
   | 'clear_data'
   | 'confirm_close'
   | 'save_workspace'
-  | 'qr_code';
+  | 'qr_code'
+  | 'install_app'
+  | 'web_apps';
 
 export interface TabContextMenuState {
   tab: TabItem;

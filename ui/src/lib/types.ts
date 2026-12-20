@@ -307,6 +307,7 @@ export interface AppConfig {
   proxy_rules_mode?: 'all' | 'proxy_only' | 'proxy_except' | string;
   proxy_rules_domains?: string[];
   allow_page_eval?: boolean;
+  allow_insecure_localhost?: boolean;
   devtools_mode?: string;
   devtools_dock_side?: string;
   devtools_size_ratio?: number;

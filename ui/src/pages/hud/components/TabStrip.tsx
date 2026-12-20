@@ -7,6 +7,7 @@ import {
    PanelTop,
    Pin,
    Plus,
+   RefreshCw,
    Settings,
    Square,
    Volume2,
@@ -17,6 +18,7 @@ import { SiteEmblem } from '@/components/SiteEmblem';
 import UI_DEFAULTS from '@/lib/defaults.json';
 import { formatHost } from '@/lib/ipc';
 import { hudIpc, useHud } from '../HudContext';
+import { CONTAINER_COLOR_MAP } from '../containers';
 import type { TabGroup, TabItem } from '../types';
 import { translate } from '@/lib/i18n';
 
@@ -137,6 +139,7 @@ export const TabStrip: React.FC<{
       tabsState,
       zh,
       splitTabId,
+      autoReloadMap,
       setTabCtxMenu,
       setHoverCard,
    } = useHud();
@@ -475,6 +478,10 @@ export const TabStrip: React.FC<{
       const grpColor = grp
          ? GROUP_COLOR_MAP[grp.color] || '#60a5fa'
          : undefined;
+      const containerColor = tab.container
+         ? CONTAINER_COLOR_MAP[tab.container]
+         : undefined;
+      const autoReloadSecs = autoReloadMap[tab.id] || 0;
 
       return (
          <div
@@ -538,13 +545,13 @@ export const TabStrip: React.FC<{
             className={`group relative flex shrink-0 cursor-pointer items-center gap-1 pb-1 px-1.5 transition-colors min-h-8 ${
                fusedChromeTabs
                   ? isActive
-                     ? 'z-10 rounded-t-lg border-0 bg-(--fnx-panel) font-medium text-(--fnx-fg)'
-                     : 'rounded-t-lg bg-transparent text-(--fnx-muted) hover:bg-(--fnx-hover)/50 hover:text-(--fnx-fg)'
+                     ? 'z-10 rounded-t-lg border-0 bg-gradient-to-b from-[color-mix(in_srgb,var(--fnx-fg)_5%,var(--fnx-panel))] to-(--fnx-panel) font-semibold text-(--fnx-fg) shadow-[inset_0_1px_0_color-mix(in_srgb,var(--fnx-fg)_10%,transparent),inset_1px_0_0_color-mix(in_srgb,var(--fnx-fg)_6%,transparent),inset_-1px_0_0_color-mix(in_srgb,var(--fnx-fg)_6%,transparent),0_-1px_8px_rgba(0,0,0,0.22)]'
+                     : 'rounded-t-lg border-0 bg-transparent text-(--fnx-secondary)/75 hover:bg-(--fnx-hover)/55 hover:text-(--fnx-fg)'
                   : isActive
-                    ? 'rounded-(--r-md) border border-(--fnx-hairline) bg-(--fnx-panel) font-medium text-(--fnx-fg) shadow-[0_1px_2px_rgba(0,0,0,0.16)]'
-                    : 'rounded-(--r-md) border border-transparent bg-transparent text-(--fnx-muted) hover:bg-(--fnx-hover)/75 hover:text-(--fnx-fg)'
+                    ? 'rounded-(--r-md) border border-[color-mix(in_srgb,var(--fnx-fg)_10%,transparent)] bg-[color-mix(in_srgb,var(--fnx-fg)_4%,var(--fnx-panel))] font-semibold text-(--fnx-fg) shadow-[inset_0_1px_0_color-mix(in_srgb,var(--fnx-fg)_12%,transparent),0_1px_3px_rgba(0,0,0,0.2)]'
+                    : 'rounded-(--r-md) border border-transparent bg-transparent text-(--fnx-secondary)/75 hover:bg-(--fnx-hover)/75 hover:text-(--fnx-fg)'
             } ${tab.pinned && !vertical ? 'justify-center px-0' : ''} ${
-               isDragging ? 'opacity-40' : tab.suspended ? 'opacity-60' : ''
+               isDragging ? 'opacity-40' : tab.suspended ? 'opacity-75' : ''
             }`}
          >
             {/* Drag-to-reorder insertion indicator */}
@@ -590,13 +597,13 @@ export const TabStrip: React.FC<{
                />
             )}
 
-            {/* Group indicator bar */}
-            {grpColor && (
+            {/* Group or Multi-Account Container indicator bar */}
+            {(grpColor || containerColor) && (
                <span
                   className={`pointer-events-none absolute left-2.5 right-2.5 h-[2px] rounded-full ${
                      fusedChromeTabs ? 'top-0' : 'bottom-0'
                   }`}
-                  style={{ background: grpColor }}
+                  style={{ background: containerColor || grpColor }}
                />
             )}
 
@@ -610,7 +617,7 @@ export const TabStrip: React.FC<{
                   bare
                />
                {tab.suspended && (
-                  <Moon className="absolute -right-1 -bottom-1 h-2.5 w-2.5 text-(--fnx-muted)" />
+                  <Moon className="absolute -right-1.5 -bottom-1.5 h-3 w-3 rounded-full bg-(--fnx-bg) p-[1px] text-(--fnx-secondary)" />
                )}
             </div>
 
@@ -623,7 +630,18 @@ export const TabStrip: React.FC<{
                </span>
             )}
 
-            {/* Split badge */}
+            {/* Split or Auto-Reload badge */}
+            {autoReloadSecs > 0 && !tab.pinned && (
+               <span
+                  title={translate(zh, 'hud.tab.auto_reload_badge', {
+                     v0: String(autoReloadSecs),
+                  })}
+                  className="inline-flex shrink-0 items-center gap-0.5 rounded bg-(--fnx-accent-bg) px-1 font-mono text-[9.5px] text-(--fnx-accent)"
+               >
+                  <RefreshCw className="h-2.5 w-2.5" />
+                  <span>{autoReloadSecs}s</span>
+               </span>
+            )}
             {isSplit && !tab.pinned && (
                <span className="rounded bg-(--fnx-accent-bg) px-1 font-mono text-[9.5px] text-(--fnx-accent)">
                   2

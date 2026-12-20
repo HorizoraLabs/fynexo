@@ -27,6 +27,7 @@ import type {
   TlsCertInfo,
   VaultMatchPayload,
   VaultSavePromptPayload,
+  WebAppItem,
 } from './types';
 import { translate } from '@/lib/i18n';
 
@@ -53,6 +54,7 @@ function mergeHudBoot(prev: HudBootPayload, next: HudBootPayload): HudBootPayloa
     chrome_extensions: [],
     downloads: [],
     shared_tabs: [],
+    web_apps: [],
     recent_searches: [],
     site_blacklist: [],
     site_permissions: {},
@@ -134,6 +136,32 @@ export function resolveEffectiveZoom(
   return { zoom: defaultZoom, pct: Math.round(defaultZoom * 100), host, isOverride: false };
 }
 
+export interface ResponsiveState {
+  active: boolean;
+  width: number;
+  height: number;
+  dpr: number;
+  mobile: boolean;
+  zoom: number;
+  preset: string;
+  network: 'none' | 'fast4g' | 'slow3g' | 'offline';
+  color_scheme: 'auto' | 'light' | 'dark';
+  dual_view: boolean;
+}
+
+const DEFAULT_RESPONSIVE_STATE: ResponsiveState = {
+  active: false,
+  width: 390,
+  height: 844,
+  dpr: 2,
+  mobile: true,
+  zoom: 0,
+  preset: 'iphone15',
+  network: 'none',
+  color_scheme: 'auto',
+  dual_view: false,
+};
+
 export interface HudContextValue {
   boot: HudBootPayload;
   config: AppConfig;
@@ -156,11 +184,19 @@ export interface HudContextValue {
   devtoolsDockSide: 'right' | 'bottom';
   devtoolsRatio: number;
   setDevtoolsRatioLocal: (ratio: number) => void;
+  responsiveState: ResponsiveState;
+  setResponsiveStateLocal: (next: ResponsiveState) => void;
+  appMode: WebAppItem | null;
+  alwaysOnTop: boolean;
+  windowOpacity: number;
+  linkPeekUrl: string | null;
+  autoReloadMap: Record<number, number>;
   pageBlocked: PageBlockedHostsData;
   pageMeta: PageMetaData;
   siteCookies: SiteCookieItem[];
   tlsCert: TlsCertInfo | null;
   setTlsCert: (c: TlsCertInfo | null) => void;
+  lanIp: string | null;
   remoteSuggestions: { reqId: number; items: string[] };
   perfStats: HudPerfStats | null;
   vaultMatches: VaultMatchPayload | null;
@@ -207,6 +243,7 @@ export interface HudContextValue {
   tabPreviews: Record<number, TabPreviewInfo>;
   toast: { msg: string; visible: boolean };
   showToast: (msg: string) => void;
+  pickScreenColor: () => void;
   dismissAllOverlays: () => void;
   requestLayoutSync: () => void;
   patchConfigOptimistic: (patch: Partial<AppConfig>) => void;
@@ -236,10 +273,17 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [devtoolsOpen, setDevtoolsOpen] = useState(false);
   const [devtoolsDockSide, setDevtoolsDockSide] = useState<'right' | 'bottom'>('right');
   const [devtoolsRatio, setDevtoolsRatioLocal] = useState(0.38);
+  const [responsiveState, setResponsiveStateLocal] = useState<ResponsiveState>(DEFAULT_RESPONSIVE_STATE);
+  const [appMode, setAppMode] = useState<WebAppItem | null>(null);
+  const [alwaysOnTop, setAlwaysOnTop] = useState(false);
+  const [windowOpacity, setWindowOpacity] = useState(1.0);
+  const [linkPeekUrl, setLinkPeekUrl] = useState<string | null>(null);
+  const [autoReloadMap, setAutoReloadMap] = useState<Record<number, number>>({});
   const [pageBlocked, setPageBlocked] = useState<PageBlockedHostsData>({});
   const [pageMeta, setPageMeta] = useState<PageMetaData>({});
   const [siteCookies, setSiteCookies] = useState<SiteCookieItem[]>([]);
   const [tlsCert, setTlsCert] = useState<TlsCertInfo | null>(null);
+  const [lanIp, setLanIp] = useState<string | null>(null);
   const [remoteSuggestions, setRemoteSuggestions] = useState<{ reqId: number; items: string[] }>({
     reqId: 0,
     items: [],
@@ -301,6 +345,37 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }, 2600);
   }, []);
 
+  const pickScreenColor = useCallback(() => {
+    const EyeDropperCtor = (
+      window as unknown as {
+        EyeDropper?: new () => { open: () => Promise<{ sRGBHex: string }> };
+      }
+    ).EyeDropper;
+    if (typeof EyeDropperCtor !== 'function') {
+      showToast(translate(zh, 'hud.dev.eyedropper_unsupported'));
+      return;
+    }
+    const ed = new EyeDropperCtor();
+    ed.open()
+      .then((res) => {
+        const hex = String(res?.sRGBHex || '').toLowerCase();
+        if (!hex) return;
+        const m = hex.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+        const rgb = m
+          ? `rgb(${parseInt(m[1], 16)}, ${parseInt(m[2], 16)}, ${parseInt(m[3], 16)})`
+          : '';
+        navigator.clipboard?.writeText(hex).catch(() => {});
+        showToast(
+          translate(zh, 'hud.dev.eyedropper_copied', {
+            v0: rgb ? `${hex} · ${rgb}` : hex,
+          }),
+        );
+      })
+      .catch(() => {
+        // user cancelled
+      });
+  }, [showToast, zh]);
+
   const dismissAllOverlays = useCallback(() => {
     setActivePopover(null);
     setOpenFolderName(null);
@@ -313,6 +388,10 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setBmModal(null);
     setHoverCard(null);
     setOmniboxFocused(false);
+    setLinkPeekUrl((prev) => {
+      if (prev) hudIpc({ type: 'CLOSE_LINK_PEEK' });
+      return null;
+    });
   }, []);
 
   const focusOmnibox = useCallback(() => {
@@ -499,6 +578,9 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     devtoolsOpen,
     devtoolsDockSide,
     devtoolsRatio,
+    responsiveState,
+    appMode,
+    linkPeekUrl,
     isFullscreen,
     fullscreenPeek,
     vaultMatches,
@@ -631,6 +713,73 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (Number.isFinite(r) && r >= 0.2 && r <= 0.72) setDevtoolsRatioLocal(r);
     });
 
+    expose('__fynexo_set_responsive_state__', (data) => {
+      if (data && typeof data === 'object') {
+        const d = data as Partial<ResponsiveState>;
+        const net =
+          d.network === 'fast4g' || d.network === 'slow3g' || d.network === 'offline'
+            ? d.network
+            : 'none';
+        const cs = d.color_scheme === 'light' || d.color_scheme === 'dark' ? d.color_scheme : 'auto';
+        setResponsiveStateLocal({
+          active: Boolean(d.active),
+          width: Math.max(240, Math.min(3840, Math.round(Number(d.width) || 390))),
+          height: Math.max(240, Math.min(2160, Math.round(Number(d.height) || 844))),
+          dpr: Number.isFinite(Number(d.dpr)) ? Math.max(1, Math.min(3, Number(d.dpr))) : 2,
+          mobile: d.mobile !== undefined ? Boolean(d.mobile) : true,
+          zoom: Number.isFinite(Number(d.zoom)) ? Math.max(0, Math.min(2, Number(d.zoom))) : 0,
+          preset: typeof d.preset === 'string' && d.preset ? d.preset : 'responsive',
+          network: net,
+          color_scheme: cs,
+          dual_view: Boolean(d.dual_view),
+        });
+      }
+    });
+
+    expose('__fynexo_set_app_mode__', (data) => {
+      if (data && typeof data === 'object') {
+        const d = data as Partial<WebAppItem>;
+        if (d.id && d.url) {
+          setAppMode({
+            id: String(d.id),
+            name: String(d.name || d.url),
+            url: String(d.url),
+            origin: String(d.origin || ''),
+            icon_path: d.icon_path ? String(d.icon_path) : undefined,
+            created_at: Number(d.created_at) || 0,
+          });
+          return;
+        }
+      }
+      setAppMode(null);
+    });
+
+    expose('__fynexo_set_window_pin__', (pinned, opacity) => {
+      setAlwaysOnTop(Boolean(pinned));
+      const op = Number(opacity);
+      if (Number.isFinite(op) && op >= 0.45 && op <= 1.0) {
+        setWindowOpacity(op);
+      }
+    });
+
+    expose('__fynexo_set_link_peek__', (url) => {
+      setLinkPeekUrl(typeof url === 'string' && url.trim() ? url.trim() : null);
+    });
+
+    expose('__fynexo_set_auto_reload__', (mapObj) => {
+      if (mapObj && typeof mapObj === 'object') {
+        const next: Record<number, number> = {};
+        for (const [k, v] of Object.entries(mapObj as Record<string, unknown>)) {
+          const id = Number(k);
+          const secs = Number(v);
+          if (id > 0 && secs > 0) next[id] = secs;
+        }
+        setAutoReloadMap(next);
+      } else {
+        setAutoReloadMap({});
+      }
+    });
+
     expose('__fynexo_on_search_suggestions__', (data) => {
       if (data && typeof data === 'object') {
         const d = data as { req_id?: number; suggestions?: string[]; items?: string[] };
@@ -654,6 +803,10 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setTlsCert(cert);
         }
       }
+    });
+
+    expose('__fynexo_on_lan_ip__', (ip) => {
+      setLanIp(typeof ip === 'string' && ip.trim() ? ip.trim() : null);
     });
 
     expose('__fynexo_on_tab_preview__', (data) => {
@@ -950,11 +1103,19 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     devtoolsDockSide,
     devtoolsRatio,
     setDevtoolsRatioLocal,
+    responsiveState,
+    setResponsiveStateLocal,
+    appMode,
+    alwaysOnTop,
+    windowOpacity,
+    linkPeekUrl,
+    autoReloadMap,
     pageBlocked,
     pageMeta,
     siteCookies,
     tlsCert,
     setTlsCert,
+    lanIp,
     remoteSuggestions,
     perfStats,
     vaultMatches,
@@ -1001,6 +1162,7 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     tabPreviews,
     toast,
     showToast,
+    pickScreenColor,
     dismissAllOverlays,
     requestLayoutSync,
     patchConfigOptimistic,

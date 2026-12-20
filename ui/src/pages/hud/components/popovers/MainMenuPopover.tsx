@@ -1,0 +1,628 @@
+import React, { useEffect, useState } from 'react';
+import {
+   Activity,
+   AppWindow,
+   ArrowDownToLine,
+   Bookmark,
+   BookOpen,
+   Camera,
+   ChevronRight,
+   Code2,
+   Columns2,
+   Download,
+   ExternalLink,
+   FileText,
+   History,
+   KeyRound,
+   Languages,
+   MonitorSmartphone,
+   Moon,
+   PanelLeft,
+   PanelTop,
+   Pin,
+   Pipette,
+   Plus,
+   Puzzle,
+   RotateCcw,
+   Ruler,
+   Search,
+   Settings,
+   Shield,
+   Sliders,
+   Sparkles,
+   Trash2,
+} from 'lucide-react';
+import { Button } from '@/components/Primitives';
+import { SiteEmblem } from '@/components/SiteEmblem';
+import { formatHost } from '@/lib/ipc';
+import { translate } from '@/lib/i18n';
+import { CONTAINERS } from '../../containers';
+import { hudIpc, resolveEffectiveZoom, useHud } from '../../HudContext';
+import { MenuRow, PopoverShell } from './PopoverShared';
+
+export const MainMenuPopover: React.FC<{
+   vAnchor: React.CSSProperties;
+}> = ({ vAnchor }) => {
+   const {
+      boot,
+      config,
+      styles,
+      tabsState,
+      activeTab,
+      zh,
+      activePopover,
+      setActivePopover,
+      setActiveModal,
+      responsiveState,
+      alwaysOnTop,
+      windowOpacity,
+      pickScreenColor,
+   } = useHud();
+
+   const [moreToolsOpen, setMoreToolsOpen] = useState(false);
+   const [recentlyClosedOpen, setRecentlyClosedOpen] = useState(false);
+
+   useEffect(() => {
+      if (activePopover !== 'main_menu') {
+         setMoreToolsOpen(false);
+         setRecentlyClosedOpen(false);
+      }
+   }, [activePopover]);
+
+   if (activePopover !== 'main_menu') return null;
+
+   const curUrl = activeTab?.url || '';
+   const isInternal = !curUrl || curUrl.startsWith('fynexo://');
+   const zoomInfo = resolveEffectiveZoom(config, curUrl);
+   const zoomPct = zoomInfo.pct;
+   const defaultZoom =
+      Number(config.default_zoom) > 0 ? Number(config.default_zoom) : 1.0;
+   const closedTabs = tabsState.closed_tabs ?? [];
+   const close = () => setActivePopover(null);
+
+   return (
+      <PopoverShell
+         style={{ ...vAnchor, right: 8 }}
+         className="w-80 max-h-[calc(100vh-40px)] overflow-y-auto p-1.5"
+      >
+         <MenuRow
+            icon={<Plus className="size-3" />}
+            label={translate(zh, 'hud.popovers.new_tab')}
+            shortcut="Ctrl+T"
+            onClick={() => {
+               hudIpc({ type: 'NEW_TAB' });
+               close();
+            }}
+         />
+         <MenuRow
+            icon={<ExternalLink className="size-3" />}
+            label={translate(zh, 'hud.popovers.new_window')}
+            shortcut="Ctrl+N"
+            onClick={() => {
+               hudIpc({ type: 'NEW_WINDOW', incognito: false });
+               close();
+            }}
+         />
+         <MenuRow
+            icon={<Shield className="size-3" />}
+            label={translate(zh, 'hud.popovers.new_inprivate_window')}
+            shortcut="Ctrl+Shift+N"
+            onClick={() => {
+               hudIpc({ type: 'NEW_WINDOW', incognito: true });
+               close();
+            }}
+         />
+
+         <div className="my-1.5 border-t border-(--fnx-border)" />
+
+         {/* Zoom row */}
+         <div className="flex items-center justify-between px-2 py-1.5 text-xs">
+            <span className="ml-0.5 flex items-center gap-1.5 text-(--fnx-secondary)">
+               <span>{translate(zh, 'hud.popovers.zoom')}</span>
+               {zoomInfo.isOverride && (
+                  <span className="rounded bg-(--fnx-accent-bg) px-1 py-px font-mono text-[9.5px] text-(--fnx-accent)">
+                     {translate(zh, 'hud.zoom.site_badge')}
+                  </span>
+               )}
+            </span>
+            <div className="flex items-center gap-1.5">
+               <Button
+                  size="sm"
+                  className="aspect-square size-6!"
+                  onClick={() => hudIpc({ type: 'SET_ZOOM', delta: -0.1 })}
+               >
+                  −
+               </Button>
+               <button
+                  type="button"
+                  title={translate(zh, 'hud.zoom.reset')}
+                  onClick={() => hudIpc({ type: 'SET_ZOOM', zoom: defaultZoom })}
+                  className="min-w-10 cursor-pointer rounded py-1 font-mono text-[10px] text-(--fnx-fg) hover:bg-(--fnx-hover)"
+               >
+                  {zoomPct}%
+               </button>
+               <Button
+                  size="sm"
+                  className="aspect-square size-6!"
+                  onClick={() => hudIpc({ type: 'SET_ZOOM', delta: 0.1 })}
+               >
+                  +
+               </Button>
+            </div>
+         </div>
+
+         <div className="my-1 border-t border-(--fnx-border)" />
+
+         <MenuRow
+            icon={<History className="size-3" />}
+            label={translate(zh, 'hud.popovers.history')}
+            shortcut="Ctrl+H"
+            onClick={() => {
+               hudIpc({ type: 'NEW_TAB', url: 'fynexo://history' });
+               close();
+            }}
+         />
+         {closedTabs.length > 0 && (
+            <>
+               <button
+                  type="button"
+                  onClick={() => setRecentlyClosedOpen((v) => !v)}
+                  className="flex w-full cursor-pointer items-center gap-2.5 rounded-(--r-sm) px-2.5 py-1.5 text-left text-xs text-(--fnx-fg) transition-colors hover:bg-(--fnx-hover)"
+               >
+                  <RotateCcw className="size-3 shrink-0 opacity-80" />
+                  <span className="min-w-0 flex-1 truncate">
+                     {translate(zh, 'hud.popovers.recently_closed')}
+                  </span>
+                  <span className="rounded bg-(--fnx-surface) px-1.5 py-px font-mono text-[10px] text-(--fnx-muted)">
+                     {closedTabs.length}
+                  </span>
+                  <ChevronRight
+                     className={`size-3 shrink-0 text-(--fnx-muted) transition-transform duration-150 ${
+                        recentlyClosedOpen ? 'rotate-90' : ''
+                     }`}
+                  />
+               </button>
+               {recentlyClosedOpen && (
+                  <div className="my-1 space-y-0.5 rounded-(--r-md) border border-(--fnx-border)/70 bg-(--fnx-surface)/60 p-1">
+                     {closedTabs.slice(0, 6).map((ct, idx) => (
+                        <button
+                           key={`${idx}_${ct.url}`}
+                           type="button"
+                           onClick={() => {
+                              hudIpc({
+                                 type: 'REOPEN_CLOSED_TAB',
+                                 index: idx,
+                              });
+                              close();
+                           }}
+                           title={ct.url}
+                           className="flex w-full cursor-pointer items-center gap-2 rounded-(--r-sm) px-2 py-1.5 text-left text-xs text-(--fnx-fg) transition-colors hover:bg-(--fnx-hover)"
+                        >
+                           <span className="flex size-3.5 shrink-0 items-center justify-center">
+                              <SiteEmblem
+                                 url={ct.url}
+                                 title={ct.title}
+                                 size="sm"
+                                 bare
+                              />
+                           </span>
+                           <span className="min-w-0 flex-1 truncate text-[11.5px]">
+                              {ct.title || formatHost(ct.url) || ct.url}
+                           </span>
+                           {idx === 0 && (
+                              <kbd className="shrink-0 font-mono text-[9.5px] text-(--fnx-muted)">
+                                 Ctrl+Shift+T
+                              </kbd>
+                           )}
+                        </button>
+                     ))}
+                  </div>
+               )}
+            </>
+         )}
+         <MenuRow
+            icon={<Bookmark className="size-3" />}
+            label={translate(zh, 'hud.popovers.bookmarks_reading')}
+            shortcut="Ctrl+Shift+B"
+            onClick={() => {
+               hudIpc({ type: 'NEW_TAB', url: 'fynexo://bookmarks' });
+               close();
+            }}
+         />
+         <MenuRow
+            icon={<Download className="size-3" />}
+            label={translate(zh, 'hud.popovers.downloads')}
+            shortcut="Ctrl+J"
+            onClick={() => {
+               hudIpc({ type: 'NEW_TAB', url: 'fynexo://downloads' });
+               close();
+            }}
+         />
+         <MenuRow
+            icon={<KeyRound className="size-3" />}
+            label={translate(zh, 'hud.popovers.passwords')}
+            onClick={() => {
+               hudIpc({
+                  type: 'NEW_TAB',
+                  url: 'fynexo://settings#sec-passwords',
+               });
+               close();
+            }}
+         />
+         <MenuRow
+            icon={<Puzzle className="size-3" />}
+            label={translate(zh, 'hud.popovers.extensions')}
+            onClick={() => {
+               hudIpc({
+                  type: 'NEW_TAB',
+                  url: 'fynexo://settings#sec-extensions',
+               });
+               close();
+            }}
+         />
+
+         <div className="my-1.5 border-t border-(--fnx-border)" />
+
+         <MenuRow
+            icon={<Search className="size-3" />}
+            label={translate(zh, 'hud.popovers.find_in_page')}
+            shortcut="Ctrl+F"
+            onClick={() => {
+               hudIpc({ type: 'CONTENT_ACTION', action: 'open_find' });
+               close();
+            }}
+         />
+         <MenuRow
+            icon={<BookOpen className="size-3" />}
+            label={translate(zh, 'hud.popovers.toggle_reader_mode')}
+            shortcut="Alt+R"
+            onClick={() => {
+               hudIpc({
+                  type: 'CONTENT_ACTION',
+                  action: 'toggle_reader',
+               });
+               close();
+            }}
+         />
+         <MenuRow
+            icon={
+               String(styles.topbar?.layout || 'deck').toLowerCase() ===
+               'vertical' ? (
+                  <PanelTop className="size-3" />
+               ) : (
+                  <PanelLeft className="size-3" />
+               )
+            }
+            label={
+               String(styles.topbar?.layout || 'deck').toLowerCase() ===
+               'vertical'
+                  ? translate(zh, 'hud.popovers.switch_to_top_tabs')
+                  : translate(zh, 'hud.popovers.switch_to_vertical_sidebar')
+            }
+            onClick={() => {
+               const isVert =
+                  String(styles.topbar?.layout || 'deck').toLowerCase() ===
+                  'vertical';
+               hudIpc({
+                  type: 'PATCH_HUD_PREFS',
+                  topbar_layout: isVert ? 'deck' : 'vertical',
+               });
+               close();
+            }}
+         />
+         <MenuRow
+            icon={<Moon className="size-3" />}
+            label={translate(zh, 'hud.popovers.smart_force_dark')}
+            active={Boolean(config.force_dark)}
+            onClick={() => {
+               hudIpc({
+                  type: 'PATCH_HUD_PREFS',
+                  force_dark: !config.force_dark,
+               });
+               close();
+            }}
+         />
+         <MenuRow
+            icon={<Languages className="size-3" />}
+            label={translate(zh, 'hud.popovers.translate_page')}
+            onClick={() => {
+               hudIpc({
+                  type: 'CONTENT_ACTION',
+                  action: 'toggle_translate',
+               });
+               close();
+            }}
+         />
+
+         <div className="my-1.5 border-t border-(--fnx-border)" />
+
+         {/* Collapsible More Tools drawer */}
+         <button
+            type="button"
+            onClick={() => setMoreToolsOpen((v) => !v)}
+            className="flex w-full cursor-pointer items-center gap-2.5 rounded-(--r-md) px-2.5 py-1.5 text-left text-xs text-(--fnx-secondary) transition-colors hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
+         >
+            <Sliders className="size-3 shrink-0 opacity-80" />
+            <span className="min-w-0 flex-1 truncate">
+               {translate(zh, 'hud.popovers.more_tools')}
+            </span>
+            <ChevronRight
+               className={`size-3 shrink-0 text-(--fnx-muted) transition-transform duration-150 ${
+                  moreToolsOpen ? 'rotate-90' : ''
+               }`}
+            />
+         </button>
+
+         {moreToolsOpen && (
+            <div className="mt-1 space-y-0.5 rounded-(--r-md) border border-(--fnx-border)/70 bg-(--fnx-surface)/60 p-1">
+               <MenuRow
+                  icon={<Columns2 className="size-3" />}
+                  label={translate(zh, 'hud.popovers.toggle_split_view')}
+                  onClick={() => {
+                     hudIpc({ type: 'TOGGLE_SPLIT_VIEW' });
+                     close();
+                  }}
+               />
+               <MenuRow
+                  icon={<Camera className="size-3" />}
+                  label={translate(zh, 'hud.popovers.full_page_screenshot')}
+                  onClick={() => {
+                     hudIpc({ type: 'CAPTURE_FULL_SCREENSHOT' });
+                     close();
+                  }}
+               />
+               <MenuRow
+                  icon={<FileText className="size-3" />}
+                  label={translate(zh, 'hud.popovers.save_page_as_pdf')}
+                  onClick={() => {
+                     hudIpc({ type: 'SAVE_PAGE_PDF' });
+                     close();
+                  }}
+               />
+               <MenuRow
+                  icon={<FileText className="size-3" />}
+                  label={translate(zh, 'hud.popovers.export_page_as_markdown')}
+                  onClick={() => {
+                     hudIpc({
+                        type: 'CONTENT_ACTION',
+                        action: 'export_markdown',
+                     });
+                     close();
+                  }}
+               />
+               <MenuRow
+                  icon={<Download className="size-3" />}
+                  label={translate(zh, 'hud.popovers.save_offline_html')}
+                  onClick={() => {
+                     hudIpc({
+                        type: 'CONTENT_ACTION',
+                        action: 'save_offline_archive',
+                     });
+                     close();
+                  }}
+               />
+               <MenuRow
+                  icon={<ExternalLink className="size-3" />}
+                  label={translate(zh, 'hud.popovers.share_copy_link_card')}
+                  onClick={() => {
+                     close();
+                     setActiveModal('qr_code');
+                  }}
+               />
+               {!isInternal && /^https?:\/\//i.test(curUrl) && (
+                  <MenuRow
+                     icon={<AppWindow className="size-3" />}
+                     label={translate(zh, 'hud.webapp.install_site_as_app')}
+                     onClick={() => {
+                        close();
+                        setActiveModal('install_app');
+                     }}
+                  />
+               )}
+               <MenuRow
+                  icon={<AppWindow className="size-3" />}
+                  label={
+                     (boot.web_apps ?? []).length > 0
+                        ? `${translate(zh, 'hud.webapp.installed_apps')} (${(boot.web_apps ?? []).length})`
+                        : translate(zh, 'hud.webapp.installed_apps')
+                  }
+                  onClick={() => {
+                     close();
+                     setActiveModal('web_apps');
+                  }}
+               />
+               <MenuRow
+                  icon={<Pin className="size-3" />}
+                  label={translate(zh, 'hud.window.always_on_top')}
+                  active={alwaysOnTop}
+                  onClick={() => {
+                     hudIpc({
+                        type: 'SET_WINDOW_ALWAYS_ON_TOP',
+                        enabled: !alwaysOnTop,
+                     });
+                     close();
+                  }}
+               />
+               {alwaysOnTop && (
+                  <div className="flex items-center justify-between gap-1 px-2.5 py-1 text-[11px] text-(--fnx-muted)">
+                     <span>{translate(zh, 'hud.window.opacity_label')}</span>
+                     <div className="flex items-center gap-1">
+                        {[1.0, 0.85, 0.7].map((op) => (
+                           <button
+                              key={op}
+                              type="button"
+                              onClick={() =>
+                                 hudIpc({
+                                    type: 'SET_WINDOW_OPACITY',
+                                    opacity: op,
+                                 })
+                              }
+                              className={`cursor-pointer rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                                 Math.abs(windowOpacity - op) < 0.06
+                                    ? 'bg-(--fnx-accent-bg) text-(--fnx-accent)'
+                                    : 'bg-(--fnx-surface) text-(--fnx-secondary) hover:text-(--fnx-fg)'
+                              }`}
+                           >
+                              {Math.round(op * 100)}%
+                           </button>
+                        ))}
+                     </div>
+                  </div>
+               )}
+               <MenuRow
+                  icon={<ArrowDownToLine className="size-3" />}
+                  label={translate(zh, 'hud.window.minimize_to_tray')}
+                  onClick={() => {
+                     close();
+                     hudIpc({ type: 'MINIMIZE_TO_TRAY' });
+                  }}
+               />
+               <div className="my-1 border-t border-(--fnx-border)" />
+               <div className="px-2.5 py-1">
+                  <div className="mb-1.5 text-[10.5px] font-semibold tracking-wider text-(--fnx-muted) uppercase">
+                     {translate(zh, 'hud.containers.new_container_tab')}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1">
+                     {CONTAINERS.map((c) => (
+                        <button
+                           key={c.id}
+                           type="button"
+                           onClick={() => {
+                              hudIpc({
+                                 type: 'NEW_CONTAINER_TAB',
+                                 container: c.id,
+                              });
+                              close();
+                           }}
+                           className="flex cursor-pointer items-center gap-1.5 rounded-(--r-sm) border border-(--fnx-border) bg-(--fnx-surface) px-2 py-1 text-[11px] text-(--fnx-secondary) transition-colors hover:border-(--fnx-accent)/50 hover:text-(--fnx-fg)"
+                        >
+                           <span
+                              className="inline-block size-2 shrink-0 rounded-full"
+                              style={{ background: c.color }}
+                           />
+                           <span className="truncate">
+                              {translate(zh, c.labelKey)}
+                           </span>
+                        </button>
+                     ))}
+                  </div>
+               </div>
+               <MenuRow
+                  icon={<Sparkles className="size-3" />}
+                  label={translate(zh, 'hud.popovers.command_palette')}
+                  shortcut="Ctrl+K"
+                  onClick={() => {
+                     close();
+                     setActiveModal('command_palette');
+                  }}
+               />
+               <MenuRow
+                  icon={<Activity className="size-3" />}
+                  label={translate(zh, 'hud.popovers.task_manager_ram')}
+                  onClick={() => {
+                     hudIpc({ type: 'GET_RESOURCE_USAGE' });
+                     setActivePopover('taskmgr');
+                  }}
+               />
+               <MenuRow
+                  icon={<Trash2 className="size-3" />}
+                  label={translate(zh, 'hud.popovers.clear_browsing_data')}
+                  onClick={() => {
+                     close();
+                     setActiveModal('clear_data');
+                  }}
+               />
+               <MenuRow
+                  icon={<Code2 className="size-3" />}
+                  label={translate(zh, 'hud.popovers.developer_tools')}
+                  shortcut="F12"
+                  onClick={() => {
+                     hudIpc({ type: 'OPEN_DEVTOOLS' });
+                     close();
+                  }}
+               />
+               <MenuRow
+                  icon={<MonitorSmartphone className="size-3" />}
+                  label={translate(zh, 'hud.popovers.responsive_mode')}
+                  shortcut="Ctrl+Shift+M"
+                  active={responsiveState.active}
+                  onClick={() => {
+                     hudIpc({ type: 'TOGGLE_RESPONSIVE_MODE' });
+                     close();
+                  }}
+               />
+               <MenuRow
+                  icon={<Pipette className="size-3" />}
+                  label={translate(zh, 'hud.dev.eyedropper')}
+                  onClick={() => {
+                     close();
+                     pickScreenColor();
+                  }}
+               />
+               <MenuRow
+                  icon={<Ruler className="size-3" />}
+                  label={translate(zh, 'hud.dev.element_ruler')}
+                  onClick={() => {
+                     hudIpc({
+                        type: 'CONTENT_ACTION',
+                        action: 'toggle_dev_ruler',
+                        payload: {},
+                     });
+                     close();
+                  }}
+               />
+
+               {(boot.profiles ?? []).length > 1 && (
+                  <>
+                     <div className="my-1.5 border-t border-(--fnx-border)" />
+                     <div className="px-2.5 py-1 text-[10.5px] font-semibold tracking-wider text-(--fnx-muted) uppercase">
+                        {translate(zh, 'hud.popovers.profiles')}
+                     </div>
+                     {(boot.profiles ?? []).map((prof) => {
+                        const isCur =
+                           prof.id === (boot.active_profile_id || 'default');
+                        return (
+                           <MenuRow
+                              key={prof.id}
+                              icon={
+                                 <span
+                                    className="inline-block h-2.5 w-2.5 rounded-full"
+                                    style={{
+                                       background:
+                                          prof.avatar_color ||
+                                          'var(--fnx-accent)',
+                                    }}
+                                 />
+                              }
+                              label={prof.name}
+                              active={isCur}
+                              onClick={() => {
+                                 if (!isCur)
+                                    hudIpc({
+                                       type: 'LAUNCH_PROFILE',
+                                       id: prof.id,
+                                    });
+                                 close();
+                              }}
+                           />
+                        );
+                     })}
+                  </>
+               )}
+            </div>
+         )}
+
+         <div className="my-1.5 border-t border-(--fnx-border)" />
+
+         <MenuRow
+            icon={<Settings className="size-3" />}
+            label={translate(zh, 'hud.popovers.preferences')}
+            shortcut="Ctrl+,"
+            onClick={() => {
+               hudIpc({ type: 'NEW_TAB', url: 'fynexo://settings' });
+               close();
+            }}
+         />
+      </PopoverShell>
+   );
+};

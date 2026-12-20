@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+   AppWindow,
    ArrowLeft,
    ArrowRight,
    ChevronLeft,
@@ -9,6 +10,7 @@ import {
    Globe,
    KeyRound,
    Lock,
+   MonitorSmartphone,
    MoreVertical,
    Music2,
    PanelLeft,
@@ -17,6 +19,7 @@ import {
    RotateCw,
    Search,
    Shield,
+   Smartphone,
    Sparkles,
    SquareSplitHorizontal,
    Star,
@@ -73,9 +76,11 @@ export const NavBar: React.FC<{
       activePopover,
       setActivePopover,
       setPopoverAnchorRight,
+      setActiveModal,
       sidePanelOpen,
       setSidePanelOpen,
       splitTabId,
+      responsiveState,
       omniboxFocused,
       setOmniboxFocused,
       omniboxTriggerSeq,
@@ -204,6 +209,35 @@ export const NavBar: React.FC<{
    const isInternal = curUrl.startsWith('fynexo://');
    const isHttps = curUrl.startsWith('https://');
    const isNewTab = curUrl === 'fynexo://newtab' || curUrl === '';
+   const installedWebApp = useMemo(() => {
+      if (!curUrl || !/^https?:\/\//i.test(curUrl)) return null;
+      try {
+         const origin = new URL(curUrl).origin.toLowerCase();
+         return (
+            (boot.web_apps ?? []).find(
+               (a) => a.origin.toLowerCase() === origin,
+            ) ?? null
+         );
+      } catch {
+         return null;
+      }
+   }, [boot.web_apps, curUrl]);
+   const isLoopbackDev = useMemo(() => {
+      if (!/^https?:\/\//i.test(curUrl)) return false;
+      try {
+         const h = new URL(curUrl).hostname.toLowerCase();
+         return (
+            h === 'localhost' ||
+            h === '127.0.0.1' ||
+            h === '0.0.0.0' ||
+            h === '[::1]' ||
+            h === '::1' ||
+            h.endsWith('.localhost')
+         );
+      } catch {
+         return false;
+      }
+   }, [curUrl]);
 
    const bookmarks = boot.bookmarks ?? [];
    const history = boot.history ?? [];
@@ -321,6 +355,58 @@ export const NavBar: React.FC<{
                setOmniboxFocused(false);
             },
          });
+      }
+
+      if (raw.startsWith(':')) {
+         if (/^:\d{2,5}(?:[/?#].*)?$/.test(raw)) {
+            const targetUrl = `http://localhost${raw}`;
+            out.push({
+               key: `localport_${raw}`,
+               label: targetUrl,
+               sub: translate(zh, 'hud.nav.localhost_port_shortcut'),
+               url: targetUrl,
+               kind: 'bookmark',
+               run: () => navigate(targetUrl),
+            });
+         } else if (raw === ':') {
+            const seenPorts = new Set<string>();
+            for (const h of history) {
+               if (seenPorts.size >= 4) break;
+               try {
+                  const u = new URL(h.url);
+                  if (
+                     (u.hostname === 'localhost' || u.hostname === '127.0.0.1') &&
+                     u.port &&
+                     !seenPorts.has(u.port)
+                  ) {
+                     seenPorts.add(u.port);
+                     const portUrl = `${u.protocol}//localhost:${u.port}`;
+                     out.push({
+                        key: `localhist_${u.port}`,
+                        label: `:${u.port}  ${h.title || portUrl}`,
+                        sub: portUrl,
+                        url: portUrl,
+                        kind: 'history',
+                        run: () => navigate(portUrl),
+                     });
+                  }
+               } catch {
+                  // ignore
+               }
+            }
+            for (const p of ['5173', '3000', '8080', '8000']) {
+               if (out.length >= 6 || seenPorts.has(p)) continue;
+               const portUrl = `http://localhost:${p}`;
+               out.push({
+                  key: `localdef_${p}`,
+                  label: `:${p}  →  ${portUrl}`,
+                  sub: translate(zh, 'hud.nav.localhost_port_shortcut'),
+                  url: portUrl,
+                  kind: 'bookmark',
+                  run: () => navigate(portUrl),
+               });
+            }
+         }
       }
 
       if (raw.startsWith('!')) {
@@ -475,7 +561,10 @@ export const NavBar: React.FC<{
       setActivePopover(activePopover === p ? null : p);
    };
 
-   const startNavLongPress = (dir: 'nav_back' | 'nav_forward', enabled: boolean) => {
+   const startNavLongPress = (
+      dir: 'nav_back' | 'nav_forward' | 'reload_menu',
+      enabled: boolean,
+   ) => {
       if (!enabled) return;
       longPressFiredRef.current = false;
       if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current);
@@ -547,7 +636,7 @@ export const NavBar: React.FC<{
                   hudIpc({ type: 'GO_BACK' });
                }}
                title={translate(zh, 'hud.nav.back_alt_left')}
-               className="flex size-7 cursor-pointer items-center justify-center rounded-(--r-md) text-(--fnx-muted) transition-colors hover:bg-(--fnx-hover) hover:text-(--fnx-fg) disabled:cursor-default disabled:opacity-30"
+               className="flex size-7 cursor-pointer items-center justify-center rounded-(--r-md) text-(--fnx-secondary) transition-colors hover:bg-(--fnx-hover) hover:text-(--fnx-fg) disabled:cursor-default disabled:opacity-40"
             >
                <ChevronLeft className="size-4.5" />
             </button>
@@ -574,15 +663,37 @@ export const NavBar: React.FC<{
                   hudIpc({ type: 'GO_FORWARD' });
                }}
                title={translate(zh, 'hud.nav.forward_alt_right')}
-               className="flex size-7 cursor-pointer items-center justify-center rounded-(--r-md) text-(--fnx-muted) transition-colors hover:bg-(--fnx-hover) hover:text-(--fnx-fg) disabled:cursor-default disabled:opacity-30"
+               className="flex size-7 cursor-pointer items-center justify-center rounded-(--r-md) text-(--fnx-secondary) transition-colors hover:bg-(--fnx-hover) hover:text-(--fnx-fg) disabled:cursor-default disabled:opacity-40"
             >
                <ChevronRight className="size-4.5" />
             </button>
             <button
                type="button"
-               onClick={() => hudIpc({ type: 'RELOAD' })}
-               title={translate(zh, 'hud.nav.reload_ctrl_r')}
-               className="flex size-7 cursor-pointer items-center justify-center rounded-(--r-md) text-(--fnx-muted) transition-colors hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
+               onPointerDown={(e) => {
+                  if (e.button === 0) startNavLongPress('reload_menu', true);
+               }}
+               onPointerUp={() => cancelNavLongPress(false)}
+               onPointerLeave={() => cancelNavLongPress(true)}
+               onPointerCancel={() => cancelNavLongPress(true)}
+               onContextMenu={(e) => {
+                  e.preventDefault();
+                  cancelNavLongPress(true);
+                  togglePopover('reload_menu');
+               }}
+               onClick={(e) => {
+                  if (e.detail !== 0 && longPressFiredRef.current) {
+                     longPressFiredRef.current = false;
+                     return;
+                  }
+                  longPressFiredRef.current = false;
+                  if (e.shiftKey) {
+                     hudIpc({ type: 'HARD_RELOAD', clear_site_data: false });
+                  } else {
+                     hudIpc({ type: 'RELOAD' });
+                  }
+               }}
+               title={translate(zh, 'hud.nav.reload_ctrl_r_hint')}
+               className="flex size-7 cursor-pointer items-center justify-center rounded-(--r-md) text-(--fnx-secondary) transition-colors hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
             >
                <RotateCw className="size-3.5" />
             </button>
@@ -644,7 +755,7 @@ export const NavBar: React.FC<{
                      type="button"
                      onClick={() => togglePopover('site_info')}
                      title={translate(zh, 'hud.nav.site_info_permissions')}
-                     className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
+                     className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-(--fnx-secondary) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
                   >
                      {isInternal ? (
                         <Sparkles className="size-3.5 text-(--fnx-accent)" />
@@ -825,9 +936,68 @@ export const NavBar: React.FC<{
                   </button>
                )}
 
-               {/* Copy URL & Star Bookmark */}
+               {/* Copy URL, Dev Responsive/Phone Preview & Star Bookmark */}
                {!omniboxFocused && !isNewTab && (
                   <div className="flex shrink-0 items-center gap-0.5">
+                     {(isLoopbackDev || responsiveState.active) && (
+                        <button
+                           type="button"
+                           onClick={() =>
+                              hudIpc({ type: 'TOGGLE_RESPONSIVE_MODE' })
+                           }
+                           title={translate(zh, 'hud.nav.responsive_mode')}
+                           className={`flex size-6 cursor-pointer items-center justify-center rounded-md transition-colors ${
+                              responsiveState.active
+                                 ? 'bg-(--fnx-accent-bg) text-(--fnx-accent)'
+                                 : 'text-(--fnx-accent) hover:bg-(--fnx-accent-bg)'
+                           }`}
+                        >
+                           <MonitorSmartphone className="size-3.5" />
+                        </button>
+                     )}
+                     {isLoopbackDev && (
+                        <button
+                           type="button"
+                           onClick={() => {
+                              setActivePopover(null);
+                              setActiveModal('qr_code');
+                           }}
+                           title={translate(zh, 'hud.nav.preview_on_phone_qr')}
+                           className="flex size-6 cursor-pointer items-center justify-center rounded-md text-(--fnx-accent) hover:bg-(--fnx-accent-bg)"
+                        >
+                           <Smartphone className="size-3.5" />
+                        </button>
+                     )}
+                     {!isInternal && /^https?:\/\//i.test(curUrl) && (
+                        <button
+                           type="button"
+                           onClick={() => {
+                              setActivePopover(null);
+                              if (installedWebApp) {
+                                 hudIpc({
+                                    type: 'LAUNCH_WEB_APP',
+                                    id: installedWebApp.id,
+                                 });
+                              } else {
+                                 setActiveModal('install_app');
+                              }
+                           }}
+                           title={
+                              installedWebApp
+                                 ? translate(zh, 'hud.webapp.open_installed_app', {
+                                      v0: installedWebApp.name,
+                                   })
+                                 : translate(zh, 'hud.webapp.install_site_as_app')
+                           }
+                           className={`flex size-6 cursor-pointer items-center justify-center rounded-md transition-colors ${
+                              installedWebApp
+                                 ? 'text-(--fnx-accent) hover:bg-(--fnx-accent-bg)'
+                                 : 'text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)'
+                           }`}
+                        >
+                           <AppWindow className="size-3.5" />
+                        </button>
+                     )}
                      {showCopyBtn && (
                         <button
                            type="button"
@@ -838,7 +1008,7 @@ export const NavBar: React.FC<{
                               showToast(translate(zh, 'hud.nav.copied_url'));
                            }}
                            title={translate(zh, 'hud.nav.copy_url')}
-                           className="flex h-5.5 w-5.5 cursor-pointer items-center justify-center rounded text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
+                           className="flex h-5.5 w-5.5 cursor-pointer items-center justify-center rounded text-(--fnx-secondary) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
                         >
                            <Copy className="h-3 w-3" />
                         </button>
