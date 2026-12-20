@@ -584,7 +584,7 @@ export const ContextMenus: React.FC = () => {
                                        hudIpc({
                                           type: 'CONTENT_ACTION',
                                           action: 'toggle_pip',
-                                          payload: {},
+                                          payload: { tab_id: m.tab_id },
                                        });
                                        closeMenu();
                                     }}
@@ -599,7 +599,7 @@ export const ContextMenus: React.FC = () => {
                                        hudIpc({
                                           type: 'CONTENT_ACTION',
                                           action: 'video_capture_frame',
-                                          payload: {},
+                                          payload: { tab_id: m.tab_id },
                                        });
                                        closeMenu();
                                     }}
@@ -611,7 +611,7 @@ export const ContextMenus: React.FC = () => {
                                        hudIpc({
                                           type: 'CONTENT_ACTION',
                                           action: 'video_ab_loop',
-                                          payload: {},
+                                          payload: { tab_id: m.tab_id },
                                        });
                                        closeMenu();
                                     }}
@@ -799,8 +799,8 @@ export const ContextMenus: React.FC = () => {
                               onClick={() => {
                                  hudIpc({
                                     type: 'CONTENT_ACTION',
-                                    action: 'translate_page',
-                                    payload: {},
+                                    action: 'toggle_translate',
+                                    payload: { tab_id: m.tab_id },
                                  });
                                  closeMenu();
                               }}
@@ -813,7 +813,7 @@ export const ContextMenus: React.FC = () => {
                                  hudIpc({
                                     type: 'CONTENT_ACTION',
                                     action: 'toggle_reader',
-                                    payload: {},
+                                    payload: { tab_id: m.tab_id },
                                  });
                                  closeMenu();
                               }}
@@ -834,7 +834,7 @@ export const ContextMenus: React.FC = () => {
                                  hudIpc({
                                     type: 'CONTENT_ACTION',
                                     action: 'print_page',
-                                    payload: {},
+                                    payload: { tab_id: m.tab_id },
                                  });
                                  closeMenu();
                               }}
@@ -847,7 +847,7 @@ export const ContextMenus: React.FC = () => {
                                     hudIpc({
                                        type: 'CONTENT_ACTION',
                                        action: 'start_element_picker',
-                                       payload: {},
+                                       payload: { tab_id: m.tab_id },
                                     });
                                     closeMenu();
                                  }}

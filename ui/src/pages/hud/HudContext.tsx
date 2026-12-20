@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { isZhLocale, sendIpc } from '@/lib/ipc';
+import { isZhLocale, resolveSiteOverrideKey, sendIpc } from '@/lib/ipc';
 import { applyThemeAndTokens } from '@/lib/theme';
 import type { AppConfig, ComponentStyles, DownloadItem, ModeProfile } from '@/lib/types';
 import type {
@@ -102,27 +102,7 @@ export function resolveEffectiveZoom(
   url: string,
 ): { zoom: number; pct: number; host: string; isOverride: boolean } {
   const defaultZoom = Number(config.default_zoom) > 0 ? Number(config.default_zoom) : 1.0;
-  let host = '';
-  const trimmed = (url || '').trim();
-  if (/^https?:\/\//i.test(trimmed)) {
-    try {
-      const u = new URL(trimmed);
-      const hn = u.hostname.toLowerCase();
-      if (hn && hn !== 'fynexo.localhost') {
-        const isLocal =
-          hn === 'localhost' ||
-          hn === '[::1]' ||
-          hn === '::1' ||
-          hn.startsWith('127.') ||
-          hn.startsWith('10.') ||
-          hn.startsWith('192.168.');
-        const port = u.port || '';
-        host = port && (isLocal || (port !== '80' && port !== '443')) ? `${hn}:${port}` : hn;
-      }
-    } catch {
-      host = '';
-    }
-  }
+  const host = resolveSiteOverrideKey(url);
   if (host && config.site_overrides) {
     for (const [k, ov] of Object.entries(config.site_overrides)) {
       if (k.toLowerCase() === host && ov && typeof ov === 'object') {
@@ -320,6 +300,14 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const lastLayoutJsonRef = useRef('');
   const activeTabUrlRef = useRef('');
   const syncHudLayoutRef = useRef<() => void>(() => {});
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      if (progressTimerRef.current !== null) window.clearTimeout(progressTimerRef.current);
+      if (layoutRafRef.current !== null) cancelAnimationFrame(layoutRafRef.current);
+    };
+  }, []);
 
   const config: AppConfig = boot.config ?? {};
   const styles: ComponentStyles = boot.styles ?? {};

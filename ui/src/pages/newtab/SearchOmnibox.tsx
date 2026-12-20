@@ -195,6 +195,7 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
       focused,
       activeEngine.id,
       config.incognito,
+      config.search_suggestions,
       config.search_suggestions_enabled,
    ]);
 

@@ -7,7 +7,7 @@ import {
    SettingRow,
    Switch,
 } from '@/components/Primitives';
-import { formatTimeAgo, sendIpc } from '@/lib/ipc';
+import { sendIpc } from '@/lib/ipc';
 import {
    ConfirmButton,
    DisclosureSection,

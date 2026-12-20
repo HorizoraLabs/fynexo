@@ -14,7 +14,7 @@ import {
    WifiOff,
    X,
 } from 'lucide-react';
-import { translate } from '../../../lib/i18n';
+import { translate } from '@/lib/i18n';
 import { hudIpc, type ResponsiveState } from '../HudContext';
 
 export interface DevicePreset {

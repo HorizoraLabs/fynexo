@@ -94,7 +94,6 @@ export const HistoryApp: React.FC = () => {
 
    useEffect(() => {
       applyThemeAndTokens(styles, activeTheme, config);
-      const brand = String(styles.tokens?.brand_name || '').trim() || 'Fynexo';
       syncDocLangAndTitle(zh, '浏览历史', 'History');
    }, [styles, activeTheme, config, zh]);
 

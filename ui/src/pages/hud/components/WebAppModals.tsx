@@ -73,12 +73,16 @@ export const WebAppModals: React.FC = () => {
    const [appStartMenu, setAppStartMenu] = useState(true);
    const [appLaunchNow, setAppLaunchNow] = useState(true);
 
+   const activeTabRef = React.useRef(activeTab);
+   activeTabRef.current = activeTab;
+
    useEffect(() => {
       if (activeModal === 'install_app') {
-         const rawTitle = (activeTab?.title || '').trim();
-         const hostFallback = formatHost(activeTab?.url || '');
+         const cur = activeTabRef.current;
+         const rawTitle = (cur?.title || '').trim();
+         const hostFallback = formatHost(cur?.url || '');
          setAppNameDraft(
-            rawTitle && rawTitle !== activeTab?.url
+            rawTitle && rawTitle !== cur?.url
                ? rawTitle.slice(0, 48)
                : hostFallback || 'Web App',
          );
@@ -86,7 +90,7 @@ export const WebAppModals: React.FC = () => {
          setAppStartMenu(true);
          setAppLaunchNow(true);
       }
-   }, [activeModal, activeTab?.title, activeTab?.url]);
+   }, [activeModal]);
 
    if (activeModal === 'install_app') {
       const targetUrl = activeTab?.url || '';

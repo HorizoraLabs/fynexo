@@ -30,22 +30,12 @@ import {
    DisclosureSection,
    GroupLabel,
    SectionHeader,
-   SegmentedControl,
    SettingCard,
    useSettings,
 } from '../SettingsContext';
 import { translate } from '@/lib/i18n';
 
 const DEFAULT_TOOLBAR_ITEMS = UI_DEFAULTS.topbar.toolbar_items;
-
-const ALL_TOOLBAR_ITEMS = [
-   'shield',
-   'downloads',
-   'sidepanel',
-   'vault',
-   'extensions',
-   'split',
-];
 
 const TOOLBAR_LABELS: Record<string, { zh: string; en: string }> = {
    vault: { zh: '密码库', en: 'Passwords' },

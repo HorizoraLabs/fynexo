@@ -359,7 +359,7 @@ export const SettingsApp: React.FC = () => {
          if (!root) return;
          const candidates = Array.from(
             root.querySelectorAll<HTMLElement>(
-               '[data-fnx="setting-row"], [data-fnx="disclosure"], h1',
+               '[data-fnx="setting-row"], [data-fnx="disclosure"], [data-fnx="group-label"], h1',
             ),
          );
          const target = candidates.find((el) =>

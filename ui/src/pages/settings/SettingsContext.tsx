@@ -155,7 +155,13 @@ export const ConfirmButton: React.FC<{
    disabled,
 }) => {
    const [armed, setArmed] = useState(false);
+   const timerRef = React.useRef<number | null>(null);
    const { zh } = useSettings();
+   React.useEffect(() => {
+      return () => {
+         if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      };
+   }, []);
    return (
       <Button
          size={size}
@@ -164,8 +170,18 @@ export const ConfirmButton: React.FC<{
          onClick={() => {
             if (!armed) {
                setArmed(true);
-               window.setTimeout(() => setArmed(false), 3200);
+               if (timerRef.current !== null) {
+                  window.clearTimeout(timerRef.current);
+               }
+               timerRef.current = window.setTimeout(() => {
+                  timerRef.current = null;
+                  setArmed(false);
+               }, 3200);
             } else {
+               if (timerRef.current !== null) {
+                  window.clearTimeout(timerRef.current);
+                  timerRef.current = null;
+               }
                setArmed(false);
                onConfirm();
             }

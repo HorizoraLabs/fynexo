@@ -1,12 +1,5 @@
 import React from 'react';
 
-export interface PopoverAnchorProps {
-   vAnchor: React.CSSProperties;
-   folderVAnchor: React.CSSProperties;
-   edgePx: number;
-   dockBottom: boolean;
-}
-
 export const PopoverShell: React.FC<{
    children: React.ReactNode;
    className?: string;

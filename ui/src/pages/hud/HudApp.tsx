@@ -96,6 +96,7 @@ const HudShellInner: React.FC = () => {
       activePopover !== null ||
       activeModal !== null ||
       tabCtxMenu !== null ||
+      pageCtxMenu !== null ||
       bmCtxMenu !== null ||
       bmFolderCtxMenu !== null ||
       bmBarCtxMenu !== null ||

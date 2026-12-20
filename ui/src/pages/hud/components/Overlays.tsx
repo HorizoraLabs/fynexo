@@ -51,30 +51,66 @@ export const Overlays: React.FC = () => {
 
    const [, setViewportTick] = useState(0);
    useEffect(() => {
-      if (!devtoolsOpen && splitTabId <= 0 && !responsiveState.active && !linkPeekUrl) return;
-      const bump = () => setViewportTick((t) => t + 1);
-      window.addEventListener('resize', bump);
-      const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(bump) : null;
+      if (
+         !devtoolsOpen &&
+         splitTabId <= 0 &&
+         !responsiveState.active &&
+         !linkPeekUrl
+      )
+         return;
+      let rafId = 0;
+      let lastSig = '';
+      const measureAndBump = () => {
+         rafId = 0;
+         const sigParts = [`${window.innerWidth}x${window.innerHeight}`];
+         document.querySelectorAll('[data-hud-chrome]').forEach((el) => {
+            const r = el.getBoundingClientRect();
+            sigParts.push(
+               `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${Math.round(r.height)}`,
+            );
+         });
+         const sig = sigParts.join('|');
+         if (sig !== lastSig) {
+            lastSig = sig;
+            setViewportTick((t) => t + 1);
+         }
+      };
+      const scheduleBump = () => {
+         if (rafId) return;
+         rafId = requestAnimationFrame(measureAndBump);
+      };
+      window.addEventListener('resize', scheduleBump);
+      const ro =
+         typeof ResizeObserver !== 'undefined'
+            ? new ResizeObserver(scheduleBump)
+            : null;
       const observeChrome = () => {
          if (!ro) return;
          ro.disconnect();
-         document.querySelectorAll('[data-hud-chrome]').forEach((el) => ro.observe(el));
+         document
+            .querySelectorAll('[data-hud-chrome]')
+            .forEach((el) => ro.observe(el));
       };
       observeChrome();
       const rootEl = document.getElementById('root');
       const mo = rootEl
          ? new MutationObserver(() => {
               observeChrome();
-              requestAnimationFrame(bump);
+              scheduleBump();
            })
          : null;
       if (rootEl && mo) {
-         mo.observe(rootEl, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-hud-chrome', 'style', 'class'] });
+         mo.observe(rootEl, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ['data-hud-chrome'],
+         });
       }
-      const raf = requestAnimationFrame(bump);
+      scheduleBump();
       return () => {
-         cancelAnimationFrame(raf);
-         window.removeEventListener('resize', bump);
+         if (rafId) cancelAnimationFrame(rafId);
+         window.removeEventListener('resize', scheduleBump);
          ro?.disconnect();
          mo?.disconnect();
       };
@@ -136,7 +172,13 @@ export const Overlays: React.FC = () => {
       }
 
       if (activeModal === 'command_palette') {
-         const cmds = [
+         const cmds: Array<{
+            k: string;
+            zh: string;
+            en: string;
+            opensModal?: boolean;
+            run: () => void;
+         }> = [
             {
                k: 'new_tab',
                zh: '新建标签页',
@@ -249,12 +291,14 @@ export const Overlays: React.FC = () => {
                k: 'installapp',
                zh: '将当前网页安装为独立桌面应用 (PWA)',
                en: 'Install Current Site as Standalone App (PWA)',
+               opensModal: true,
                run: () => setActiveModal('install_app'),
             },
             {
                k: 'webapps',
                zh: '管理已安装的网页应用 (Web Apps)',
                en: 'Manage Installed Web Apps',
+               opensModal: true,
                run: () => setActiveModal('web_apps'),
             },
             {
@@ -324,7 +368,7 @@ export const Overlays: React.FC = () => {
                   sub: translate(zh, 'hud.overlays.command'),
                   run: () => {
                      c.run();
-                     setActiveModal(null);
+                     if (!c.opensModal) setActiveModal(null);
                   },
                });
             }

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { FolderOpen, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
+import { FolderOpen, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import {
    Button,
    Input,

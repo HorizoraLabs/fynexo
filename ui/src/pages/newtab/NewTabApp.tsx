@@ -163,12 +163,6 @@ export const NewTabApp: React.FC = () => {
       };
    }, []);
 
-   useEffect(() => {
-      if (!clearHistArmed) return;
-      const t = window.setTimeout(() => setClearHistArmed(false), 3500);
-      return () => window.clearTimeout(t);
-   }, [clearHistArmed]);
-
    const patchConfig = useCallback((patch: Partial<AppConfig>) => {
       setConfig((prev) => ({ ...prev, ...patch }));
    }, []);
@@ -286,7 +280,7 @@ export const NewTabApp: React.FC = () => {
       <div
          id="__fynexo_newtab_app__"
          data-fnx="newtab-app"
-         className={`relative z-10 flex h-full w-full flex-col items-center overflow-hidden px-4 py-5 sm:px-6 ${justifyCls}`}
+         className={`relative z-10 flex min-h-full w-full flex-col items-center px-4 py-5 sm:px-6 ${justifyCls}`}
       >
          <div
             data-fnx="newtab-shell"

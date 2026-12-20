@@ -8,7 +8,6 @@ import {
    Plus,
    RefreshCw,
    Search,
-   Trash2,
    Upload,
 } from 'lucide-react';
 import { Button, Input, SettingRow, Switch } from '@/components/Primitives';

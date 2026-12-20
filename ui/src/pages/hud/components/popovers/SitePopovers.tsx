@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { Button, Switch } from '@/components/Primitives';
 import { SiteEmblem } from '@/components/SiteEmblem';
-import { formatHost, isLocalDevHost } from '@/lib/ipc';
+import { formatHost, isLocalDevHost, resolveSiteOverrideKey } from '@/lib/ipc';
 import { translate } from '@/lib/i18n';
 import { hudIpc, resolveEffectiveZoom, useHud } from '../../HudContext';
 import { MenuRow, PopoverShell } from './PopoverShared';
@@ -57,6 +57,11 @@ export const SitePopovers: React.FC<{
 
    const curUrl = activeTab?.url || '';
    const curHost = formatHost(curUrl);
+   const siteKey = resolveSiteOverrideKey(curUrl) || curHost;
+   const siteOv =
+      (siteKey && config.site_overrides?.[siteKey]) ||
+      (curHost && config.site_overrides?.[curHost]) ||
+      undefined;
    const isInternal = !curUrl || curUrl.startsWith('fynexo://');
    const zoomInfo = resolveEffectiveZoom(config, curUrl);
    const zoomPct = zoomInfo.pct;
@@ -388,18 +393,13 @@ export const SitePopovers: React.FC<{
                         </span>
                         <Button
                            size="sm"
-                           variant={
-                              config.site_overrides?.[curHost]?.super_copy
-                                 ? 'primary'
-                                 : 'ghost'
-                           }
+                           variant={siteOv?.super_copy ? 'primary' : 'ghost'}
                            onClick={() => {
-                              const nextSc =
-                                 !config.site_overrides?.[curHost]?.super_copy;
+                              const nextSc = !siteOv?.super_copy;
                               hudIpc({
                                  type: 'PATCH_HUD_PREFS',
                                  site_override: {
-                                    domain: curHost,
+                                    domain: siteKey,
                                     super_copy: nextSc,
                                  },
                               });
@@ -413,7 +413,7 @@ export const SitePopovers: React.FC<{
                               );
                            }}
                         >
-                           {config.site_overrides?.[curHost]?.super_copy
+                           {siteOv?.super_copy
                               ? translate(zh, 'hud.popovers.on')
                               : translate(zh, 'hud.popovers.off_short')}
                         </Button>
@@ -428,15 +428,20 @@ export const SitePopovers: React.FC<{
                               <Button
                                  key={dm}
                                  size="sm"
+                                 variant={
+                                    (siteOv?.dark_mode || 'auto') === dm
+                                       ? 'primary'
+                                       : 'default'
+                                 }
                                  onClick={() => {
                                     hudIpc({
                                        type: 'PATCH_HUD_PREFS',
                                        site_override: {
-                                          domain: curHost,
+                                          domain: siteKey,
                                           dark_mode: dm,
                                        },
                                     });
-                                    showToast(`${curHost}: ${dm}`);
+                                    showToast(`${siteKey}: ${dm}`);
                                  }}
                               >
                                  {dm}

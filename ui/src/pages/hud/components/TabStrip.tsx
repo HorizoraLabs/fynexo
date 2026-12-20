@@ -491,6 +491,7 @@ export const TabStrip: React.FC<{
             draggable
             onDragStart={(e) => {
                clearHoverCard();
+               dragCancelledRef.current = false;
                droppedInsideStripRef.current = false;
                setDragTabId(tab.id);
                e.dataTransfer.effectAllowed = 'move';

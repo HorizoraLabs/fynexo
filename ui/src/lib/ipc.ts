@@ -108,6 +108,26 @@ export function formatHost(u?: string): string {
   }
 }
 
+/**
+ * Canonical per-site override key matching `content_agent.js`'s `resolveSiteOverrideKey`:
+ * preserves `www.` and appends `:port` for local dev hosts or non-default HTTP(S) ports.
+ */
+export function resolveSiteOverrideKey(u?: string): string {
+  const trimmed = String(u || '').trim();
+  if (!/^https?:\/\//i.test(trimmed)) return '';
+  try {
+    const parsed = new URL(trimmed);
+    const hn = parsed.hostname.toLowerCase();
+    if (!hn || hn === 'fynexo.localhost') return '';
+    const port = parsed.port || '';
+    return port && (isLocalDevHost(hn) || (port !== '80' && port !== '443'))
+      ? `${hn}:${port}`
+      : hn;
+  } catch {
+    return '';
+  }
+}
+
 export function formatDisplayAddress(u?: string): string {
   if (!u) return '';
   try {

@@ -64,8 +64,6 @@ export const BookmarksBar: React.FC<{ verticalLeftRail?: boolean }> = ({
       String(styles.topbar?.dock_position || 'top').toLowerCase() === 'bottom';
    const fusedDeck = layout !== 'vertical' && !dockBottom;
 
-   if (!visible) return null;
-
    const clearDrag = useCallback(() => {
       setDragUrl(null);
       setDropIntent(null);
@@ -74,9 +72,12 @@ export const BookmarksBar: React.FC<{ verticalLeftRail?: boolean }> = ({
    }, []);
 
    useEffect(() => {
+      if (!visible) return;
       window.addEventListener('dragend', clearDrag);
       return () => window.removeEventListener('dragend', clearDrag);
-   }, [clearDrag]);
+   }, [visible, clearDrag]);
+
+   if (!visible) return null;
 
    const isBookmarkDrag = (dt: DataTransfer) =>
       Boolean(dragUrl) || Array.from(dt.types).includes(BM_DRAG_MIME);

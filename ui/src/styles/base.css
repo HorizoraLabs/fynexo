@@ -133,7 +133,8 @@ html[data-theme-kind="light"] {
 
   html[data-fynexo-internal="newtab"] #root {
     height: 100%;
-    overflow: hidden;
+    overflow-y: auto;
+    overflow-x: hidden;
   }
 
   html[data-fynexo-internal="newtab"] > body {
