@@ -125,6 +125,21 @@ html[data-theme-kind="light"] {
     line-height: 1.5;
   }
 
+  html[data-fynexo-internal="newtab"],
+  html[data-fynexo-internal="newtab"] > body {
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  html[data-fynexo-internal="newtab"] #root {
+    height: 100%;
+    overflow: hidden;
+  }
+
+  html[data-fynexo-internal="newtab"] > body {
+    min-height: 0;
+  }
+
   html[data-fynexo-internal][data-fnx-platform="mobile"] > body {
     padding-top: var(--fnx-host-top-offset, 0px);
     padding-bottom: var(--fnx-host-bottom-offset, 54px);
@@ -168,13 +183,12 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
 html.has-wallpaper body::before {
   content: '';
   position: fixed;
-  inset: -16px;
+  inset: calc(var(--nt-wallpaper-blur, 0px) * -1.5);
   background-image: var(--nt-wallpaper-img, none);
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
   filter: blur(var(--nt-wallpaper-blur, 0px));
-  transform: scale(1.03);
   z-index: 0;
   pointer-events: none;
 }
@@ -354,4 +368,18 @@ html[data-fynexo-internal="newtab"].is-incognito:not(.has-wallpaper):not(.zero-f
 
 html.zero-fx .fnx-colon-pulse {
   animation: none !important;
+}
+
+/* Native scrollbars & form controls follow the active theme instead of the OS light default */
+html {
+  color-scheme: dark;
+}
+html[data-theme-kind="light"] {
+  color-scheme: light;
+}
+@layer base {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--fnx-border-hover) transparent;
+  }
 }

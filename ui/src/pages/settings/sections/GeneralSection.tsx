@@ -18,32 +18,6 @@ import {
 } from '../SettingsContext';
 import { translate } from '@/lib/i18n';
 
-const DEFAULT_GESTURES: Record<string, string> = {
-   L: 'go_back',
-   R: 'go_forward',
-   U: 'scroll_top',
-   D: 'scroll_bottom',
-   DR: 'close_tab',
-   DL: 'reopen_closed_tab',
-   UD: 'reload',
-   UR: 'next_tab',
-   UL: 'prev_tab',
-};
-
-const GESTURE_ACTIONS = [
-   { v: 'go_back', zh: '后退', en: 'Go Back' },
-   { v: 'go_forward', zh: '前进', en: 'Go Forward' },
-   { v: 'reload', zh: '刷新页面', en: 'Reload' },
-   { v: 'new_tab', zh: '新建标签页', en: 'New Tab' },
-   { v: 'close_tab', zh: '关闭当前标签', en: 'Close Tab' },
-   { v: 'reopen_closed_tab', zh: '恢复关闭的标签', en: 'Reopen Closed Tab' },
-   { v: 'scroll_top', zh: '回到顶部', en: 'Scroll to Top' },
-   { v: 'scroll_bottom', zh: '滚到底部', en: 'Scroll to Bottom' },
-   { v: 'next_tab', zh: '下一标签', en: 'Next Tab' },
-   { v: 'prev_tab', zh: '上一标签', en: 'Prev Tab' },
-   { v: 'none', zh: '禁用', en: 'Disabled' },
-];
-
 export const GeneralSection: React.FC = () => {
    const {
       payload,
@@ -73,9 +47,6 @@ export const GeneralSection: React.FC = () => {
    const [customUaDraft, setCustomUaDraft] = useState(
       config.custom_user_agent || '',
    );
-   const [customFontDraft, setCustomFontDraft] = useState(
-      config.page_font_family || '',
-   );
    const [downloadsDirDraft, setDownloadsDirDraft] = useState(
       config.downloads_dir || '',
    );
@@ -90,9 +61,6 @@ export const GeneralSection: React.FC = () => {
       setCustomUaDraft(config.custom_user_agent || '');
    }, [config.custom_user_agent]);
    useEffect(() => {
-      setCustomFontDraft(config.page_font_family || '');
-   }, [config.page_font_family]);
-   useEffect(() => {
       setDownloadsDirDraft(config.downloads_dir || '');
    }, [config.downloads_dir]);
 
@@ -106,22 +74,9 @@ export const GeneralSection: React.FC = () => {
       | 'newtab'
       | 'urls';
    const workspaces = payload.workspaces ?? [];
-   const gestures = { ...DEFAULT_GESTURES, ...(config.gesture_bindings ?? {}) };
    const selectionActions = config.selection_actions ?? [];
    const webPanels = config.web_panels ?? [];
    const commandChains = config.command_chains ?? [];
-
-   const pageFontPresets = [
-      '',
-      "system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif",
-      "'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif",
-      "'Noto Serif SC', 'Songti SC', Georgia, serif",
-      "'JetBrains Mono', Consolas, monospace",
-   ];
-   const curFont = config.page_font_family || '';
-   const fontSelectVal = pageFontPresets.includes(curFont)
-      ? curFont
-      : '__custom__';
 
    return (
       <div>
@@ -245,48 +200,6 @@ export const GeneralSection: React.FC = () => {
             </SettingRow>
 
             <SettingRow
-               label="User-Agent"
-               hint={
-                  translate(zh, 'settings.general.system_recommended_preserves_native_client')
-               }
-               alignTop={uaMode === 'custom'}
-            >
-               <div className="flex w-full sm:w-[340px] max-w-full flex-col items-start sm:items-end gap-2">
-                  <SegmentedControl
-                     value={uaMode}
-                     options={[
-                        { value: 'default', label: translate(zh, 'settings.general.system') },
-                        { value: 'desktop', label: translate(zh, 'settings.general.desktop') },
-                        { value: 'mobile', label: translate(zh, 'settings.general.mobile') },
-                        { value: 'custom', label: translate(zh, 'settings.general.custom') },
-                     ]}
-                     onChange={(v) => updateConfig({ user_agent_mode: v })}
-                  />
-                  {uaMode === 'custom' && (
-                     <Input
-                        value={customUaDraft}
-                        onChange={(e) => setCustomUaDraft(e.target.value)}
-                        onBlur={() => {
-                           if (
-                              customUaDraft !== (config.custom_user_agent || '')
-                           ) {
-                              updateConfig({
-                                 custom_user_agent: customUaDraft,
-                              });
-                           }
-                        }}
-                        onKeyDown={(e) => {
-                           if (e.key === 'Enter')
-                              (e.target as HTMLInputElement).blur();
-                        }}
-                        placeholder="Mozilla/5.0 ..."
-                        className="h-8 w-full font-mono text-[12px]"
-                     />
-                  )}
-               </div>
-            </SettingRow>
-
-            <SettingRow
                label={translate(zh, 'settings.general.selection_floating_toolbar')}
                hint={
                   translate(zh, 'settings.general.show_instant_translate_search_copy_pill_wh')
@@ -296,94 +209,6 @@ export const GeneralSection: React.FC = () => {
                   checked={config.selection_popup !== false}
                   onChange={(v) => updateConfig({ selection_popup: v })}
                />
-            </SettingRow>
-
-            <SettingRow
-               label={
-                  translate(zh, 'settings.general.web_page_font_minimum_size')
-               }
-               hint={
-                  translate(zh, 'settings.general.override_body_font_family_or_enforce_reada')
-               }
-               alignTop={fontSelectVal === '__custom__'}
-            >
-               <div className="flex w-full sm:w-[340px] max-w-full flex-col gap-2">
-                  <div className="flex gap-2">
-                     <Select
-                        value={fontSelectVal}
-                        onChange={(e) => {
-                           const v = e.target.value;
-                           if (v !== '__custom__')
-                              updateConfig({ page_font_family: v });
-                           else
-                              updateConfig({
-                                 page_font_family:
-                                    curFont || "'LXGW WenKai', sans-serif",
-                              });
-                        }}
-                        className="flex-1"
-                     >
-                        <option value="">
-                           {translate(zh, 'settings.general.site_default')}
-                        </option>
-                        <option value={pageFontPresets[1]}>
-                           {translate(zh, 'settings.general.system_sans')}
-                        </option>
-                        <option value={pageFontPresets[2]}>
-                           {translate(zh, 'settings.general.clean_cjk_sans')}
-                        </option>
-                        <option value={pageFontPresets[3]}>
-                           {translate(zh, 'settings.general.reading_serif')}
-                        </option>
-                        <option value={pageFontPresets[4]}>
-                           {translate(zh, 'settings.general.monospace')}
-                        </option>
-                        <option value="__custom__">
-                           {translate(zh, 'settings.general.custom_font')}
-                        </option>
-                     </Select>
-                     <Select
-                        value={String(config.min_font_size || 0)}
-                        onChange={(e) =>
-                           updateConfig({
-                              min_font_size: Number(e.target.value),
-                           })
-                        }
-                        className="w-28"
-                     >
-                        <option value="0">
-                           {translate(zh, 'settings.general.min_off')}
-                        </option>
-                        {[12, 13, 14, 15, 16, 18].map((px) => (
-                           <option key={px} value={String(px)}>
-                              {zh ? `最小 ${px} px` : `Min ${px} px`}
-                           </option>
-                        ))}
-                     </Select>
-                  </div>
-                  {fontSelectVal === '__custom__' && (
-                     <Input
-                        value={customFontDraft}
-                        onChange={(e) => setCustomFontDraft(e.target.value)}
-                        onBlur={() => {
-                           if (
-                              customFontDraft !==
-                              (config.page_font_family || '')
-                           ) {
-                              updateConfig({
-                                 page_font_family: customFontDraft,
-                              });
-                           }
-                        }}
-                        onKeyDown={(e) => {
-                           if (e.key === 'Enter')
-                              (e.target as HTMLInputElement).blur();
-                        }}
-                        placeholder="'LXGW WenKai', sans-serif"
-                        className="h-8 font-mono text-[12px]"
-                     />
-                  )}
-               </div>
             </SettingRow>
          </SettingCard>
 
@@ -783,7 +608,78 @@ export const GeneralSection: React.FC = () => {
                         }
                      />
                   </SettingRow>
+               </>
+            )}
+         </SettingCard>
 
+         {/* Developer & Diagnostics (Collapsible) */}
+         <DisclosureSection
+            title={translate(zh, 'settings.general.developer_options_title')}
+            desc={translate(zh, 'settings.general.developer_options_desc')}
+            defaultOpen={
+               uaMode !== 'default' ||
+               Boolean(config.allow_page_eval) ||
+               Boolean(config.allow_insecure_localhost)
+            }
+         >
+            <SettingCard flush>
+               <SettingRow
+                  label="User-Agent"
+                  hint={translate(
+                     zh,
+                     'settings.general.system_recommended_preserves_native_client',
+                  )}
+                  alignTop={uaMode === 'custom'}
+               >
+                  <div className="flex w-full sm:w-[340px] max-w-full flex-col items-start sm:items-end gap-2">
+                     <SegmentedControl
+                        value={uaMode}
+                        options={[
+                           {
+                              value: 'default',
+                              label: translate(zh, 'settings.general.system'),
+                           },
+                           {
+                              value: 'desktop',
+                              label: translate(zh, 'settings.general.desktop'),
+                           },
+                           {
+                              value: 'mobile',
+                              label: translate(zh, 'settings.general.mobile'),
+                           },
+                           {
+                              value: 'custom',
+                              label: translate(zh, 'settings.general.custom'),
+                           },
+                        ]}
+                        onChange={(v) => updateConfig({ user_agent_mode: v })}
+                     />
+                     {uaMode === 'custom' && (
+                        <Input
+                           value={customUaDraft}
+                           onChange={(e) => setCustomUaDraft(e.target.value)}
+                           onBlur={() => {
+                              if (
+                                 customUaDraft !==
+                                 (config.custom_user_agent || '')
+                              ) {
+                                 updateConfig({
+                                    custom_user_agent: customUaDraft,
+                                 });
+                              }
+                           }}
+                           onKeyDown={(e) => {
+                              if (e.key === 'Enter')
+                                 (e.target as HTMLInputElement).blur();
+                           }}
+                           placeholder="Mozilla/5.0 ..."
+                           className="h-8 w-full font-mono text-[12px]"
+                        />
+                     )}
+                  </div>
+               </SettingRow>
+
+               {!isMobile && (
                   <SettingRow
                      label={translate(
                         zh,
@@ -818,29 +714,51 @@ export const GeneralSection: React.FC = () => {
                         </option>
                      </Select>
                   </SettingRow>
-               </>
-            )}
+               )}
 
-            <SettingRow
-               label={translate(
-                  zh,
-                  'settings.general.allow_console_js_eval',
-               )}
-               hint={translate(
-                  zh,
-                  'settings.general.allow_console_js_eval_hint',
-               )}
-            >
-               <Switch
-                  checked={Boolean(config.allow_page_eval)}
-                  onChange={(v) => updateConfig({ allow_page_eval: v })}
-                  ariaLabel={translate(
+               <SettingRow
+                  label={translate(
                      zh,
                      'settings.general.allow_console_js_eval',
                   )}
-               />
-            </SettingRow>
-         </SettingCard>
+                  hint={translate(
+                     zh,
+                     'settings.general.allow_console_js_eval_hint',
+                  )}
+               >
+                  <Switch
+                     checked={Boolean(config.allow_page_eval)}
+                     onChange={(v) => updateConfig({ allow_page_eval: v })}
+                     ariaLabel={translate(
+                        zh,
+                        'settings.general.allow_console_js_eval',
+                     )}
+                  />
+               </SettingRow>
+
+               <SettingRow
+                  label={translate(
+                     zh,
+                     'settings.general.allow_insecure_localhost',
+                  )}
+                  hint={translate(
+                     zh,
+                     'settings.general.allow_insecure_localhost_hint',
+                  )}
+               >
+                  <Switch
+                     checked={Boolean(config.allow_insecure_localhost)}
+                     onChange={(v) =>
+                        updateConfig({ allow_insecure_localhost: v })
+                     }
+                     ariaLabel={translate(
+                        zh,
+                        'settings.general.allow_insecure_localhost',
+                     )}
+                  />
+               </SettingRow>
+            </SettingCard>
+         </DisclosureSection>
 
          {/* Profiles & Workspaces (Collapsible) */}
          {!isMobile && (
@@ -946,58 +864,6 @@ export const GeneralSection: React.FC = () => {
             })()}
          >
             <div className="space-y-3">
-               {/* Mouse Gestures */}
-               {!isMobile && (
-                  <div className="rounded-(--r-lg) border border-(--fnx-hairline) bg-(--fnx-surface)/40 p-3.5">
-                     <div className="mb-2.5 flex items-center justify-between">
-                        <div className="text-[13px] font-medium text-(--fnx-fg)">
-                           {translate(zh, 'settings.general.right_click_mouse_gestures')}
-                        </div>
-                        <Button
-                           size="sm"
-                           onClick={() =>
-                              updateConfig(
-                                 { gesture_bindings: {} },
-                                 translate(zh, 'settings.general.reset_gestures'),
-                              )
-                           }
-                        >
-                           {translate(zh, 'settings.general.reset')}
-                        </Button>
-                     </div>
-                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                        {Object.keys(DEFAULT_GESTURES).map((seq) => (
-                           <div
-                              key={seq}
-                              className="flex items-center justify-between gap-2 rounded-(--r-md) border border-(--fnx-hairline) bg-(--fnx-surface)/65 px-2.5 py-1.5"
-                           >
-                              <kbd className="shrink-0 font-mono text-[12px] font-semibold text-(--fnx-accent)">
-                                 {seq}
-                              </kbd>
-                              <Select
-                                 value={gestures[seq] || 'none'}
-                                 onChange={(e) =>
-                                    updateConfig({
-                                       gesture_bindings: {
-                                          ...gestures,
-                                          [seq]: e.target.value,
-                                       },
-                                    })
-                                 }
-                                 className="h-7 min-w-0 flex-1 text-[12px]"
-                              >
-                                 {GESTURE_ACTIONS.map((a) => (
-                                    <option key={a.v} value={a.v}>
-                                       {zh ? a.zh : a.en}
-                                    </option>
-                                 ))}
-                              </Select>
-                           </div>
-                        ))}
-                     </div>
-                  </div>
-               )}
-
                {/* Custom Selection Actions */}
                <div className="rounded-(--r-lg) border border-(--fnx-hairline) bg-(--fnx-surface)/40 p-3.5">
                   <div className="mb-2 text-[13px] font-medium text-(--fnx-fg)">

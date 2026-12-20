@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
    Copy,
    Download,
@@ -162,6 +162,24 @@ export const AppearanceSection: React.FC = () => {
    const [newThemeName, setNewThemeName] = useState('');
    const [designerOpen, setDesignerOpen] = useState(false);
    const customAccentInputRef = useRef<HTMLInputElement | null>(null);
+   const [customFontDraft, setCustomFontDraft] = useState(
+      config.page_font_family || '',
+   );
+   useEffect(() => {
+      setCustomFontDraft(config.page_font_family || '');
+   }, [config.page_font_family]);
+
+   const pageFontPresets = [
+      '',
+      "system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif",
+      "'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif",
+      "'Noto Serif SC', 'Songti SC', Georgia, serif",
+      "'JetBrains Mono', Consolas, monospace",
+   ];
+   const curFont = config.page_font_family || '';
+   const fontSelectVal = pageFontPresets.includes(curFont)
+      ? curFont
+      : '__custom__';
 
    const themes = payload.themes ?? [];
    const activeColors: ThemeColors = {
@@ -545,6 +563,97 @@ export const AppearanceSection: React.FC = () => {
                      </option>
                   ))}
                </Select>
+            </SettingRow>
+
+            {/* 7. Web page font & minimum size */}
+            <SettingRow
+               label={translate(
+                  zh,
+                  'settings.general.web_page_font_minimum_size',
+               )}
+               hint={translate(
+                  zh,
+                  'settings.general.override_body_font_family_or_enforce_reada',
+               )}
+               alignTop={fontSelectVal === '__custom__'}
+            >
+               <div className="flex w-full sm:w-[340px] max-w-full flex-col gap-2">
+                  <div className="flex gap-2">
+                     <Select
+                        value={fontSelectVal}
+                        onChange={(e) => {
+                           const v = e.target.value;
+                           if (v !== '__custom__')
+                              updateConfig({ page_font_family: v });
+                           else
+                              updateConfig({
+                                 page_font_family:
+                                    curFont || "'LXGW WenKai', sans-serif",
+                              });
+                        }}
+                        className="flex-1"
+                     >
+                        <option value="">
+                           {translate(zh, 'settings.general.site_default')}
+                        </option>
+                        <option value={pageFontPresets[1]}>
+                           {translate(zh, 'settings.general.system_sans')}
+                        </option>
+                        <option value={pageFontPresets[2]}>
+                           {translate(zh, 'settings.general.clean_cjk_sans')}
+                        </option>
+                        <option value={pageFontPresets[3]}>
+                           {translate(zh, 'settings.general.reading_serif')}
+                        </option>
+                        <option value={pageFontPresets[4]}>
+                           {translate(zh, 'settings.general.monospace')}
+                        </option>
+                        <option value="__custom__">
+                           {translate(zh, 'settings.general.custom_font')}
+                        </option>
+                     </Select>
+                     <Select
+                        value={String(config.min_font_size || 0)}
+                        onChange={(e) =>
+                           updateConfig({
+                              min_font_size: Number(e.target.value),
+                           })
+                        }
+                        className="w-28"
+                     >
+                        <option value="0">
+                           {translate(zh, 'settings.general.min_off')}
+                        </option>
+                        {[12, 13, 14, 15, 16, 18].map((px) => (
+                           <option key={px} value={String(px)}>
+                              {zh ? `最小 ${px} px` : `Min ${px} px`}
+                           </option>
+                        ))}
+                     </Select>
+                  </div>
+                  {fontSelectVal === '__custom__' && (
+                     <Input
+                        value={customFontDraft}
+                        onChange={(e) => setCustomFontDraft(e.target.value)}
+                        onBlur={() => {
+                           if (
+                              customFontDraft !==
+                              (config.page_font_family || '')
+                           ) {
+                              updateConfig({
+                                 page_font_family: customFontDraft,
+                              });
+                           }
+                        }}
+                        onKeyDown={(e) => {
+                           if (e.key === 'Enter')
+                              (e.target as HTMLInputElement).blur();
+                        }}
+                        placeholder="'LXGW WenKai', sans-serif"
+                        className="h-8 font-mono text-[12px]"
+                     />
+                  )}
+               </div>
             </SettingRow>
          </SettingCard>
 

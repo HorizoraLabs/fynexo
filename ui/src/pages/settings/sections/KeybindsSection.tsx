@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Download, Keyboard, RotateCcw, Upload } from 'lucide-react';
-import { Button } from '@/components/Primitives';
+import { Button, Select } from '@/components/Primitives';
 import { sendIpc } from '@/lib/ipc';
 import {
    ConfirmButton,
@@ -90,9 +90,37 @@ const BUILTIN_SHORTCUTS: Array<{ keys: string; zh: string; en: string }> = [
    { keys: 'Ctrl+9', zh: '跳转至最后一个标签页', en: 'Jump to last tab' },
 ];
 
+const DEFAULT_GESTURES: Record<string, string> = {
+   L: 'go_back',
+   R: 'go_forward',
+   U: 'scroll_top',
+   D: 'scroll_bottom',
+   DR: 'close_tab',
+   DL: 'reopen_closed_tab',
+   UD: 'reload',
+   UR: 'next_tab',
+   UL: 'prev_tab',
+};
+
+const GESTURE_ACTIONS = [
+   { v: 'go_back', zh: '后退', en: 'Go Back' },
+   { v: 'go_forward', zh: '前进', en: 'Go Forward' },
+   { v: 'reload', zh: '刷新页面', en: 'Reload' },
+   { v: 'new_tab', zh: '新建标签页', en: 'New Tab' },
+   { v: 'close_tab', zh: '关闭当前标签', en: 'Close Tab' },
+   { v: 'reopen_closed_tab', zh: '恢复关闭的标签', en: 'Reopen Closed Tab' },
+   { v: 'scroll_top', zh: '回到顶部', en: 'Scroll to Top' },
+   { v: 'scroll_bottom', zh: '滚到底部', en: 'Scroll to Bottom' },
+   { v: 'next_tab', zh: '下一标签', en: 'Next Tab' },
+   { v: 'prev_tab', zh: '上一标签', en: 'Prev Tab' },
+   { v: 'none', zh: '禁用', en: 'Disabled' },
+];
+
 export const KeybindsSection: React.FC = () => {
-   const { keybinds, zh, saveKeybinds, showToast } = useSettings();
+   const { config, keybinds, zh, saveKeybinds, updateConfig, showToast } =
+      useSettings();
    const [recordingKey, setRecordingKey] = useState<string | null>(null);
+   const gestures = { ...DEFAULT_GESTURES, ...(config.gesture_bindings ?? {}) };
 
    useEffect(() => {
       window.__fynexo_recording_keybind__ = Boolean(recordingKey);
@@ -271,6 +299,58 @@ export const KeybindsSection: React.FC = () => {
                   <kbd className="shrink-0 whitespace-nowrap rounded border border-(--fnx-hairline) bg-(--fnx-surface) px-1.5 py-0.5 font-mono text-[11px] text-(--fnx-fg)">
                      {s.keys}
                   </kbd>
+               </div>
+            ))}
+         </div>
+
+         {/* Right-click Mouse Gestures */}
+         <div className="mt-9 mb-2 flex items-center justify-between">
+            <div
+               data-fnx="group-label"
+               className="text-[11.5px] font-semibold uppercase tracking-[0.07em] text-(--fnx-muted)"
+            >
+               {translate(zh, 'settings.general.right_click_mouse_gestures')}
+            </div>
+            <Button
+               size="sm"
+               variant="ghost"
+               onClick={() =>
+                  updateConfig(
+                     { gesture_bindings: {} },
+                     translate(zh, 'settings.general.reset_gestures'),
+                  )
+               }
+            >
+               {translate(zh, 'settings.general.reset')}
+            </Button>
+         </div>
+         <div className="grid grid-cols-1 gap-2 border-t border-(--fnx-hairline) pt-3 sm:grid-cols-2">
+            {Object.keys(DEFAULT_GESTURES).map((seq) => (
+               <div
+                  key={seq}
+                  className="flex items-center justify-between gap-2 rounded-(--r-md) border border-(--fnx-hairline) bg-(--fnx-surface)/65 px-2.5 py-1.5"
+               >
+                  <kbd className="shrink-0 font-mono text-[12px] font-semibold text-(--fnx-accent)">
+                     {seq}
+                  </kbd>
+                  <Select
+                     value={gestures[seq] || 'none'}
+                     onChange={(e) =>
+                        updateConfig({
+                           gesture_bindings: {
+                              ...gestures,
+                              [seq]: e.target.value,
+                           },
+                        })
+                     }
+                     className="h-7 min-w-0 flex-1 text-[12px]"
+                  >
+                     {GESTURE_ACTIONS.map((a) => (
+                        <option key={a.v} value={a.v}>
+                           {zh ? a.zh : a.en}
+                        </option>
+                     ))}
+                  </Select>
                </div>
             ))}
          </div>

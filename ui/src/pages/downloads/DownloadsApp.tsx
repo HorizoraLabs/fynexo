@@ -60,7 +60,7 @@ export const DownloadsApp: React.FC = () => {
    useEffect(() => {
       applyThemeAndTokens(styles, activeTheme, config);
       const brand = String(styles.tokens?.brand_name || '').trim() || 'Fynexo';
-      syncDocLangAndTitle(zh, `下载管理 · ${brand}`, `Downloads — ${brand}`);
+      syncDocLangAndTitle(zh, '下载管理', 'Downloads');
    }, [styles, activeTheme, config, zh]);
 
    useEffect(() => {

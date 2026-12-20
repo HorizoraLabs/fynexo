@@ -83,14 +83,14 @@ const NAV_ITEMS: NavItem[] = [
       labelZh: '常规与标签',
       labelEn: 'General',
       keywords:
-         'language homepage startup ua download translate tab workspace gesture devtools 语言 主页 启动 下载 翻译 标签 手势 开发者工具',
+         'language homepage startup ua download translate tab workspace devtools 语言 主页 启动 下载 翻译 标签 开发者工具',
       icon: Sliders,
    },
    {
       id: 'sec-account',
       group: 'general',
       labelZh: '账户与数据',
-      labelEn: 'Account',
+      labelEn: 'Account & Data',
       keywords:
          'account profile import export backup sync webdav gist chrome edge firefox brave 账户 档案 导入 导出 备份 同步',
       icon: UserCircle,
@@ -111,7 +111,7 @@ const NAV_ITEMS: NavItem[] = [
       labelZh: '外观与主题',
       labelEn: 'Appearance',
       keywords:
-         'theme color dark light palette schedule layout zoom bookmarks bar 主题 配色 深色 浅色 昼夜 布局 缩放 书签栏',
+         'theme color dark light palette schedule layout zoom font bookmarks bar 主题 配色 深色 浅色 昼夜 布局 缩放 字体 书签栏',
       icon: Palette,
    },
    {
@@ -120,7 +120,7 @@ const NAV_ITEMS: NavItem[] = [
       labelZh: '起始页',
       labelEn: 'Start Page',
       keywords:
-         'start page newtab clock shortcuts bookmark speed dial hero columns history 起始页 新标签页 时钟 书签 快捷方式 收藏',
+         'start page newtab clock shortcuts bookmark speed dial hero columns history wallpaper background widget 起始页 新标签页 时钟 书签 快捷方式 收藏 壁纸 背景 小组件',
       icon: LayoutGrid,
    },
    // 3. Privacy & Security
@@ -145,10 +145,10 @@ const NAV_ITEMS: NavItem[] = [
    {
       id: 'sec-passwords',
       group: 'privacy',
-      labelZh: '密码保险库',
-      labelEn: 'Passwords',
+      labelZh: '密码与自动填充',
+      labelEn: 'Passwords & Autofill',
       keywords:
-         'password vault login credential biometric csv generate 密码 保险库 账号 生物识别',
+         'password vault login credential biometric csv generate autofill address form 密码 保险库 账号 生物识别 自动填充',
       icon: KeyRound,
    },
    // 4. System & Extensions
@@ -173,9 +173,9 @@ const NAV_ITEMS: NavItem[] = [
    {
       id: 'sec-shortcuts',
       group: 'system',
-      labelZh: '快捷键',
-      labelEn: 'Keybinds',
-      keywords: 'keybind shortcut hotkey keyboard ctrl alt 快捷键 键位',
+      labelZh: '快捷键与手势',
+      labelEn: 'Shortcuts & Gestures',
+      keywords: 'keybind shortcut hotkey keyboard ctrl alt mouse gesture 快捷键 键位 鼠标手势 手势',
       desktopOnly: true,
       icon: Keyboard,
    },
@@ -298,7 +298,7 @@ export const SettingsApp: React.FC = () => {
          '__fynexo_settings_custom_css__',
          styles.settings_page?.custom_css,
       );
-      syncDocLangAndTitle(zh, '偏好设置 — Fynexo', 'Preferences — Fynexo');
+      syncDocLangAndTitle(zh, '偏好设置', 'Preferences');
    }, [payload, config, styles, zh]);
 
    const setActiveSection = useCallback(
@@ -645,8 +645,10 @@ export const SettingsApp: React.FC = () => {
       ? vaultEntries.length
       : (payload.vault_count ?? 0);
    const extCount =
-      (isMobile ? 0 : (payload.chrome_extensions ?? []).length) +
-      siteRules.length;
+      (isMobile
+         ? 0
+         : (payload.chrome_extensions ?? []).filter((e) => e.enabled).length) +
+      siteRules.filter((r) => r.enabled).length;
 
    const ctxValue: SettingsContextValue = {
       payload,
@@ -721,7 +723,7 @@ export const SettingsApp: React.FC = () => {
       if (items.length === 0) return null;
       return (
          <div className="mb-4">
-            <div className="mb-1.5 px-0.5 text-[11px] font-medium text-(--fnx-faint)">
+            <div className="mb-1.5 px-2.5 text-[10.5px] font-semibold uppercase tracking-[0.07em] text-(--fnx-muted)">
                {zh ? titleZh : titleEn}
             </div>
             <div className="space-y-0.5">
@@ -944,7 +946,7 @@ export const SettingsApp: React.FC = () => {
             >
                <div
                   key={activeSection}
-                  className={`fnx-anim-section ${fullWidth ? 'w-full' : 'mx-auto max-w-185'}`}
+                  className={`fnx-anim-section ${fullWidth ? 'mx-auto w-full max-w-[960px]' : 'mx-auto max-w-185'}`}
                >
                   {renderSection()}
                </div>
@@ -953,7 +955,7 @@ export const SettingsApp: React.FC = () => {
                   <div
                      role="status"
                      className={`fnx-anim-pop-up sticky bottom-[calc(var(--fnx-host-bottom-offset,0px)+16px)] z-20 mt-6 flex items-center justify-between gap-3 rounded-(--r-lg) border border-(--fnx-accent)/40 bg-(--fnx-panel) px-4 py-2.5 shadow-lg ${
-                        fullWidth ? 'w-full' : 'mx-auto max-w-[740px]'
+                        fullWidth ? 'mx-auto w-full max-w-[960px]' : 'mx-auto max-w-[740px]'
                      }`}
                   >
                      <div className="flex min-w-0 items-center gap-2.5 text-[12.5px] text-(--fnx-fg)">

@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, Shield, Trash2, X } from 'lucide-react';
 import { Button, Input, ToastBanner, useToast } from '@/components/Primitives';
 import { SiteEmblem } from '@/components/SiteEmblem';
-import { CustomizerPanel } from './CustomizerPanel';
 import { OnboardingModal } from './OnboardingModal';
 import { SearchOmnibox } from './SearchOmnibox';
 import { WidgetsGrid } from './WidgetsGrid';
@@ -67,7 +66,6 @@ export const NewTabApp: React.FC = () => {
    const [addUrl, setAddUrl] = useState('');
    const [bmEditMode, setBmEditMode] = useState(false);
    const [clearHistArmed, setClearHistArmed] = useState(false);
-   const [customizerOpen, setCustomizerOpen] = useState(false);
    const [obDismissed, setObDismissed] = useState(false);
 
    const { message, visible, showToast } = useToast();
@@ -131,13 +129,11 @@ export const NewTabApp: React.FC = () => {
       } else {
          root.classList.remove('has-wallpaper');
       }
-
-      const brand = String(styles.tokens?.brand_name || '').trim() || 'Fynexo';
       const incog = !!config.incognito;
       syncDocLangAndTitle(
          zh,
-         incog ? `无痕起始页 · ${brand}` : `起始页 · ${brand}`,
-         incog ? `InPrivate · ${brand}` : `New Tab · ${brand}`,
+         incog ? '无痕起始页' : '起始页',
+         incog ? 'InPrivate' : 'New Tab',
       );
    }, [
       styles,
@@ -250,18 +246,54 @@ export const NewTabApp: React.FC = () => {
       !obDismissed;
    const iconStyle = String(nt.shortcut_icon_style || 'favicon').toLowerCase();
 
+   // Auto-disarm destructive Clear History confirmation after 4s of inactivity
+   useEffect(() => {
+      if (!clearHistArmed) return;
+      const t = window.setTimeout(() => setClearHistArmed(false), 4000);
+      return () => window.clearTimeout(t);
+   }, [clearHistArmed]);
+
+   // Deduplicate recent history by normalized URL (keeps latest visit) and cap to 5 items
+   const recentHistory = useMemo(() => {
+      const seen = new Set<string>();
+      const out: HistoryItem[] = [];
+      for (const item of historyItems) {
+         if (!item || !item.url) continue;
+         let norm = item.url.trim().replace(/\/+$/, '').toLowerCase();
+          try {
+             // Same site + same title (e.g. google.com/ vs google.com/?q=) counts as one entry
+             const u = new URL(item.url);
+             norm = `${u.hostname.replace(/^www\./, '')}|${(item.title || '').trim().toLowerCase()}`;
+          } catch {
+             /* keep URL-based key for non-standard URLs */
+          }
+         if (seen.has(norm)) continue;
+         seen.add(norm);
+         out.push(item);
+         if (out.length >= 5) break;
+      }
+      return out;
+   }, [historyItems]);
+
+    // Hide the host column when the title already says it (e.g. YouTube / youtube.com)
+    const hostRedundant = (item: HistoryItem) => {
+       const title = (item.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+       const host = formatHost(item.url).toLowerCase().replace(/[^a-z0-9]/g, '');
+       return !item.title || (title.length >= 3 && host.includes(title));
+    };
+
    return (
       <div
          id="__fynexo_newtab_app__"
          data-fnx="newtab-app"
-         className={`relative z-10 flex min-h-dvh w-full flex-col items-center px-4 py-6 sm:px-6 ${justifyCls}`}
+         className={`relative z-10 flex h-full w-full flex-col items-center overflow-hidden px-4 py-5 sm:px-6 ${justifyCls}`}
       >
          <div
             data-fnx="newtab-shell"
-            className="flex w-full max-w-[620px] flex-col gap-7"
+            className="flex max-h-full w-full max-w-[620px] flex-col gap-5"
          >
             {/* Hero: Clock + Search */}
-            <section className="flex flex-col items-center gap-5 text-center">
+            <section className="flex shrink-0 flex-col items-center gap-4 text-center">
                {(showClock || showGreeting) && (
                   <div
                      data-fnx="newtab-clock"
@@ -378,14 +410,14 @@ export const NewTabApp: React.FC = () => {
                   className="fnx-anim-rise fnx-stagger-2 flex flex-col gap-3"
                >
                   <div className="flex items-center justify-between">
-                     <span className="text-[var(--t-xs)] font-medium text-[var(--nt-faint)]">
+                     <span className="text-[11px] font-semibold tracking-[0.04em] uppercase text-[var(--nt-dim)]">
                         {translate(zh, 'newtab.shortcuts')}
                      </span>
-                     <div className="flex items-center gap-1">
+                     <div className="-mr-2 flex items-center gap-1">
                         <Button
                            size="sm"
                            variant="ghost"
-                           className={isMobile ? '' : 'sm:hidden'}
+                           className={`${isMobile ? '' : 'sm:hidden'} !text-[color-mix(in_srgb,var(--nt-fg)_48%,transparent)] hover:!bg-[var(--nt-surface)] hover:!text-[var(--nt-fg)]`}
                            active={bmEditMode}
                            onClick={() => setBmEditMode((v) => !v)}
                         >
@@ -396,6 +428,7 @@ export const NewTabApp: React.FC = () => {
                         <Button
                            size="sm"
                            variant="ghost"
+                           className="!text-[color-mix(in_srgb,var(--nt-fg)_48%,transparent)] hover:!bg-[var(--nt-surface)] hover:!text-[var(--nt-fg)]"
                            onClick={() =>
                               sendIpc({
                                  type: 'NAVIGATE',
@@ -408,6 +441,11 @@ export const NewTabApp: React.FC = () => {
                         <Button
                            size="sm"
                            variant="ghost"
+                           className={
+                              addBarOpen
+                                 ? ''
+                                 : '!text-[color-mix(in_srgb,var(--nt-fg)_48%,transparent)] hover:!bg-[var(--nt-surface)] hover:!text-[var(--nt-fg)]'
+                           }
                            active={addBarOpen}
                            onClick={() => setAddBarOpen((v) => !v)}
                         >
@@ -455,8 +493,8 @@ export const NewTabApp: React.FC = () => {
                         style={gridStyle}
                         className={
                            gridStyle
-                              ? 'grid justify-items-center gap-3'
-                              : 'grid grid-cols-4 justify-items-center gap-3 sm:grid-cols-[repeat(auto-fill,minmax(84px,1fr))]'
+                              ? '-mx-3 grid justify-items-start gap-x-2 gap-y-2'
+                              : '-mx-3 grid grid-cols-4 justify-items-start gap-x-2 gap-y-2 sm:flex sm:flex-wrap sm:gap-x-2.5 sm:gap-y-2'
                         }
                      >
                         {bookmarks.map((bm) => (
@@ -467,7 +505,7 @@ export const NewTabApp: React.FC = () => {
                                     sendIpc({ type: 'NAVIGATE', url: bm.url });
                               }}
                               title={`${bm.title || formatHost(bm.url)}\n${bm.url}`}
-                              className="group relative flex w-full max-w-[92px] flex-col items-center gap-2 rounded-(--r-lg) px-1.5 py-2 transition-[background-color,transform] duration-150 hover:bg-[var(--nt-hover)]/60 active:scale-[0.97] cursor-pointer"
+                              className="group relative flex w-[72px] shrink-0 flex-col items-center gap-2 rounded-(--r-lg) px-1.5 py-2 transition-[background-color,transform] duration-150 hover:bg-[var(--nt-hover)]/60 active:scale-[0.97] cursor-pointer"
                            >
                               <SiteEmblem
                                  url={bm.url}
@@ -517,19 +555,20 @@ export const NewTabApp: React.FC = () => {
             />
 
             {/* Recent History */}
-            {nt.show_history !== false && historyItems.length > 0 && (
+            {nt.show_history !== false && recentHistory.length > 0 && (
                <section
                   data-fnx="newtab-history"
-                  className="fnx-anim-rise fnx-stagger-3 flex flex-col gap-2"
+                  className="fnx-anim-rise fnx-stagger-3 flex min-h-0 flex-col gap-1.5"
                >
                   <div className="flex items-center justify-between">
-                     <span className="text-[var(--t-xs)] font-medium text-[var(--nt-faint)]">
+                     <span className="text-[11px] font-semibold tracking-[0.04em] uppercase text-[var(--nt-dim)]">
                         {translate(zh, 'newtab.recent')}
                      </span>
-                     <div className="flex items-center gap-1">
+                     <div className="-mr-2 flex items-center gap-2.5">
                         <Button
                            size="sm"
                            variant="ghost"
+                           className="!text-[color-mix(in_srgb,var(--nt-fg)_48%,transparent)] hover:!bg-[var(--nt-surface)] hover:!text-[var(--nt-fg)]"
                            onClick={() =>
                               sendIpc({
                                  type: 'NAVIGATE',
@@ -539,9 +578,18 @@ export const NewTabApp: React.FC = () => {
                         >
                            {translate(zh, 'newtab.all')}
                         </Button>
+                        <span
+                           aria-hidden="true"
+                           className="h-3 w-px bg-[var(--nt-hairline)]"
+                        />
                         <Button
                            size="sm"
                            variant={clearHistArmed ? 'danger' : 'ghost'}
+                           className={
+                              clearHistArmed
+                                 ? ''
+                                 : '!text-[color-mix(in_srgb,var(--nt-fg)_44%,transparent)] hover:!bg-[color-mix(in_srgb,var(--fnx-danger)_12%,transparent)] hover:!text-[var(--fnx-danger)]'
+                           }
                            onClick={() => {
                               if (!clearHistArmed) {
                                  setClearHistArmed(true);
@@ -562,14 +610,14 @@ export const NewTabApp: React.FC = () => {
                         </Button>
                      </div>
                   </div>
-                  <div className="flex flex-col gap-1">
-                     {historyItems.slice(0, 6).map((item, idx) => (
+                  <div className="-mx-3 flex flex-col gap-0.5">
+                     {recentHistory.map((item, idx) => (
                         <div
                            key={`${item.url}-${item.visited_at}-${idx}`}
                            onClick={() =>
                               sendIpc({ type: 'NAVIGATE', url: item.url })
                            }
-                           className="flex items-center justify-between gap-3 rounded-[var(--r-md)] border border-transparent px-2.5 py-2 hover:border-[var(--nt-hairline)] hover:bg-[var(--nt-surface)]/80 cursor-pointer transition-colors"
+                           className="group flex items-center justify-between gap-3 rounded-[var(--r-md)] border border-transparent px-3 py-1.5 hover:border-[var(--nt-hairline)] hover:bg-[var(--nt-surface)]/80 cursor-pointer transition-colors"
                         >
                            <div className="flex min-w-0 flex-1 items-center gap-2.5">
                               <SiteEmblem
@@ -578,15 +626,17 @@ export const NewTabApp: React.FC = () => {
                                  incognito={!!config.incognito}
                                  size="sm"
                               />
-                              <span className="truncate text-[var(--t-sm)] font-medium text-[var(--nt-fg)]">
+                              <span className="truncate text-[var(--t-sm)] text-[color-mix(in_srgb,var(--nt-fg)_88%,transparent)] group-hover:text-[var(--nt-fg)]">
                                  {item.title || formatHost(item.url)}
                               </span>
                            </div>
-                           <div className="flex shrink-0 items-center gap-2.5 text-[var(--t-2xs)] text-[var(--nt-faint)]">
-                              <span className="hidden sm:inline max-w-[140px] truncate">
-                                 {formatHost(item.url)}
+                           <div className="flex shrink-0 items-center gap-3 text-[var(--t-2xs)] text-[color-mix(in_srgb,var(--nt-fg)_44%,transparent)] transition-colors group-hover:text-[color-mix(in_srgb,var(--nt-fg)_60%,transparent)]">
+                              <span className="hidden max-w-[150px] truncate text-right sm:inline">
+                                 {hostRedundant(item) ? '' : formatHost(item.url)}
                               </span>
-                              <span>{formatTimeAgo(item.visited_at, zh)}</span>
+                              <span className="w-[56px] shrink-0 whitespace-nowrap text-right tabular-nums">
+                                 {formatTimeAgo(item.visited_at, zh)}
+                              </span>
                            </div>
                         </div>
                      ))}
@@ -594,16 +644,6 @@ export const NewTabApp: React.FC = () => {
                </section>
             )}
          </div>
-
-         {/* Live Customizer */}
-         <CustomizerPanel
-            open={customizerOpen}
-            onToggle={() => setCustomizerOpen((v) => !v)}
-            onClose={() => setCustomizerOpen(false)}
-            nt={nt}
-            zh={zh}
-            onPatch={patchNewtabPref}
-         />
 
          {/* First-Run Onboarding */}
          {showOnboarding && (

@@ -240,26 +240,6 @@ export const PrivacySection: React.FC = () => {
             </SettingRow>
 
             <SettingRow
-               label={translate(zh, 'settings.privacy.offer_save_passwords')}
-            >
-               <Switch
-                  checked={config.password_autosave !== false}
-                  onChange={(v) => updateConfig({ password_autosave: v })}
-               />
-            </SettingRow>
-
-            {!isMobile && (
-               <SettingRow
-                  label={translate(zh, 'settings.privacy.enable_form_autofill')}
-               >
-                  <Switch
-                     checked={config.general_autofill !== false}
-                     onChange={(v) => updateConfig({ general_autofill: v })}
-                  />
-               </SettingRow>
-            )}
-
-            <SettingRow
                label={
                   translate(zh, 'settings.privacy.custom_private_domains')
                }
@@ -363,28 +343,18 @@ export const PrivacySection: React.FC = () => {
             </SettingRow>
          </SettingCard>
 
-         {/* Network Proxy, Site Permissions & History Preview (Collapsible) */}
-         <DisclosureSection
-            title={
-               isMobile
-                  ? translate(zh, 'settings.privacy.site_permissions_recent_history_mobile')
-                  : translate(zh, 'settings.privacy.network_proxy_site_permissions_recent_hist')
-            }
-            desc={
-               isMobile
-                  ? translate(zh, 'settings.privacy.manage_site_permissions_mobile_desc')
-                  : translate(zh, 'settings.privacy.configure_custom_http_socks5_proxy_manage')
-            }
-            badge={
-               !isMobile && proxyMode === 'custom'
-                  ? translate(zh, 'settings.privacy.custom_proxy')
-                  : permOrigins.length > 0
-                    ? `${permOrigins.length} ${translate(zh, 'settings.privacy.perms')}`
-                    : undefined
-            }
-            defaultOpen={!isMobile && proxyMode === 'custom'}
-         >
-            {!isMobile && (
+         {/* Network & Proxy (Desktop, Collapsible) */}
+         {!isMobile && (
+            <DisclosureSection
+               title={translate(zh, 'settings.privacy.network_proxy_title')}
+               desc={translate(zh, 'settings.privacy.network_proxy_desc')}
+               badge={
+                  proxyMode === 'custom'
+                     ? translate(zh, 'settings.privacy.custom_proxy')
+                     : undefined
+               }
+               defaultOpen={proxyMode === 'custom'}
+            >
                <SettingCard flush>
                   <SettingRow
                      label={translate(zh, 'settings.privacy.proxy_mode')}
@@ -505,8 +475,19 @@ export const PrivacySection: React.FC = () => {
                      </SettingRow>
                   )}
                </SettingCard>
-            )}
+            </DisclosureSection>
+         )}
 
+         {/* Site Permissions & Recent History (Collapsible) */}
+         <DisclosureSection
+            title={translate(zh, 'settings.privacy.site_permissions_recent_history_mobile')}
+            desc={translate(zh, 'settings.privacy.manage_site_permissions_mobile_desc')}
+            badge={
+               permOrigins.length > 0
+                  ? `${permOrigins.length} ${translate(zh, 'settings.privacy.perms')}`
+                  : undefined
+            }
+         >
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
                <div className="rounded-(--r-lg) border border-(--fnx-hairline) bg-(--fnx-surface)/40 p-3.5">
                   <div className="mb-2 flex items-center justify-between">

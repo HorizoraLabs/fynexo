@@ -241,6 +241,15 @@ export const PasswordsSection: React.FC = () => {
 
          <SettingCard className="mb-4">
             <SettingRow
+               label={translate(zh, 'settings.privacy.offer_save_passwords')}
+            >
+               <Switch
+                  checked={config.password_autosave !== false}
+                  onChange={(v) => updateConfig({ password_autosave: v })}
+               />
+            </SettingRow>
+
+            <SettingRow
                label={
                   translate(zh, 'settings.passwords.biometric_lock_for_password_vault_inprivat')
                }

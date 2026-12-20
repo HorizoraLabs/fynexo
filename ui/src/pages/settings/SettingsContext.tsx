@@ -117,7 +117,7 @@ export const GroupLabel: React.FC<{ children: React.ReactNode }> = ({
 }) => (
    <div
       data-fnx="group-label"
-      className="mt-7 mb-2 text-[12.5px] font-medium text-(--fnx-muted) first:mt-0"
+      className="mt-9 mb-2 text-[11.5px] font-semibold uppercase tracking-[0.07em] text-(--fnx-muted) first:mt-0"
    >
       {children}
    </div>

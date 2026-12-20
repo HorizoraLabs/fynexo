@@ -86,7 +86,7 @@ export const BookmarksApp: React.FC = () => {
    useEffect(() => {
       applyThemeAndTokens(styles, activeTheme, config);
       const brand = String(styles.tokens?.brand_name || '').trim() || 'Fynexo';
-      syncDocLangAndTitle(zh, `书签管理 · ${brand}`, `Bookmarks — ${brand}`);
+      syncDocLangAndTitle(zh, '书签管理', 'Bookmarks');
    }, [styles, activeTheme, config, zh]);
 
    useEffect(() => {

@@ -463,7 +463,7 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
          <div className="relative w-full">
             <div
                data-fnx="search-box"
-               className={`flex min-h-[50px] w-full items-center gap-2 rounded-[var(--r-xl)] border px-2.5 py-1.5 transition-all duration-150 ${
+               className={`flex min-h-[56px] w-full items-center gap-2 rounded-[var(--r-xl)] border px-3 py-2 shadow-[0_8px_24px_-12px_rgba(0,0,0,0.6)] transition-all duration-150 ${
                   focused
                      ? 'border-[var(--nt-accent)] bg-[var(--nt-surface)] shadow-[0_0_0_3px_var(--nt-accent-soft)]'
                      : 'border-[var(--nt-hairline-hover)] bg-[color-mix(in_srgb,var(--nt-surface)_88%,transparent)] hover:border-[var(--fnx-border-hover)]'
@@ -659,7 +659,7 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
 
          {/* Quick Bangs Bar */}
          {bangs.length > 0 && (
-            <div className="flex max-w-full flex-wrap items-center justify-center gap-1.5">
+            <div className="mt-1 flex max-w-full flex-nowrap items-center justify-center gap-x-0.5 overflow-hidden">
                {bangs.slice(0, 6).map((b) => {
                   const trig = b.trigger.startsWith('!')
                      ? b.trigger
@@ -674,12 +674,14 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
                            setSuggestOpen(true);
                            inputRef.current?.focus();
                         }}
-                        className="inline-flex items-center gap-1 rounded-full border border-transparent px-2.5 py-0.5 text-[var(--t-xs)] text-[var(--nt-faint)] hover:border-[var(--nt-hairline)] hover:bg-[var(--nt-surface)] hover:text-[var(--nt-fg)] cursor-pointer transition-colors"
+                        className="group inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-transparent px-1.5 py-0.5 text-[var(--t-xs)] transition-colors hover:border-[var(--nt-hairline)] hover:bg-[var(--nt-surface)]/80"
                      >
-                        <span className="font-mono text-[var(--t-2xs)] text-[var(--nt-accent)]">
+                        <kbd className="inline-flex items-center rounded-[var(--r-xs)] border border-[color-mix(in_srgb,var(--nt-accent)_22%,var(--nt-hairline))] bg-[color-mix(in_srgb,var(--nt-accent)_9%,transparent)] px-1.5 py-[1px] font-mono text-[10.5px] font-medium leading-tight text-[color-mix(in_srgb,var(--nt-accent)_84%,var(--nt-fg))] transition-colors group-hover:border-[color-mix(in_srgb,var(--nt-accent)_42%,transparent)] group-hover:text-[var(--nt-accent)]">
                            {trig}
+                        </kbd>
+                        <span className="text-[color-mix(in_srgb,var(--nt-fg)_48%,transparent)] transition-colors group-hover:text-[var(--nt-fg)]">
+                           {b.name}
                         </span>
-                        <span>{b.name}</span>
                      </button>
                   );
                })}
