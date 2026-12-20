@@ -213,6 +213,59 @@ pub enum UserEvent {
     ExternalLaunch {
         url: Option<String>,
     },
+    InstallWebApp {
+        win_id: usize,
+        name: String,
+        url: String,
+        create_desktop: bool,
+        create_start_menu: bool,
+        icon_png_b64: Option<String>,
+        launch_now: bool,
+    },
+    LaunchWebApp {
+        id: String,
+    },
+    UninstallWebApp {
+        id: String,
+    },
+    RecreateWebAppShortcut {
+        id: String,
+    },
+    OpenAppInBrowser {
+        win_id: usize,
+        url: String,
+    },
+    SetWindowAlwaysOnTop {
+        win_id: usize,
+        enabled: bool,
+    },
+    SetWindowOpacity {
+        win_id: usize,
+        opacity: f64,
+    },
+    MinimizeToTray(usize),
+    RestoreFromTray(usize),
+    OpenLinkPeek {
+        win_id: usize,
+        url: String,
+    },
+    CloseLinkPeek(usize),
+    PromoteLinkPeek(usize),
+    SetTabAutoReload {
+        win_id: usize,
+        tab_id: usize,
+        interval_secs: u64,
+    },
+    TickAutoReload {
+        win_id: usize,
+        tab_id: usize,
+        gen: u64,
+    },
+    NewContainerTab {
+        win_id: usize,
+        container: String,
+        url: Option<String>,
+    },
     Toast(String),
     ToggleFullscreen { win_id: usize, explicit: Option<bool> },
     ApplyZoom(f64),
@@ -234,6 +287,11 @@ pub enum UserEvent {
     GoBack(usize),
     GoForward(usize),
     Reload(usize),
+    HardReload {
+        win_id: usize,
+        clear_site_data: bool,
+    },
+    CaptureViewportScreenshot(usize),
     ReloadTab { win_id: usize, id: usize },
     OpenDevtools {
         win_id: usize,
@@ -249,6 +307,23 @@ pub enum UserEvent {
         win_id: usize,
         ratio: f64,
         commit: bool,
+    },
+    ToggleResponsiveMode {
+        win_id: usize,
+        explicit: Option<bool>,
+    },
+    SetResponsiveMode {
+        win_id: usize,
+        active: bool,
+        width: u32,
+        height: u32,
+        dpr: f64,
+        mobile: bool,
+        zoom: f64,
+        preset: String,
+        network: String,
+        color_scheme: String,
+        dual_view: bool,
     },
     #[cfg(target_os = "windows")]
     DockedDevtoolsTargetReady {
@@ -273,6 +348,7 @@ pub enum UserEvent {
         win_id: usize,
         url: String,
     },
+    QueryLanIp(usize),
     TlsCertReady {
         win_id: usize,
         info: super::tls_info::TlsCertInfo,

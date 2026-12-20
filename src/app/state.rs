@@ -547,6 +547,7 @@ impl AppState {
             recent_searches: self.userdata.recent_searches.clone(),
             shared_tabs: self.userdata.shared_tabs.clone(),
             reading_list: self.userdata.reading_list.clone(),
+            web_apps: self.userdata.web_apps.clone(),
             site_rules: self.site_rules.clone(),
             adblock: self.adblock.clone(),
             keybinds: self.keybinds.clone(),
@@ -603,6 +604,7 @@ impl AppState {
             active_profile_id: &self.active_profile_id,
             shared_tabs: &self.userdata.shared_tabs,
             reading_list: &self.userdata.reading_list,
+            web_apps: &self.userdata.web_apps,
             adblock_whitelist: &self.adblock.whitelisted_domains,
             site_blacklist: &self.adblock.site_blacklist,
         };

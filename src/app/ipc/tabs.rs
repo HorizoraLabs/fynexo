@@ -1087,6 +1087,9 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 });
             }
         }
+        "GET_LAN_IP" => {
+            let _ = proxy.send_event(UserEvent::QueryLanIp(source_win_id));
+        }
         "SYNC_NAV_STATE" => {
             let tid = if source_tab_id == 0 {
                 tab_manager.lock_safe().active_id
@@ -1100,6 +1103,16 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
         }
         "RELOAD" => {
             let _ = proxy.send_event(UserEvent::Reload(source_win_id));
+        }
+        "HARD_RELOAD" => {
+            let clear_site_data = val["clear_site_data"].as_bool().unwrap_or(false);
+            let _ = proxy.send_event(UserEvent::HardReload {
+                win_id: source_win_id,
+                clear_site_data,
+            });
+        }
+        "CAPTURE_VIEWPORT_SCREENSHOT" => {
+            let _ = proxy.send_event(UserEvent::CaptureViewportScreenshot(source_win_id));
         }
         "OPEN_DEVTOOLS" => {
             let force_open = val["force_open"].as_bool().unwrap_or(false);
@@ -1146,6 +1159,163 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 win_id: source_win_id,
                 force_open: true,
                 force_window: true,
+            });
+        }
+        "TOGGLE_RESPONSIVE_MODE" => {
+            let explicit = val["active"].as_bool();
+            let _ = proxy.send_event(UserEvent::ToggleResponsiveMode {
+                win_id: source_win_id,
+                explicit,
+            });
+        }
+        "SET_RESPONSIVE_MODE" => {
+            let active = val["active"].as_bool().unwrap_or(true);
+            let width = val["width"].as_u64().unwrap_or(390).clamp(240, 3840) as u32;
+            let height = val["height"].as_u64().unwrap_or(844).clamp(240, 2160) as u32;
+            let dpr_raw = val["dpr"].as_f64().unwrap_or(2.0);
+            let dpr = if dpr_raw.is_finite() { dpr_raw.clamp(1.0, 3.0) } else { 2.0 };
+            let mobile = val["mobile"].as_bool().unwrap_or(true);
+            let zoom_raw = val["zoom"].as_f64().unwrap_or(0.0);
+            let zoom = if zoom_raw.is_finite() { zoom_raw.clamp(0.0, 2.0) } else { 0.0 };
+            let preset = val["preset"]
+                .as_str()
+                .unwrap_or("responsive")
+                .chars()
+                .take(40)
+                .collect::<String>();
+            let network = match val["network"].as_str().unwrap_or("none") {
+                "fast4g" => "fast4g",
+                "slow3g" => "slow3g",
+                "offline" => "offline",
+                _ => "none",
+            }
+            .to_string();
+            let color_scheme = match val["color_scheme"].as_str().unwrap_or("auto") {
+                "light" => "light",
+                "dark" => "dark",
+                _ => "auto",
+            }
+            .to_string();
+            let dual_view = val["dual_view"].as_bool().unwrap_or(false);
+            let _ = proxy.send_event(UserEvent::SetResponsiveMode {
+                win_id: source_win_id,
+                active,
+                width,
+                height,
+                dpr,
+                mobile,
+                zoom,
+                preset,
+                network,
+                color_scheme,
+                dual_view,
+            });
+        }
+        "INSTALL_WEB_APP" => {
+            let name = val["name"].as_str().unwrap_or("").to_string();
+            let url = val["url"].as_str().unwrap_or("").to_string();
+            let create_desktop = val["create_desktop"].as_bool().unwrap_or(true);
+            let create_start_menu = val["create_start_menu"].as_bool().unwrap_or(true);
+            let launch_now = val["launch_now"].as_bool().unwrap_or(true);
+            let icon_png_b64 = val["icon_png_b64"]
+                .as_str()
+                .filter(|s| !s.is_empty() && s.len() <= 512_000)
+                .map(|s| s.to_string());
+            let _ = proxy.send_event(UserEvent::InstallWebApp {
+                win_id: source_win_id,
+                name,
+                url,
+                create_desktop,
+                create_start_menu,
+                icon_png_b64,
+                launch_now,
+            });
+        }
+        "LAUNCH_WEB_APP" => {
+            if let Some(id) = val["id"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                let _ = proxy.send_event(UserEvent::LaunchWebApp {
+                    id: id.to_string(),
+                });
+            }
+        }
+        "UNINSTALL_WEB_APP" => {
+            if let Some(id) = val["id"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                let _ = proxy.send_event(UserEvent::UninstallWebApp {
+                    id: id.to_string(),
+                });
+            }
+        }
+        "RECREATE_WEB_APP_SHORTCUT" => {
+            if let Some(id) = val["id"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                let _ = proxy.send_event(UserEvent::RecreateWebAppShortcut {
+                    id: id.to_string(),
+                });
+            }
+        }
+        "OPEN_APP_IN_BROWSER" => {
+            let url = val["url"].as_str().unwrap_or("").to_string();
+            let _ = proxy.send_event(UserEvent::OpenAppInBrowser {
+                win_id: source_win_id,
+                url,
+            });
+        }
+        "SET_WINDOW_ALWAYS_ON_TOP" => {
+            let enabled = val["enabled"].as_bool().unwrap_or(false);
+            let _ = proxy.send_event(UserEvent::SetWindowAlwaysOnTop {
+                win_id: source_win_id,
+                enabled,
+            });
+        }
+        "SET_WINDOW_OPACITY" => {
+            let opacity = val["opacity"].as_f64().unwrap_or(1.0);
+            let _ = proxy.send_event(UserEvent::SetWindowOpacity {
+                win_id: source_win_id,
+                opacity: if opacity.is_finite() { opacity.clamp(0.45, 1.0) } else { 1.0 },
+            });
+        }
+        "MINIMIZE_TO_TRAY" => {
+            let _ = proxy.send_event(UserEvent::MinimizeToTray(source_win_id));
+        }
+        "OPEN_LINK_PEEK" => {
+            if let Some(u) = val["url"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                if security::is_safe_external_http_url(u) {
+                    let _ = proxy.send_event(UserEvent::OpenLinkPeek {
+                        win_id: source_win_id,
+                        url: u.to_string(),
+                    });
+                }
+            }
+        }
+        "CLOSE_LINK_PEEK" => {
+            let _ = proxy.send_event(UserEvent::CloseLinkPeek(source_win_id));
+        }
+        "PROMOTE_LINK_PEEK" => {
+            let _ = proxy.send_event(UserEvent::PromoteLinkPeek(source_win_id));
+        }
+        "SET_TAB_AUTO_RELOAD" => {
+            let tab_id = val["id"].as_u64().unwrap_or(0) as usize;
+            let interval_secs = val["interval_secs"].as_u64().unwrap_or(0).min(3600);
+            if tab_id > 0 {
+                let _ = proxy.send_event(UserEvent::SetTabAutoReload {
+                    win_id: source_win_id,
+                    tab_id,
+                    interval_secs,
+                });
+            }
+        }
+        "NEW_CONTAINER_TAB" => {
+            let container = crate::tabs::normalize_container_id(
+                val["container"].as_str().unwrap_or(""),
+            );
+            let url = val["url"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && security::is_safe_navigation_target(s))
+                .map(|s| s.to_string());
+            let _ = proxy.send_event(UserEvent::NewContainerTab {
+                win_id: source_win_id,
+                container,
+                url,
             });
         }
         "RELOAD_TAB" => {

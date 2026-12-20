@@ -852,6 +852,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         adblock::sync_dynamic_lists(&bundle.adblock);
                         adblock::set_enabled(bundle.config.adblock);
                         bundle.config.allow_page_eval = false;
+                        bundle.config.allow_insecure_localhost = false;
                         sanitize_saved_config(&mut bundle.config);
                         bundle.config.save();
                         bundle.styles.sanitize();
@@ -2903,6 +2904,12 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     if locked.config.popup_blocker != v {
                         locked.config.popup_blocker = v;
                         adblock::set_popup_blocker_enabled(v);
+                        config_dirty = true;
+                    }
+                }
+                if let Some(v) = val["allow_insecure_localhost"].as_bool() {
+                    if locked.config.allow_insecure_localhost != v {
+                        locked.config.allow_insecure_localhost = v;
                         config_dirty = true;
                     }
                 }

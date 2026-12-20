@@ -36,26 +36,7 @@ impl Default for SiteRule {
 }
 
 pub fn default_site_rules() -> Vec<SiteRule> {
-    vec![
-        SiteRule {
-            id: "clean-app-banners".to_string(),
-            name: "Hide Open-in-App floating banners".to_string(),
-            domain: "*".to_string(),
-            enabled: false,
-            version: None,
-            css: "[class*=\"open-in-app\"], [class*=\"download-app-banner\"], [id*=\"app-banner\"] { display: none !important; }".to_string(),
-            js: String::new(),
-        },
-        SiteRule {
-            id: "crisp-code-fonts".to_string(),
-            name: "Crisp monospace code blocks".to_string(),
-            domain: "github.com".to_string(),
-            enabled: false,
-            version: None,
-            css: "pre, code, .blob-code-inner { font-family: \"JetBrains Mono\", Consolas, ui-monospace, monospace !important; }".to_string(),
-            js: String::new(),
-        },
-    ]
+    Vec::new()
 }
 
 pub struct SiteRulesStore;

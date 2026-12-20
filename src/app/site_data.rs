@@ -694,6 +694,113 @@ pub fn capture_full_page_screenshot(
     }
 }
 
+/// Capture an exact viewport-only PNG screenshot (no outer chrome/backdrop) via WebView2 CDP.
+#[cfg(target_os = "windows")]
+pub fn capture_viewport_screenshot(
+    webview: &wry::WebView,
+    downloads_dir: std::path::PathBuf,
+    page_url: String,
+    width: u32,
+    height: u32,
+    proxy: EventLoopProxy<UserEvent>,
+    zh: bool,
+) {
+    use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
+    use windows::core::{w, HSTRING};
+    use wry::WebViewExtWindows;
+
+    let core = webview.webview();
+    let params = HSTRING::from(r#"{"format":"png","fromSurface":true}"#);
+    let _ = proxy.send_event(UserEvent::Toast(if zh {
+        format!("正在截取 {}×{} 视口图片…", width, height)
+    } else {
+        format!("Capturing {}×{} viewport screenshot...", width, height)
+    }));
+
+    let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |hr, json_str| {
+        if hr.is_err() || json_str.is_empty() {
+            let _ = proxy.send_event(UserEvent::Toast(if zh {
+                "视口截图失败".to_string()
+            } else {
+                "Viewport screenshot failed".to_string()
+            }));
+            return Ok(());
+        }
+        let dl_dir = downloads_dir.clone();
+        let url_clone = page_url.clone();
+        let proxy_bg = proxy.clone();
+        std::thread::spawn(move || {
+            let decoded = serde_json::from_str::<serde_json::Value>(&json_str)
+                .ok()
+                .and_then(|v| v["data"].as_str().and_then(decode_base64_bytes));
+            let Some(bytes) = decoded.filter(|b| !b.is_empty()) else {
+                let _ = proxy_bg.send_event(UserEvent::Toast(if zh {
+                    "解析视口截图数据失败".to_string()
+                } else {
+                    "Failed to decode viewport screenshot".to_string()
+                }));
+                return;
+            };
+            let suggested = format!(
+                "fynexo-viewport-{}x{}-{}.png",
+                width,
+                height,
+                crate::config::now_unix_secs()
+            );
+            let dest = crate::config::unique_download_path_in(&dl_dir, &suggested);
+            let fname = dest
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("viewport.png")
+                .to_string();
+            match std::fs::write(&dest, &bytes) {
+                Ok(()) => {
+                    let sz = bytes.len() as u64;
+                    let _ = proxy_bg.send_event(UserEvent::DownloadUpdate {
+                        id: 0,
+                        name: fname.clone(),
+                        status: "completed".to_string(),
+                        bytes_received: sz,
+                        total_bytes: sz,
+                        speed_bps: 0,
+                        saved_path: Some(dest.to_string_lossy().to_string()),
+                        url: Some(url_clone),
+                    });
+                    let _ = proxy_bg.send_event(UserEvent::Toast(if zh {
+                        format!("已保存视口截图：{}", fname)
+                    } else {
+                        format!("Saved viewport screenshot: {}", fname)
+                    }));
+                }
+                Err(e) => {
+                    let _ = proxy_bg.send_event(UserEvent::Toast(if zh {
+                        format!("保存视口截图失败：{}", e)
+                    } else {
+                        format!("Failed to save viewport screenshot: {}", e)
+                    }));
+                }
+            }
+        });
+        Ok(())
+    }));
+
+    unsafe {
+        let _ = core.CallDevToolsProtocolMethod(w!("Page.captureScreenshot"), &params, &handler);
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn capture_viewport_screenshot(
+    _webview: &wry::WebView,
+    _downloads_dir: std::path::PathBuf,
+    _page_url: String,
+    _width: u32,
+    _height: u32,
+    _proxy: EventLoopProxy<UserEvent>,
+    _zh: bool,
+) {
+}
+
 #[cfg(target_os = "android")]
 pub fn capture_full_page_screenshot(
     _webview: &wry::WebView,

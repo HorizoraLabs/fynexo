@@ -265,6 +265,13 @@ pub fn start_single_instance_listener(profile_id: &str, proxy: EventLoopProxy<Us
                         let line = raw.lines().next().unwrap_or("").trim();
                         if line == "__FOCUS__" || line.is_empty() {
                             let _ = proxy.send_event(UserEvent::ExternalLaunch { url: None });
+                        } else if let Some(app_id) = line.strip_prefix("__APP__:") {
+                            let clean_id = app_id.trim();
+                            if !clean_id.is_empty() {
+                                let _ = proxy.send_event(UserEvent::LaunchWebApp {
+                                    id: clean_id.to_string(),
+                                });
+                            }
                         } else if let Some(target) = parse_launch_target(line) {
                             let _ = proxy.send_event(UserEvent::ExternalLaunch {
                                 url: Some(target),
@@ -708,6 +715,207 @@ pub fn system_prefers_dark_mode() -> bool {
 #[cfg(not(target_os = "windows"))]
 pub fn system_prefers_dark_mode() -> bool {
     true
+}
+
+// =========================================================================
+// Always-on-Top Window Opacity & Native Windows System Tray Residency
+// =========================================================================
+
+/// Adjusts the native Win32 window opacity (`0.45..=1.0`). At `>= 0.99`, removes
+/// `WS_EX_LAYERED` so DWM / WebView2 compositing has zero extra overhead.
+#[cfg(target_os = "windows")]
+pub fn set_window_opacity(window: &tao::window::Window, opacity: f64) {
+    use tao::platform::windows::WindowExtWindows;
+    use windows::Win32::Foundation::{COLORREF, HWND};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongW, SetLayeredWindowAttributes, SetWindowLongW, GWL_EXSTYLE, LWA_ALPHA,
+        WS_EX_LAYERED,
+    };
+    let clamped = if opacity.is_finite() {
+        opacity.clamp(0.45, 1.0)
+    } else {
+        1.0
+    };
+    let hwnd = HWND(window.hwnd() as *mut core::ffi::c_void);
+    unsafe {
+        let ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
+        if clamped >= 0.99 {
+            if (ex & (WS_EX_LAYERED.0 as i32)) != 0 {
+                let _ = SetWindowLongW(hwnd, GWL_EXSTYLE, ex & !(WS_EX_LAYERED.0 as i32));
+            }
+        } else {
+            if (ex & (WS_EX_LAYERED.0 as i32)) == 0 {
+                let _ = SetWindowLongW(hwnd, GWL_EXSTYLE, ex | (WS_EX_LAYERED.0 as i32));
+            }
+            let alpha = (clamped * 255.0).round().clamp(115.0, 255.0) as u8;
+            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA);
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn set_window_opacity(_window: &tao::window::Window, _opacity: f64) {}
+
+/// Handle to a native Windows notification-area tray icon running on a lightweight message thread.
+pub struct TrayIconHandle {
+    #[cfg(target_os = "windows")]
+    hwnd: isize,
+}
+
+impl TrayIconHandle {
+    pub fn dismiss(&self) {
+        #[cfg(target_os = "windows")]
+        if self.hwnd != 0 {
+            use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+            use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+            unsafe {
+                let _ = PostMessageW(
+                    Some(HWND(self.hwnd as *mut core::ffi::c_void)),
+                    WM_CLOSE,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
+            }
+        }
+    }
+}
+
+impl Drop for TrayIconHandle {
+    fn drop(&mut self) {
+        self.dismiss();
+    }
+}
+
+#[cfg(target_os = "windows")]
+pub fn show_window_tray_icon(
+    win_id: usize,
+    tooltip: &str,
+    proxy: EventLoopProxy<UserEvent>,
+) -> Option<TrayIconHandle> {
+    use std::sync::mpsc;
+    use windows::core::{w, PCWSTR};
+    use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::UI::Shell::{
+        Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
+        GetWindowLongPtrW, LoadIconW, PostQuitMessage, RegisterClassW, SetWindowLongPtrW,
+        GWLP_USERDATA, IDI_APPLICATION, MSG, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CLOSE,
+        WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP, WNDCLASSW,
+    };
+
+    const WM_TRAY_CB: u32 = WM_APP + 101;
+
+    struct TrayCtx {
+        win_id: usize,
+        proxy: EventLoopProxy<UserEvent>,
+        nid: NOTIFYICONDATAW,
+    }
+
+    unsafe extern "system" fn tray_wnd_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        if msg == WM_TRAY_CB {
+            let ev = (lparam.0 & 0xffff) as u32;
+            if ev == WM_LBUTTONUP || ev == WM_LBUTTONDBLCLK || ev == WM_RBUTTONUP {
+                let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut TrayCtx;
+                if !ptr.is_null() {
+                    let ctx = &*ptr;
+                    let _ = ctx.proxy.send_event(UserEvent::RestoreFromTray(ctx.win_id));
+                }
+                let _ = DestroyWindow(hwnd);
+                return LRESULT(0);
+            }
+        } else if msg == WM_CLOSE {
+            let _ = DestroyWindow(hwnd);
+            return LRESULT(0);
+        } else if msg == WM_DESTROY {
+            let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut TrayCtx;
+            if !ptr.is_null() {
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                let ctx = Box::from_raw(ptr);
+                let _ = Shell_NotifyIconW(NIM_DELETE, &ctx.nid);
+            }
+            PostQuitMessage(0);
+            return LRESULT(0);
+        }
+        DefWindowProcW(hwnd, msg, wparam, lparam)
+    }
+
+    let tip = tooltip.trim().to_string();
+    let (tx, rx) = mpsc::channel::<isize>();
+    let _ = std::thread::Builder::new()
+        .name(format!("fynexo-tray-{}", win_id))
+        .spawn(move || unsafe {
+            let class_name = w!("FynexoTrayHelperWnd");
+            let wc = WNDCLASSW {
+                lpfnWndProc: Some(tray_wnd_proc),
+                hInstance: HINSTANCE(std::ptr::null_mut()),
+                lpszClassName: class_name,
+                ..Default::default()
+            };
+            let _ = RegisterClassW(&wc);
+
+            let Ok(hwnd) = CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                class_name,
+                PCWSTR::null(),
+                WINDOW_STYLE(0),
+                0,
+                0,
+                0,
+                0,
+                None,
+                None,
+                None,
+                None,
+            ) else {
+                let _ = tx.send(0);
+                return;
+            };
+
+            let mut nid = NOTIFYICONDATAW {
+                cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+                hWnd: hwnd,
+                uID: (win_id as u32).wrapping_add(1000),
+                uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP,
+                uCallbackMessage: WM_TRAY_CB,
+                hIcon: LoadIconW(None, IDI_APPLICATION).unwrap_or_default(),
+                ..Default::default()
+            };
+            let tip_utf16: Vec<u16> = tip.encode_utf16().take(126).collect();
+            for (i, ch) in tip_utf16.into_iter().enumerate() {
+                nid.szTip[i] = ch;
+            }
+            let _ = Shell_NotifyIconW(NIM_ADD, &nid);
+
+            let ctx = Box::new(TrayCtx { win_id, proxy, nid });
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(ctx) as isize);
+            let _ = tx.send(hwnd.0 as isize);
+
+            let mut msg = MSG::default();
+            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                DispatchMessageW(&msg);
+            }
+        });
+
+    match rx.recv_timeout(std::time::Duration::from_millis(800)) {
+        Ok(h) if h != 0 => Some(TrayIconHandle { hwnd: h }),
+        _ => None,
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn show_window_tray_icon(
+    _win_id: usize,
+    _tooltip: &str,
+    _proxy: EventLoopProxy<UserEvent>,
+) -> Option<TrayIconHandle> {
+    None
 }
 
 #[cfg(test)]

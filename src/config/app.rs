@@ -446,6 +446,8 @@ pub struct AppConfig {
     pub webrtc_ip_policy: String,
     #[serde(default)]
     pub allow_page_eval: bool,
+    #[serde(default)]
+    pub allow_insecure_localhost: bool,
     #[serde(default = "default_devtools_mode")]
     pub devtools_mode: String,
     #[serde(default = "default_devtools_dock_side")]
@@ -663,6 +665,7 @@ impl Default for AppConfig {
             doh_custom_url: String::new(),
             webrtc_ip_policy: default_webrtc_ip_policy(),
             allow_page_eval: false,
+            allow_insecure_localhost: false,
             devtools_mode: default_devtools_mode(),
             devtools_dock_side: default_devtools_dock_side(),
             devtools_size_ratio: default_devtools_ratio(),

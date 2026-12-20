@@ -46,6 +46,32 @@ pub struct ReadingListItem {
     pub read: bool,
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(default)]
+pub struct WebAppItem {
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    pub origin: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub icon_path: String,
+    #[serde(default)]
+    pub created_at: u64,
+}
+
+impl Default for WebAppItem {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            url: String::new(),
+            origin: String::new(),
+            icon_path: String::new(),
+            created_at: 0,
+        }
+    }
+}
+
 pub fn default_shortcuts() -> Vec<BookmarkItem> {
     vec![
         BookmarkItem {
@@ -91,6 +117,8 @@ pub struct UserData {
     pub shared_tabs: Vec<SharedTabItem>,
     #[serde(default)]
     pub reading_list: Vec<ReadingListItem>,
+    #[serde(default)]
+    pub web_apps: Vec<WebAppItem>,
 }
 
 impl Default for UserData {
@@ -101,6 +129,7 @@ impl Default for UserData {
             recent_searches: Vec::new(),
             shared_tabs: Vec::new(),
             reading_list: Vec::new(),
+            web_apps: Vec::new(),
         }
     }
 }
@@ -376,6 +405,14 @@ impl UserData {
         data_dir().join("fynexo_reading_list.json")
     }
 
+    pub fn web_apps_path() -> PathBuf {
+        data_dir().join("fynexo_web_apps.json")
+    }
+
+    pub fn web_apps_icons_dir() -> PathBuf {
+        data_dir().join("webapps_icons")
+    }
+
     pub fn load_downloads() -> Vec<super::payloads::DownloadEntry> {
         let p = Self::downloads_path();
         if !p.exists() {
@@ -479,12 +516,23 @@ impl UserData {
             Vec::new()
         };
 
+        let wa_path = Self::web_apps_path();
+        let web_apps = if wa_path.exists() {
+            fs::read_to_string(&wa_path)
+                .ok()
+                .and_then(|raw| serde_json::from_str::<Vec<WebAppItem>>(&raw).ok())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+
         Self {
             bookmarks,
             history,
             recent_searches,
             shared_tabs,
             reading_list,
+            web_apps,
         }
     }
 
@@ -1324,6 +1372,114 @@ impl UserData {
         }
     }
 
+    pub fn save_web_apps(&self) {
+        let slice = &self.web_apps[..self.web_apps.len().min(120)];
+        if let Ok(json) = serde_json::to_string_pretty(slice) {
+            crate::util::schedule_atomic_write(
+                Self::web_apps_path(),
+                json.into_bytes(),
+                std::time::Duration::ZERO,
+            );
+            #[cfg(test)]
+            crate::util::flush_pending_writes();
+        }
+    }
+
+    pub fn find_web_app(&self, id: &str) -> Option<WebAppItem> {
+        self.web_apps.iter().find(|a| a.id == id).cloned()
+    }
+
+    pub fn upsert_web_app(
+        &mut self,
+        name: &str,
+        url: &str,
+        icon_path: String,
+    ) -> Option<WebAppItem> {
+        let trimmed = url.trim();
+        let lower = trimmed.to_ascii_lowercase();
+        let scheme_len = if lower.starts_with("https://") {
+            8
+        } else if lower.starts_with("http://") {
+            7
+        } else {
+            return None;
+        };
+        let rest = &trimmed[scheme_len..];
+        let auth_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+        let auth = &rest[..auth_end];
+        if auth.is_empty() {
+            return None;
+        }
+        let origin = format!("{}{}", &lower[..scheme_len], auth.to_ascii_lowercase());
+        let clean_name: String = {
+            let s: String = name
+                .trim()
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(64)
+                .collect();
+            if s.is_empty() {
+                auth.split(':').next().unwrap_or("Web App").to_string()
+            } else {
+                s
+            }
+        };
+        let slug_base: String = auth
+            .to_ascii_lowercase()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect::<String>()
+            .trim_matches('-')
+            .chars()
+            .take(48)
+            .collect();
+        let id = if slug_base.is_empty() {
+            format!("app-{:x}", crate::util::fnv1a_hash64(origin.as_bytes()))
+        } else {
+            slug_base
+        };
+
+        let now = now_unix_secs();
+        if let Some(pos) = self
+            .web_apps
+            .iter()
+            .position(|a| a.id == id || a.origin.eq_ignore_ascii_case(&origin))
+        {
+            let mut existing = self.web_apps.remove(pos);
+            existing.name = clean_name;
+            existing.url = trimmed.to_string();
+            existing.origin = origin;
+            if !icon_path.is_empty() {
+                existing.icon_path = icon_path;
+            }
+            self.web_apps.insert(0, existing.clone());
+            self.save_web_apps();
+            return Some(existing);
+        }
+
+        let item = WebAppItem {
+            id,
+            name: clean_name,
+            url: trimmed.to_string(),
+            origin,
+            icon_path,
+            created_at: now,
+        };
+        self.web_apps.insert(0, item.clone());
+        if self.web_apps.len() > 120 {
+            self.web_apps.truncate(120);
+        }
+        self.save_web_apps();
+        Some(item)
+    }
+
+    pub fn remove_web_app(&mut self, id: &str) -> Option<WebAppItem> {
+        let pos = self.web_apps.iter().position(|a| a.id == id)?;
+        let removed = self.web_apps.remove(pos);
+        self.save_web_apps();
+        Some(removed)
+    }
+
     pub fn add_reading_item(&mut self, title: &str, url: &str) -> Option<ReadingListItem> {
         let trimmed = url.trim();
         if trimmed.is_empty()
@@ -1475,6 +1631,7 @@ mod tests {
             recent_searches: Vec::new(),
             shared_tabs: Vec::new(),
             reading_list: Vec::new(),
+            web_apps: Vec::new(),
         };
         assert!(ud.record_visit("Video A", "https://example.com/watch?v=1"));
         assert_eq!(ud.history.len(), 1);

@@ -6,6 +6,7 @@ pub mod importer;
 pub mod ipc;
 pub mod memory;
 pub mod os_integration;
+pub mod responsive;
 pub mod scheduler;
 pub mod security;
 pub mod site_data;
@@ -16,7 +17,9 @@ pub mod tab_pool;
 pub mod tls_info;
 pub mod translate;
 pub mod url;
+pub mod webapps;
 pub mod webview;
+pub mod window_ops;
 
 pub use events::UserEvent;
 pub use state::AppState;
@@ -56,9 +59,8 @@ use self::tab_pool::TabPool;
 use self::url::{is_internal_url, to_webview_url};
 #[cfg(target_os = "windows")]
 use self::webview::{
-    apply_hud_window_region, bring_hud_to_top, build_hud_webview, estimate_initial_regions,
-    is_hud_taking_focus, logical_regions_to_physical, place_behind_hud, sync_webview_bounds,
-    sync_webview_bounds_rect, HudRegionRect,
+    bring_hud_to_top, build_hud_webview, is_hud_taking_focus, place_behind_hud,
+    sync_webview_bounds, sync_webview_bounds_rect, HudRegionRect,
 };
 use self::webview::{
     build_extension_popup_webview, build_tab_webview, compute_content_bounds,
@@ -73,6 +75,9 @@ struct BossKeySnapshot {
     created_decoy_tab: bool,
     muted_by_boss: Vec<usize>,
 }
+
+#[cfg(target_os = "windows")]
+use responsive::ResponsiveState;
 
 struct BrowserWindow {
     win_id: usize,
@@ -106,6 +111,14 @@ struct BrowserWindow {
     #[cfg(target_os = "windows")]
     devtools_loaded_url: String,
     #[cfg(target_os = "windows")]
+    responsive: ResponsiveState,
+    #[cfg(target_os = "windows")]
+    responsive_emulated_tab: usize,
+    #[cfg(target_os = "windows")]
+    responsive_companion_webview: Option<wry::WebView>,
+    #[cfg(target_os = "windows")]
+    responsive_companion_url: String,
+    #[cfg(target_os = "windows")]
     last_hud_size: (u32, u32),
     #[cfg(target_os = "windows")]
     last_applied_phys_regions: Vec<HudRegionRect>,
@@ -116,9 +129,26 @@ struct BrowserWindow {
     #[cfg(target_os = "windows")]
     last_applied_devtools: (bool, u8, u32, bool, u32),
     #[cfg(target_os = "windows")]
+    last_applied_responsive: (bool, u32, u32, u32, bool, u32, u32, u8, u8, bool),
+    #[cfg(target_os = "windows")]
+    last_emulated_sig: Option<(usize, u32, u32, u32, bool, u32, u8, u8)>,
+    #[cfg(target_os = "windows")]
+    last_companion_emulated_sig: Option<(u32, u8, u8)>,
+    #[cfg(target_os = "windows")]
     last_backdrop_sig: Option<(String, bool)>,
     #[cfg(target_os = "windows")]
     last_hud_runtime_hash: u64,
+    app_mode: Option<crate::config::WebAppItem>,
+    always_on_top: bool,
+    window_opacity: f64,
+    tray_handle: Option<os_integration::TrayIconHandle>,
+    #[cfg(target_os = "windows")]
+    peek_webview: Option<wry::WebView>,
+    #[cfg(target_os = "windows")]
+    peek_url: String,
+    auto_reload_tabs: HashMap<usize, (u64, u64)>,
+    auto_reload_gen: u64,
+    container_contexts: HashMap<String, WebContext>,
     incognito_window: bool,
     tab_manager: Arc<Mutex<TabManager>>,
     pool: TabPool,
@@ -133,324 +163,13 @@ struct BrowserWindow {
     last_android_tab_sync_at: Option<std::time::Instant>,
 }
 
-impl BrowserWindow {
-    #[cfg(target_os = "windows")]
-    fn devtools_layout_metrics(&self) -> (ContentBounds, Option<ContentBounds>) {
-        let cb = self.content_bounds;
-        if !self.devtools_open || self.window.fullscreen().is_some() {
-            return (cb, None);
-        }
-        let sf = self.window.scale_factor().max(0.1);
-        let gap = (4.0 * sf).round().max(1.0) as u32;
-        let header_h = (28.0 * sf).round().max(1.0) as u32;
-        let ratio = self.devtools_ratio.clamp(0.20, 0.72);
-
-        if self.devtools_dock_side == "bottom" {
-            let min_dt = (180.0 * sf).round() as u32;
-            let min_page = (160.0 * sf).round() as u32;
-            let max_dt = cb.height.saturating_sub(gap + 1).max(1);
-            let dt_h = if cb.height <= min_dt + min_page + gap {
-                let small_reserve = (60.0 * sf).round() as u32;
-                let upper = cb.height.saturating_sub(header_h + gap + small_reserve).max(header_h + 1);
-                ((cb.height as f64) * 0.45)
-                    .round()
-                    .max((140.0 * sf).round())
-                    .min(upper as f64)
-                    .max(header_h as f64 + 1.0) as u32
-            } else {
-                ((cb.height as f64) * ratio)
-                    .round()
-                    .clamp(min_dt as f64, (cb.height.saturating_sub(min_page + gap)) as f64)
-                    as u32
-            }
-            .min(max_dt);
-            let page_h = cb.height.saturating_sub(dt_h + gap).max(1);
-            let page = ContentBounds {
-                x: cb.x,
-                y: cb.y,
-                width: cb.width,
-                height: page_h,
-            };
-            let dt_wv = ContentBounds {
-                x: cb.x,
-                y: cb.y + (page_h + gap + header_h) as i32,
-                width: cb.width.max(1),
-                height: dt_h.saturating_sub(header_h).max(1),
-            };
-            (page, Some(dt_wv))
-        } else {
-            let min_dt = (260.0 * sf).round() as u32;
-            let min_page = (220.0 * sf).round() as u32;
-            let max_dt = cb.width.saturating_sub(gap + 1).max(1);
-            let dt_w = if cb.width <= min_dt + min_page + gap {
-                let small_reserve = (80.0 * sf).round() as u32;
-                let min_small = (120.0 * sf).round();
-                let upper = cb.width.saturating_sub(gap + small_reserve).max(min_small as u32);
-                ((cb.width as f64) * 0.45)
-                    .round()
-                    .max((180.0 * sf).round())
-                    .min(upper as f64)
-                    .max(min_small) as u32
-            } else {
-                ((cb.width as f64) * ratio)
-                    .round()
-                    .clamp(min_dt as f64, (cb.width.saturating_sub(min_page + gap)) as f64)
-                    as u32
-            }
-            .min(max_dt);
-            let page_w = cb.width.saturating_sub(dt_w + gap).max(1);
-            let page = ContentBounds {
-                x: cb.x,
-                y: cb.y,
-                width: page_w,
-                height: cb.height,
-            };
-            let dt_wv = ContentBounds {
-                x: cb.x + (page_w + gap) as i32,
-                y: cb.y + header_h as i32,
-                width: dt_w.max(1),
-                height: cb.height.saturating_sub(header_h).max(1),
-            };
-            (page, Some(dt_wv))
-        }
-    }
-
-    #[cfg(target_os = "windows")]
-    fn split_pane_bounds(&self) -> (ContentBounds, ContentBounds) {
-        let (cb, _) = self.devtools_layout_metrics();
-        let gap = 4u32;
-        if cb.width <= 320 {
-            return (cb, cb);
-        }
-        let ratio = self.split_ratio.clamp(0.25, 0.75);
-        let left_w = ((cb.width as f64) * ratio)
-            .round()
-            .clamp(160.0, (cb.width.saturating_sub(160 + gap)) as f64) as u32;
-        let right_w = cb.width.saturating_sub(left_w + gap);
-        let left = ContentBounds {
-            x: cb.x,
-            y: cb.y,
-            width: left_w,
-            height: cb.height,
-        };
-        let right = ContentBounds {
-            x: cb.x + (left_w + gap) as i32,
-            y: cb.y,
-            width: right_w,
-            height: cb.height,
-        };
-        (left, right)
-    }
-
-    #[cfg(target_os = "windows")]
-    fn primary_content_bounds(&self) -> ContentBounds {
-        if self.split_tab_id.is_some_and(|sid| sid != self.active_tab_id) {
-            self.split_pane_bounds().0
-        } else {
-            self.devtools_layout_metrics().0
-        }
-    }
-
-    #[cfg(target_os = "windows")]
-    fn sync_split_hud_state(&self, bridge_tok_js: &str) {
-        let active_split = self
-            .split_tab_id
-            .filter(|&sid| sid != self.active_tab_id)
-            .unwrap_or(0);
-        let ratio = self.split_ratio.clamp(0.25, 0.75);
-        let script = format!(
-            "window.__fynexo_set_split_state__ && window.__fynexo_set_split_state__({}, {:.4}, {});",
-            active_split, ratio, bridge_tok_js
-        );
-        let _ = self.hud_webview.evaluate_script(&script);
-    }
-
-    #[cfg(target_os = "windows")]
-    fn sync_devtools_hud_state(&self, bridge_tok_js: &str) {
-        let side_js = if self.devtools_dock_side == "bottom" {
-            "\"bottom\""
-        } else {
-            "\"right\""
-        };
-        let ratio = self.devtools_ratio.clamp(0.20, 0.72);
-        let script = format!(
-            "window.__fynexo_set_devtools_state__ && window.__fynexo_set_devtools_state__({}, {}, {:.4}, {});",
-            if self.devtools_open { "true" } else { "false" },
-            side_js,
-            ratio,
-            bridge_tok_js
-        );
-        let _ = self.hud_webview.evaluate_script(&script);
-    }
-
-    fn reveal_tab_safe(&mut self, id: usize, bridge_tok_js: &str) {
-        #[cfg(target_os = "windows")]
-        let cbounds = self.primary_content_bounds();
-        #[cfg(not(target_os = "windows"))]
-        let cbounds = self.content_bounds_val();
-        let focus_tab = self.should_focus_content();
-        #[cfg(target_os = "windows")]
-        let hud = Some(&self.hud_webview);
-        #[cfg(not(target_os = "windows"))]
-        let hud: Option<&wry::WebView> = None;
-        self.pool
-            .reveal_tab(id, cbounds, hud, focus_tab, bridge_tok_js);
-        #[cfg(target_os = "windows")]
-        if let Some(sid) = self.split_tab_id {
-            if sid != id && self.pool.contains(sid) {
-                let (_, right_b) = self.split_pane_bounds();
-                self.pool
-                    .show_secondary_tab(sid, right_b, Some(&self.hud_webview));
-            }
-        }
-    }
-
-    #[inline]
-    fn content_bounds_val(&self) -> ContentBounds {
-        #[cfg(target_os = "windows")]
-        {
-            self.primary_content_bounds()
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            ContentBounds::default()
-        }
-    }
-
-    #[inline]
-    fn should_focus_content(&self) -> bool {
-        #[cfg(target_os = "windows")]
-        {
-            !self.hud_has_overlay
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            true
-        }
-    }
-
-    fn eval_hud(&self, script: &str) {
-        #[cfg(target_os = "windows")]
-        {
-            let _ = self.hud_webview.evaluate_script(script);
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            eval_on_active_and_visible(&self.pool, self.active_tab_id, self.pool.visible_id(), script);
-        }
-    }
-
-    fn eval_hud_and_tabs(&self, script: &str) {
-        #[cfg(target_os = "windows")]
-        {
-            let _ = self.hud_webview.evaluate_script(script);
-        }
-        eval_on_active_and_visible(&self.pool, self.active_tab_id, self.pool.visible_id(), script);
-    }
-
-    fn sync_hud_loading_state(&self, immediate: bool, bridge_tok_js: &str) {
-        let script = if self.loading_tabs.contains(&self.active_tab_id) {
-            format!(
-                "window.__fynexo_trigger_progress__ && window.__fynexo_trigger_progress__({});",
-                bridge_tok_js
-            )
-        } else {
-            format!(
-                "window.__fynexo_finish_progress__ && window.__fynexo_finish_progress__({}, {});",
-                if immediate { "true" } else { "false" },
-                bridge_tok_js
-            )
-        };
-        self.eval_hud(&script);
-    }
-
-    #[cfg(target_os = "windows")]
-    fn recompute_dual_layout(&mut self) {
-        let sz = self.window.inner_size();
-        if sz.width == 0 || sz.height == 0 {
-            return;
-        }
-        let sf = self.window.scale_factor().max(0.1);
-        self.content_bounds = compute_content_bounds(sz.width, sz.height, sf, self.hud_inset);
-        if !self.hud_layout_synced {
-            self.hud_regions_logical = estimate_initial_regions(
-                self.hud_inset,
-                sz.width as f64 / sf,
-                sz.height as f64 / sf,
-            );
-        }
-        let size_changed = (sz.width, sz.height) != self.last_hud_size;
-        if size_changed {
-            sync_webview_bounds(&self.hud_webview, sz.width, sz.height);
-            self.last_hud_size = (sz.width, sz.height);
-        }
-        let phys = logical_regions_to_physical(
-            &self.hud_regions_logical,
-            sz.width,
-            sz.height,
-            sf,
-            self.content_bounds,
-        );
-        if phys != self.last_applied_phys_regions {
-            apply_hud_window_region(&self.hud_webview, &phys);
-            self.last_applied_phys_regions = phys;
-        }
-        let effective_split_id = self
-            .split_tab_id
-            .filter(|&sid| sid != self.active_tab_id && self.pool.contains(sid));
-        let split_key = (effective_split_id, (self.split_ratio * 1000.0).round() as u32);
-        let (eff_page_bounds, dt_bounds_opt) = self.devtools_layout_metrics();
-        let dt_side_id: u8 = if self.devtools_dock_side == "bottom" { 1 } else { 0 };
-        let dt_visible = self.devtools_open && self.window.fullscreen().is_none();
-        let dt_key = (
-            dt_visible,
-            dt_side_id,
-            (self.devtools_ratio * 1000.0).round() as u32,
-            self.devtools_webview.is_some(),
-            (sf * 100.0).round() as u32,
-        );
-        let bounds_changed = self.content_bounds != self.last_applied_content_bounds;
-        let split_changed = split_key != self.last_applied_split
-            || self.pool.secondary_visible_id() != effective_split_id;
-        let dt_changed = dt_key != self.last_applied_devtools;
-        if size_changed || split_changed || dt_changed {
-            bring_hud_to_top(&self.hud_webview);
-            if let Some(vis) = self.pool.visible_webview() {
-                place_behind_hud(vis, &self.hud_webview);
-            }
-            if let Some(ref dt_wv) = self.devtools_webview {
-                let _ = dt_wv.set_visible(dt_visible);
-                if dt_visible {
-                    place_behind_hud(dt_wv, &self.hud_webview);
-                }
-            }
-        }
-        if bounds_changed || split_changed || dt_changed {
-            if let Some(sid) = effective_split_id {
-                let (left_b, right_b) = self.split_pane_bounds();
-                self.pool
-                    .show_secondary_tab(sid, right_b, Some(&self.hud_webview));
-                self.pool.resize_split(left_b, right_b);
-            } else {
-                self.pool.hide_secondary_tab();
-                self.pool.resize_all(eff_page_bounds);
-            }
-            if let (Some(ref dt_wv), Some(dt_b)) = (&self.devtools_webview, dt_bounds_opt) {
-                sync_webview_bounds_rect(dt_wv, dt_b);
-            }
-            self.last_applied_content_bounds = self.content_bounds;
-            self.last_applied_split = split_key;
-            self.last_applied_devtools = dt_key;
-        }
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 fn spawn_browser_window(
     win_id: usize,
     restore_primary: bool,
     start_url: Option<String>,
     incognito_window: bool,
+    app_mode: Option<crate::config::WebAppItem>,
     cascade_index: usize,
     event_loop_target: &EventLoopWindowTarget<UserEvent>,
     web_context: &mut WebContext,
@@ -466,8 +185,13 @@ fn spawn_browser_window(
             st.config.filter_nsfw_session,
         )
     };
-    let effective_incog = global_incog || incognito_window;
-    let init_target = start_url.unwrap_or_else(|| homepage.clone());
+    let is_app = app_mode.is_some();
+    let effective_incog = if is_app { false } else { global_incog || incognito_window };
+    let init_target = app_mode
+        .as_ref()
+        .map(|a| a.url.clone())
+        .or(start_url)
+        .unwrap_or_else(|| homepage.clone());
 
     let (startup_mode, startup_urls, new_tab_pos, close_tab_focus) = {
         let st = app_state.lock_safe();
@@ -478,7 +202,7 @@ fn spawn_browser_window(
             st.config.close_tab_focus.clone(),
         )
     };
-    let mut tm = if restore_primary {
+    let mut tm = if restore_primary && !is_app {
         let mode_lc = startup_mode.trim().to_ascii_lowercase();
         let valid_startup: Vec<String> = startup_urls
             .iter()
@@ -499,30 +223,38 @@ fn spawn_browser_window(
     };
     tm.set_tab_behavior(&new_tab_pos, &close_tab_focus);
     tm.set_filter_nsfw_session(filter_nsfw_session);
-    tm.set_persist_session(restore_primary && !incognito_window);
+    tm.set_persist_session(restore_primary && !incognito_window && !is_app);
     let tab_manager = Arc::new(Mutex::new(tm));
 
-    let title = if incognito_window {
-        "Fynexo · Private"
+    let title: String = if let Some(ref app) = app_mode {
+        app.name.clone()
+    } else if incognito_window {
+        "Fynexo · Private".to_string()
     } else {
-        "Fynexo"
+        "Fynexo".to_string()
     };
+
+    let win_icon = app_mode
+        .as_ref()
+        .and_then(|a| webapps::build_webapp_window_icon(&a.origin))
+        .or_else(os_integration::create_app_window_icon);
 
     #[allow(unused_mut)]
     let mut win_builder = WindowBuilder::new()
-        .with_title(title)
-        .with_window_icon(os_integration::create_app_window_icon())
+        .with_title(&title)
+        .with_window_icon(win_icon)
         .with_background_color((9, 9, 11, 255));
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
+        let (init_w, init_h) = if is_app { (1120.0, 760.0) } else { (1280.0, 840.0) };
         win_builder = win_builder
             .with_decorations(false)
             .with_resizable(true)
-            .with_inner_size(tao::dpi::LogicalSize::new(1280.0, 840.0));
-        if cascade_index == 0 {
+            .with_inner_size(tao::dpi::LogicalSize::new(init_w, init_h));
+        if cascade_index == 0 && !is_app {
             win_builder = win_builder.with_maximized(true);
         } else {
-            let offset = 40.0 + ((cascade_index % 6) as f64) * 28.0;
+            let offset = 48.0 + ((cascade_index % 6) as f64) * 28.0;
             win_builder = win_builder.with_position(tao::dpi::LogicalPosition::new(offset, offset));
         }
     }
@@ -541,8 +273,18 @@ fn spawn_browser_window(
     let (init_inset, init_backdrop, init_dark) = {
         let mut st = app_state.lock_safe();
         let _ = st.reload_if_changed();
+        let inset = if is_app {
+            HudInsetLogical {
+                top: 36.0,
+                left: 0.0,
+                right: 0.0,
+                bottom: 0.0,
+            }
+        } else {
+            estimate_initial_inset(&st, &active_logical, false)
+        };
         (
-            estimate_initial_inset(&st, &active_logical, false),
+            inset,
             st.styles.tokens.window_backdrop.clone(),
             st.prefers_dark_color_scheme(),
         )
@@ -626,6 +368,14 @@ fn spawn_browser_window(
         #[cfg(target_os = "windows")]
         devtools_loaded_url: String::new(),
         #[cfg(target_os = "windows")]
+        responsive: ResponsiveState::default(),
+        #[cfg(target_os = "windows")]
+        responsive_emulated_tab: 0,
+        #[cfg(target_os = "windows")]
+        responsive_companion_webview: None,
+        #[cfg(target_os = "windows")]
+        responsive_companion_url: String::new(),
+        #[cfg(target_os = "windows")]
         last_hud_size: (0, 0),
         #[cfg(target_os = "windows")]
         last_applied_phys_regions: Vec::new(),
@@ -636,9 +386,26 @@ fn spawn_browser_window(
         #[cfg(target_os = "windows")]
         last_applied_devtools: (false, 0, 380, false, 100),
         #[cfg(target_os = "windows")]
+        last_applied_responsive: (false, 390, 844, 200, true, 0, 1000, 0, 0, false),
+        #[cfg(target_os = "windows")]
+        last_emulated_sig: None,
+        #[cfg(target_os = "windows")]
+        last_companion_emulated_sig: None,
+        #[cfg(target_os = "windows")]
         last_backdrop_sig: None,
         #[cfg(target_os = "windows")]
         last_hud_runtime_hash: 0,
+        app_mode,
+        always_on_top: false,
+        window_opacity: 1.0,
+        tray_handle: None,
+        #[cfg(target_os = "windows")]
+        peek_webview: None,
+        #[cfg(target_os = "windows")]
+        peek_url: String::new(),
+        auto_reload_tabs: HashMap::new(),
+        auto_reload_gen: 0,
+        container_contexts: HashMap::new(),
         incognito_window,
         tab_manager,
         pool,
@@ -654,6 +421,50 @@ fn spawn_browser_window(
     })
 }
 
+fn detect_local_lan_ipv4() -> Option<String> {
+    use std::net::{IpAddr, UdpSocket};
+    // UDP connect() queries the OS routing table with zero network packets sent.
+    for probe in ["8.8.8.8:80", "1.1.1.1:80", "192.168.1.1:80", "10.0.0.1:80"] {
+        if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
+            if sock.connect(probe).is_ok() {
+                if let Ok(addr) = sock.local_addr() {
+                    if let IpAddr::V4(v4) = addr.ip() {
+                        if !v4.is_loopback() && !v4.is_link_local() && !v4.is_unspecified() {
+                            return Some(v4.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn parse_cli_launch_app_id() -> Option<String> {
+    let mut expect_app = false;
+    for arg in std::env::args().skip(1) {
+        if expect_app {
+            let clean = arg.trim();
+            if !clean.is_empty() && !clean.starts_with("--") {
+                return Some(clean.to_string());
+            }
+            expect_app = false;
+            continue;
+        }
+        if arg == "--app" {
+            expect_app = true;
+            continue;
+        }
+        if let Some(rest) = arg.strip_prefix("--app=") {
+            let clean = rest.trim();
+            if !clean.is_empty() {
+                return Some(clean.to_string());
+            }
+        }
+    }
+    None
+}
+
 fn parse_cli_launch_url() -> Option<String> {
     let mut skip_next = false;
     for arg in std::env::args().skip(1) {
@@ -661,7 +472,7 @@ fn parse_cli_launch_url() -> Option<String> {
             skip_next = false;
             continue;
         }
-        if arg == "--profile" {
+        if arg == "--profile" || arg == "--app" {
             skip_next = true;
             continue;
         }
@@ -676,12 +487,21 @@ fn parse_cli_launch_url() -> Option<String> {
 }
 
 pub fn run() -> Result<(), Box<dyn Error>> {
+    let cli_launch_app_id = parse_cli_launch_app_id();
     let cli_launch_url = parse_cli_launch_url();
     let active_prof = crate::config::active_profile_id();
-    if os_integration::try_forward_to_running_instance(active_prof, cli_launch_url.as_deref()) {
+    let pipe_forward_arg: Option<String> = if let Some(ref app_id) = cli_launch_app_id {
+        Some(format!("__APP__:{}", app_id))
+    } else {
+        cli_launch_url.clone()
+    };
+    if os_integration::try_forward_to_running_instance(active_prof, pipe_forward_arg.as_deref()) {
         return Ok(());
     }
     let app_state = Arc::new(Mutex::new(AppState::load()));
+    let initial_app_mode = cli_launch_app_id
+        .as_deref()
+        .and_then(|id| app_state.lock_safe().userdata.find_web_app(id));
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let event_proxy: EventLoopProxy<UserEvent> = event_loop.create_proxy();
     os_integration::start_single_instance_listener(active_prof, event_proxy.clone());
@@ -701,9 +521,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 
     let primary_win = spawn_browser_window(
         1,
-        cli_launch_url.is_none(),
+        cli_launch_url.is_none() && initial_app_mode.is_none(),
         cli_launch_url,
         false,
+        initial_app_mode,
         0,
         &event_loop,
         &mut web_context,
@@ -842,7 +663,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         } else {
                             if matches!(
                                 action.as_str(),
-                                "open_find" | "start_element_picker" | "toggle_dev_drawer"
+                                "open_find" | "start_element_picker" | "toggle_dev_drawer" | "toggle_dev_ruler"
                             ) {
                                 let _ = wv.focus();
                             }
@@ -929,6 +750,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             false,
                             url,
                             incognito,
+                            None,
                             cascade,
                             event_loop_target,
                             &mut web_context,
@@ -1510,6 +1332,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                 bw.eval_hud(&script);
                                 bw.sync_split_hud_state(&bridge_tok_js);
                                 bw.sync_devtools_hud_state(&bridge_tok_js);
+                                bw.sync_responsive_hud_state(&bridge_tok_js);
+                                bw.sync_app_mode_hud_state(&bridge_tok_js);
+                                bw.sync_window_pin_hud_state(&bridge_tok_js);
+                                bw.sync_link_peek_hud_state(&bridge_tok_js);
+                                bw.sync_auto_reload_hud_state(&bridge_tok_js);
                             }
                         } else {
                             let rt_hash = crate::util::fnv1a_hash64(rt_json.as_bytes());
@@ -1529,6 +1356,19 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                 #[cfg(target_os = "windows")]
                                 if tab_id == bw.active_tab_id {
                                     let _ = bw.hud_webview.evaluate_script(&nav_js);
+                                    if bw.responsive.active {
+                                        let (_, eff_scale, _) = bw.responsive_viewport_metrics(
+                                            bw.devtools_layout_metrics().0,
+                                        );
+                                        bw.sync_responsive_cdp(eff_scale, true);
+                                        if bw.responsive.dual_view {
+                                            bw.sync_responsive_companion(
+                                                &mut web_context,
+                                                &state_for_event,
+                                                &event_proxy_for_run,
+                                            );
+                                        }
+                                    }
                                 }
                             }
                             if tab_id != bw.active_tab_id {
@@ -2497,6 +2337,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                 bw.pool.insert_live(sid, new_tv);
                             }
                         }
+                        if bw.responsive.active {
+                            bw.responsive.active = false;
+                            bw.responsive_companion_webview = None;
+                            bw.responsive_companion_url.clear();
+                            bw.last_companion_emulated_sig = None;
+                            bw.sync_responsive_hud_state(&bridge_tok_js);
+                        }
+                        bw.close_link_peek(&bridge_tok_js);
                         bw.split_tab_id = Some(sid);
                         bw.recompute_dual_layout();
                         bw.sync_split_hud_state(&bridge_tok_js);
@@ -2992,6 +2840,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     #[cfg(target_os = "windows")]
                     {
                         if next_full {
+                            bw.close_link_peek(&bridge_tok_js);
                             bw.hud_inset = HudInsetLogical::default();
                             bw.hud_regions_logical.clear();
                             bw.hud_has_overlay = false;
@@ -3339,6 +3188,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     "reload" => {
                         let _ = event_proxy_for_run.send_event(UserEvent::Reload(win_id));
                     }
+                    "hard_reload" => {
+                        let _ = event_proxy_for_run.send_event(UserEvent::HardReload {
+                            win_id,
+                            clear_site_data: false,
+                        });
+                    }
                     "go_back" => {
                         let _ = event_proxy_for_run.send_event(UserEvent::GoBack(win_id));
                     }
@@ -3387,6 +3242,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             win_id,
                             action: "toggle_dev_drawer".to_string(),
                             payload: serde_json::json!({}),
+                        });
+                    }
+                    "responsive_mode" => {
+                        let _ = event_proxy_for_run.send_event(UserEvent::ToggleResponsiveMode {
+                            win_id,
+                            explicit: None,
                         });
                     }
                     "zoom_in" => {
@@ -3573,6 +3434,17 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             Event::UserEvent(UserEvent::QueryTlsCert { win_id, url }) => {
                 tls_info::spawn_query_tls_cert(win_id, url, event_proxy_for_run.clone());
             }
+            Event::UserEvent(UserEvent::QueryLanIp(win_id)) => {
+                if let Some(bw) = windows.get(&win_id) {
+                    let lan_ip = detect_local_lan_ipv4();
+                    let ip_json = serde_json::to_string(&lan_ip).unwrap_or_else(|_| "null".to_string());
+                    let js = format!(
+                        "window.__fynexo_on_lan_ip__ && window.__fynexo_on_lan_ip__({}, {});",
+                        ip_json, bridge_tok_js
+                    );
+                    bw.eval_hud(&js);
+                }
+            }
             Event::UserEvent(UserEvent::TlsCertReady { win_id, info }) => {
                 if let Some(bw) = windows.get(&win_id) {
                     if let Ok(json) = serde_json::to_string(&info) {
@@ -3654,6 +3526,105 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     }
                     if let Some(fg) = bw.pool.get_webview(bw.active_tab_id) {
                         let _ = fg.reload();
+                    }
+                    #[cfg(target_os = "windows")]
+                    if let Some(ref comp) = bw.responsive_companion_webview {
+                        let _ = comp.reload();
+                    }
+                }
+            }
+            Event::UserEvent(UserEvent::HardReload {
+                win_id,
+                clear_site_data,
+            }) => {
+                if let Some(bw) = windows.get_mut(&win_id) {
+                    bw.pool.clear_runtime_hash(bw.active_tab_id);
+                    let active_url = bw
+                        .tab_manager
+                        .lock_safe()
+                        .url_and_scroll_for(bw.active_tab_id)
+                        .0;
+                    if !is_internal_url(&active_url) {
+                        bw.loading_tabs.insert(bw.active_tab_id);
+                        #[cfg(not(target_os = "android"))]
+                        bw.sync_hud_loading_state(false, &bridge_tok_js);
+                    }
+                    #[cfg(target_os = "windows")]
+                    {
+                        if let Some(fg) = bw.pool.get_webview(bw.active_tab_id) {
+                            adblock::hard_reload_windows_webview(
+                                fg,
+                                clear_site_data,
+                                Some(&active_url),
+                            );
+                        }
+                        if let Some(ref comp) = bw.responsive_companion_webview {
+                            adblock::hard_reload_windows_webview(
+                                comp,
+                                clear_site_data,
+                                Some(&active_url),
+                            );
+                        }
+                        let zh = crate::util::is_zh_lang(&state_for_event.lock_safe().config.language);
+                        let msg = if clear_site_data {
+                            if zh {
+                                "已清空该站缓存与 Service Worker 并硬刷新"
+                            } else {
+                                "Emptied site cache & Service Workers and hard reloaded"
+                            }
+                        } else if zh {
+                            "已忽略缓存强制刷新 (Ctrl+Shift+R)"
+                        } else {
+                            "Hard reloaded bypassing cache (Ctrl+Shift+R)"
+                        };
+                        let _ = event_proxy_for_run.send_event(UserEvent::Toast(msg.to_string()));
+                    }
+                    #[cfg(not(target_os = "windows"))]
+                    {
+                        let _ = clear_site_data;
+                        if let Some(fg) = bw.pool.get_webview(bw.active_tab_id) {
+                            let _ = fg.reload();
+                        }
+                    }
+                }
+            }
+            Event::UserEvent(UserEvent::CaptureViewportScreenshot(win_id)) => {
+                if let Some(bw) = windows.get(&win_id) {
+                    let (dl_dir, zh) = {
+                        let st = state_for_event.lock_safe();
+                        (
+                            crate::config::resolved_downloads_dir(&st.config.downloads_dir),
+                            crate::util::is_zh_lang(&st.config.language),
+                        )
+                    };
+                    let page_url = bw
+                        .tab_manager
+                        .lock_safe()
+                        .url_and_scroll_for(bw.active_tab_id)
+                        .0;
+                    #[cfg(target_os = "windows")]
+                    let (vw, vh) = if bw.responsive.active {
+                        (bw.responsive.width, bw.responsive.height)
+                    } else {
+                        let sz = bw.window.inner_size();
+                        let sf = bw.window.scale_factor().max(0.1);
+                        (
+                            ((sz.width as f64) / sf).round() as u32,
+                            ((sz.height as f64) / sf).round() as u32,
+                        )
+                    };
+                    #[cfg(not(target_os = "windows"))]
+                    let (vw, vh) = (1280u32, 720u32);
+                    if let Some(fg) = bw.pool.get_webview(bw.active_tab_id) {
+                        site_data::capture_viewport_screenshot(
+                            fg,
+                            dl_dir,
+                            page_url,
+                            vw,
+                            vh,
+                            event_proxy_for_run.clone(),
+                            zh,
+                        );
                     }
                 }
             }
@@ -3870,6 +3841,561 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             fg.open_devtools();
                         }
                     }
+                }
+            }
+            Event::UserEvent(UserEvent::ToggleResponsiveMode { win_id, explicit }) => {
+                #[cfg(target_os = "windows")]
+                if let Some(bw) = windows.get_mut(&win_id) {
+                    let next_active = explicit.unwrap_or(!bw.responsive.active);
+                    bw.responsive.active = next_active;
+                    if next_active {
+                        bw.close_link_peek(&bridge_tok_js);
+                    }
+                    if next_active && bw.split_tab_id.is_some() {
+                        bw.split_tab_id = None;
+                        bw.pool.hide_secondary_tab();
+                        bw.sync_split_hud_state(&bridge_tok_js);
+                    }
+                    bw.recompute_dual_layout();
+                    bw.sync_responsive_companion(&mut web_context, &state_for_event, &event_proxy_for_run);
+                    if !next_active {
+                        bw.sync_responsive_cdp(1.0, true);
+                    }
+                    bw.sync_responsive_hud_state(&bridge_tok_js);
+                }
+                #[cfg(not(target_os = "windows"))]
+                let _ = (win_id, explicit);
+            }
+            Event::UserEvent(UserEvent::SetResponsiveMode {
+                win_id,
+                active,
+                width,
+                height,
+                dpr,
+                mobile,
+                zoom,
+                preset,
+                network,
+                color_scheme,
+                dual_view,
+            }) => {
+                #[cfg(target_os = "windows")]
+                if let Some(bw) = windows.get_mut(&win_id) {
+                    bw.responsive.active = active;
+                    bw.responsive.width = width.clamp(240, 3840);
+                    bw.responsive.height = height.clamp(240, 2160);
+                    bw.responsive.dpr = if dpr.is_finite() { dpr.clamp(1.0, 3.0) } else { 2.0 };
+                    bw.responsive.mobile = mobile;
+                    bw.responsive.zoom = if zoom.is_finite() { zoom.clamp(0.0, 2.0) } else { 0.0 };
+                    if !preset.is_empty() {
+                        bw.responsive.preset = preset;
+                    }
+                    bw.responsive.network = network;
+                    bw.responsive.color_scheme = color_scheme;
+                    bw.responsive.dual_view = dual_view;
+                    if active {
+                        bw.close_link_peek(&bridge_tok_js);
+                    }
+                    if active && bw.split_tab_id.is_some() {
+                        bw.split_tab_id = None;
+                        bw.pool.hide_secondary_tab();
+                        bw.sync_split_hud_state(&bridge_tok_js);
+                    }
+                    bw.recompute_dual_layout();
+                    bw.sync_responsive_companion(&mut web_context, &state_for_event, &event_proxy_for_run);
+                    if !active {
+                        bw.sync_responsive_cdp(1.0, true);
+                    }
+                    bw.sync_responsive_hud_state(&bridge_tok_js);
+                }
+                #[cfg(not(target_os = "windows"))]
+                let _ = (
+                    win_id,
+                    active,
+                    width,
+                    height,
+                    dpr,
+                    mobile,
+                    zoom,
+                    preset,
+                    network,
+                    color_scheme,
+                    dual_view,
+                );
+            }
+            Event::UserEvent(UserEvent::InstallWebApp {
+                win_id: _,
+                name,
+                url,
+                create_desktop,
+                create_start_menu,
+                icon_png_b64,
+                launch_now,
+            }) => {
+                if !security::is_safe_external_http_url(&url) {
+                    let zh = crate::util::is_zh_lang(&state_for_event.lock_safe().config.language);
+                    let _ = event_proxy_for_run.send_event(UserEvent::Toast(if zh {
+                        "仅支持将 HTTP / HTTPS 网页安装为应用".to_string()
+                    } else {
+                        "Only HTTP / HTTPS pages can be installed as Web Apps".to_string()
+                    }));
+                } else {
+                    let (zh, active_prof, installed) = {
+                        let mut st = state_for_event.lock_safe();
+                        let zh = crate::util::is_zh_lang(&st.config.language);
+                        let prof = st.active_profile_id.clone();
+                        let item = st.userdata.upsert_web_app(&name, &url, String::new());
+                        (zh, prof, item)
+                    };
+                    if let Some(mut app) = installed {
+                        let ico_path = crate::config::UserData::web_apps_icons_dir()
+                            .join(format!("{}.ico", app.id));
+                        if webapps::write_webapp_ico(
+                            &ico_path,
+                            &app.origin,
+                            icon_png_b64.as_deref(),
+                        )
+                        .is_ok()
+                        {
+                            app.icon_path = ico_path.to_string_lossy().to_string();
+                            let mut st = state_for_event.lock_safe();
+                            let _ = st.userdata.upsert_web_app(&app.name, &app.url, app.icon_path.clone());
+                        }
+                        let (made_desk, made_start) = webapps::create_webapp_shortcuts(
+                            &app.id,
+                            &app.name,
+                            &ico_path,
+                            &active_prof,
+                            create_desktop,
+                            create_start_menu,
+                        );
+                        let _ = event_proxy_for_run.send_event(UserEvent::SyncConfig);
+                        let msg = if zh {
+                            if made_desk || made_start {
+                                format!("已安装应用「{}」并创建系统快捷方式", app.name)
+                            } else {
+                                format!("已安装应用「{}」", app.name)
+                            }
+                        } else if made_desk || made_start {
+                            format!("Installed \"{}\" with OS shortcuts", app.name)
+                        } else {
+                            format!("Installed \"{}\"", app.name)
+                        };
+                        let _ = event_proxy_for_run.send_event(UserEvent::Toast(msg));
+                        if launch_now {
+                            let _ = event_proxy_for_run.send_event(UserEvent::LaunchWebApp {
+                                id: app.id,
+                            });
+                        }
+                    }
+                }
+            }
+            Event::UserEvent(UserEvent::LaunchWebApp { id }) => {
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                {
+                    let existing_wid = windows
+                        .iter()
+                        .find(|(_, bw)| bw.app_mode.as_ref().is_some_and(|a| a.id == id))
+                        .map(|(&wid, _)| wid);
+                    if let Some(wid) = existing_wid {
+                        if let Some(bw) = windows.get(&wid) {
+                            bw.window.set_minimized(false);
+                            bw.window.set_focus();
+                            focused_win_id = wid;
+                        }
+                    } else if let Some(app) = state_for_event.lock_safe().userdata.find_web_app(&id) {
+                        let new_wid = next_win_id;
+                        next_win_id = next_win_id.saturating_add(1);
+                        let cascade = windows.len();
+                        match spawn_browser_window(
+                            new_wid,
+                            false,
+                            Some(app.url.clone()),
+                            false,
+                            Some(app),
+                            cascade,
+                            event_loop_target,
+                            &mut web_context,
+                            &state_for_event,
+                            &event_proxy_for_run,
+                        ) {
+                            Ok(bw) => {
+                                win_by_tao_id.insert(bw.window.id(), new_wid);
+                                bw.window.set_focus();
+                                windows.insert(new_wid, bw);
+                                focused_win_id = new_wid;
+                            }
+                            Err(e) => {
+                                eprintln!("[Fynexo] Failed to launch Web App {}: {:?}", id, e);
+                            }
+                        }
+                    }
+                }
+                #[cfg(any(target_os = "android", target_os = "ios"))]
+                let _ = id;
+            }
+            Event::UserEvent(UserEvent::UninstallWebApp { id }) => {
+                let (removed, zh) = {
+                    let mut st = state_for_event.lock_safe();
+                    let zh = crate::util::is_zh_lang(&st.config.language);
+                    (st.userdata.remove_web_app(&id), zh)
+                };
+                if let Some(app) = removed {
+                    webapps::remove_webapp_shortcuts(&app.name, &app.icon_path);
+                    let app_wids: Vec<usize> = windows
+                        .iter()
+                        .filter(|(_, bw)| bw.app_mode.as_ref().is_some_and(|a| a.id == id))
+                        .map(|(&wid, _)| wid)
+                        .collect();
+                    for wid in app_wids {
+                        if windows.len() > 1 {
+                            if let Some(bw) = windows.remove(&wid) {
+                                win_by_tao_id.remove(&bw.window.id());
+                            }
+                        } else if let Some(bw) = windows.get_mut(&wid) {
+                            bw.app_mode = None;
+                            bw.window.set_title("Fynexo");
+                            #[cfg(target_os = "windows")]
+                            bw.sync_app_mode_hud_state(&bridge_tok_js);
+                        }
+                    }
+                    let _ = event_proxy_for_run.send_event(UserEvent::SyncConfig);
+                    let _ = event_proxy_for_run.send_event(UserEvent::Toast(if zh {
+                        format!("已卸载应用「{}」并移除快捷方式", app.name)
+                    } else {
+                        format!("Uninstalled \"{}\" and removed shortcuts", app.name)
+                    }));
+                }
+            }
+            Event::UserEvent(UserEvent::RecreateWebAppShortcut { id }) => {
+                let (app_opt, prof, zh) = {
+                    let st = state_for_event.lock_safe();
+                    (
+                        st.userdata.find_web_app(&id),
+                        st.active_profile_id.clone(),
+                        crate::util::is_zh_lang(&st.config.language),
+                    )
+                };
+                if let Some(app) = app_opt {
+                    let ico_path = if !app.icon_path.is_empty() {
+                        std::path::PathBuf::from(&app.icon_path)
+                    } else {
+                        crate::config::UserData::web_apps_icons_dir().join(format!("{}.ico", app.id))
+                    };
+                    if !ico_path.is_file() {
+                        let _ = webapps::write_webapp_ico(&ico_path, &app.origin, None);
+                    }
+                    let (desk, start) = webapps::create_webapp_shortcuts(
+                        &app.id,
+                        &app.name,
+                        &ico_path,
+                        &prof,
+                        true,
+                        true,
+                    );
+                    let _ = event_proxy_for_run.send_event(UserEvent::Toast(if desk || start {
+                        if zh {
+                            format!("已重新创建「{}」的桌面与开始菜单快捷方式", app.name)
+                        } else {
+                            format!("Recreated Desktop & Start Menu shortcuts for \"{}\"", app.name)
+                        }
+                    } else if zh {
+                        "创建快捷方式失败".to_string()
+                    } else {
+                        "Failed to create shortcuts".to_string()
+                    }));
+                }
+            }
+            Event::UserEvent(UserEvent::OpenAppInBrowser { win_id, url }) => {
+                let target_url = if security::is_safe_navigation_target(&url) {
+                    url::normalize_logical_url(&url)
+                } else {
+                    windows
+                        .get(&win_id)
+                        .map(|bw| bw.tab_manager.lock_safe().active_url())
+                        .unwrap_or_else(|| "fynexo://newtab".to_string())
+                };
+                let regular_wid = windows
+                    .iter()
+                    .find(|(_, bw)| bw.app_mode.is_none())
+                    .map(|(&wid, _)| wid);
+                if let Some(rwid) = regular_wid {
+                    if let Some(bw) = windows.get_mut(&rwid) {
+                        let (new_id, _) = {
+                            let mut tm = bw.tab_manager.lock_safe();
+                            tm.new_tab(&target_url)
+                        };
+                        perform_switch_tab(
+                            bw,
+                            new_id,
+                            &target_url,
+                            &mut web_context,
+                            &state_for_event,
+                            &reveal_scheduler,
+                            &bridge_tok_js,
+                        );
+                        bw.window.set_minimized(false);
+                        bw.window.set_focus();
+                        focused_win_id = rwid;
+                        let _ = event_proxy_for_run.send_event(UserEvent::SyncTabs(rwid));
+                    }
+                } else {
+                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    {
+                        let new_wid = next_win_id;
+                        next_win_id = next_win_id.saturating_add(1);
+                        let cascade = windows.len();
+                        if let Ok(bw) = spawn_browser_window(
+                            new_wid,
+                            false,
+                            Some(target_url),
+                            false,
+                            None,
+                            cascade,
+                            event_loop_target,
+                            &mut web_context,
+                            &state_for_event,
+                            &event_proxy_for_run,
+                        ) {
+                            win_by_tao_id.insert(bw.window.id(), new_wid);
+                            bw.window.set_focus();
+                            windows.insert(new_wid, bw);
+                            focused_win_id = new_wid;
+                        }
+                    }
+                }
+            }
+            Event::UserEvent(UserEvent::SetWindowAlwaysOnTop { win_id, enabled }) => {
+                if let Some(bw) = windows.get_mut(&win_id) {
+                    bw.always_on_top = enabled;
+                    bw.window.set_always_on_top(enabled);
+                    #[cfg(target_os = "windows")]
+                    bw.sync_window_pin_hud_state(&bridge_tok_js);
+                    let zh = crate::util::is_zh_lang(&state_for_event.lock_safe().config.language);
+                    let _ = event_proxy_for_run.send_event(UserEvent::Toast(if enabled {
+                        if zh {
+                            "窗口已置顶悬浮".to_string()
+                        } else {
+                            "Window pinned on top".to_string()
+                        }
+                    } else if zh {
+                        "已取消窗口置顶".to_string()
+                    } else {
+                        "Window unpinned".to_string()
+                    }));
+                }
+            }
+            Event::UserEvent(UserEvent::SetWindowOpacity { win_id, opacity }) => {
+                if let Some(bw) = windows.get_mut(&win_id) {
+                    let clamped = if opacity.is_finite() {
+                        opacity.clamp(0.45, 1.0)
+                    } else {
+                        1.0
+                    };
+                    bw.window_opacity = clamped;
+                    os_integration::set_window_opacity(&bw.window, clamped);
+                    #[cfg(target_os = "windows")]
+                    bw.sync_window_pin_hud_state(&bridge_tok_js);
+                }
+            }
+            Event::UserEvent(UserEvent::MinimizeToTray(win_id)) => {
+                #[cfg(target_os = "windows")]
+                if let Some(bw) = windows.get_mut(&win_id) {
+                    let tip = if let Some(ref app) = bw.app_mode {
+                        format!("{} (Fynexo App)", app.name)
+                    } else {
+                        "Fynexo Browser".to_string()
+                    };
+                    if let Some(prev) = bw.tray_handle.take() {
+                        prev.dismiss();
+                    }
+                    if let Some(handle) = os_integration::show_window_tray_icon(
+                        win_id,
+                        &tip,
+                        event_proxy_for_run.clone(),
+                    ) {
+                        bw.tray_handle = Some(handle);
+                        bw.window.set_visible(false);
+                    } else {
+                        bw.window.set_minimized(true);
+                    }
+                }
+                #[cfg(not(target_os = "windows"))]
+                let _ = win_id;
+            }
+            Event::UserEvent(UserEvent::RestoreFromTray(win_id)) => {
+                if let Some(bw) = windows.get_mut(&win_id) {
+                    if let Some(handle) = bw.tray_handle.take() {
+                        handle.dismiss();
+                    }
+                    bw.window.set_visible(true);
+                    bw.window.set_minimized(false);
+                    bw.window.set_focus();
+                    focused_win_id = win_id;
+                }
+            }
+            Event::UserEvent(UserEvent::OpenLinkPeek { win_id, url }) => {
+                #[cfg(target_os = "windows")]
+                if security::is_safe_external_http_url(&url) {
+                    if let Some(bw) = windows.get_mut(&win_id) {
+                        let bounds = bw.peek_card_bounds();
+                        if let Some(ref existing) = bw.peek_webview {
+                            sync_webview_bounds_rect(existing, bounds);
+                            let _ = existing.load_url(&url);
+                            let _ = existing.set_visible(true);
+                            place_behind_hud(existing, &bw.hud_webview);
+                            bring_hud_to_top(&bw.hud_webview);
+                            bw.peek_url = url;
+                        } else if let Ok(wv) = webview::build_responsive_companion_webview(
+                            &bw.window,
+                            &mut web_context,
+                            &url,
+                            bounds,
+                            &state_for_event,
+                            &event_proxy_for_run,
+                        ) {
+                            place_behind_hud(&wv, &bw.hud_webview);
+                            bring_hud_to_top(&bw.hud_webview);
+                            bw.peek_webview = Some(wv);
+                            bw.peek_url = url;
+                        }
+                        bw.sync_link_peek_hud_state(&bridge_tok_js);
+                    }
+                }
+                #[cfg(not(target_os = "windows"))]
+                let _ = (win_id, url);
+            }
+            Event::UserEvent(UserEvent::CloseLinkPeek(win_id)) => {
+                #[cfg(target_os = "windows")]
+                if let Some(bw) = windows.get_mut(&win_id) {
+                    bw.peek_webview = None;
+                    bw.peek_url.clear();
+                    bw.sync_link_peek_hud_state(&bridge_tok_js);
+                }
+                #[cfg(not(target_os = "windows"))]
+                let _ = win_id;
+            }
+            Event::UserEvent(UserEvent::PromoteLinkPeek(win_id)) => {
+                #[cfg(target_os = "windows")]
+                if let Some(bw) = windows.get_mut(&win_id) {
+                    let target_url = bw.peek_url.clone();
+                    bw.peek_webview = None;
+                    bw.peek_url.clear();
+                    bw.sync_link_peek_hud_state(&bridge_tok_js);
+                    if !target_url.is_empty() && security::is_safe_navigation_target(&target_url) {
+                        let (new_id, final_url) = {
+                            let mut tm = bw.tab_manager.lock_safe();
+                            tm.new_tab(&target_url)
+                        };
+                        perform_switch_tab(
+                            bw,
+                            new_id,
+                            &final_url,
+                            &mut web_context,
+                            &state_for_event,
+                            &reveal_scheduler,
+                            &bridge_tok_js,
+                        );
+                        let _ = event_proxy_for_run.send_event(UserEvent::SyncTabs(win_id));
+                    }
+                }
+                #[cfg(not(target_os = "windows"))]
+                let _ = win_id;
+            }
+            Event::UserEvent(UserEvent::SetTabAutoReload {
+                win_id,
+                tab_id,
+                interval_secs,
+            }) => {
+                if let Some(bw) = windows.get_mut(&win_id) {
+                    let zh = crate::util::is_zh_lang(&state_for_event.lock_safe().config.language);
+                    if interval_secs == 0 {
+                        bw.auto_reload_tabs.remove(&tab_id);
+                        let _ = event_proxy_for_run.send_event(UserEvent::Toast(if zh {
+                            "已关闭标签页自动刷新".to_string()
+                        } else {
+                            "Disabled tab auto-reload".to_string()
+                        }));
+                    } else {
+                        let clamped = interval_secs.clamp(5, 3600);
+                        bw.auto_reload_gen = bw.auto_reload_gen.wrapping_add(1);
+                        let gen = bw.auto_reload_gen;
+                        bw.auto_reload_tabs.insert(tab_id, (clamped, gen));
+                        let proxy_bg = event_proxy_for_run.clone();
+                        std::thread::spawn(move || {
+                            std::thread::sleep(std::time::Duration::from_secs(clamped));
+                            let _ = proxy_bg.send_event(UserEvent::TickAutoReload {
+                                win_id,
+                                tab_id,
+                                gen,
+                            });
+                        });
+                        let _ = event_proxy_for_run.send_event(UserEvent::Toast(if zh {
+                            format!("已开启每 {} 秒自动刷新", clamped)
+                        } else {
+                            format!("Auto-reloading tab every {}s", clamped)
+                        }));
+                    }
+                    #[cfg(target_os = "windows")]
+                    bw.sync_auto_reload_hud_state(&bridge_tok_js);
+                }
+            }
+            Event::UserEvent(UserEvent::TickAutoReload { win_id, tab_id, gen }) => {
+                if let Some(bw) = windows.get_mut(&win_id) {
+                    let entry_opt = bw.auto_reload_tabs.get(&tab_id).copied();
+                    let tab_exists = bw
+                        .tab_manager
+                        .lock_safe()
+                        .tabs
+                        .iter()
+                        .any(|t| t.id == tab_id);
+                    if let (Some((secs, cur_gen)), true) = (entry_opt, tab_exists) {
+                        if cur_gen != gen {
+                            return;
+                        }
+                        if let Some(wv) = bw.pool.get_webview(tab_id) {
+                            let _ = wv.reload();
+                        }
+                        let proxy_bg = event_proxy_for_run.clone();
+                        std::thread::spawn(move || {
+                            std::thread::sleep(std::time::Duration::from_secs(secs));
+                            let _ = proxy_bg.send_event(UserEvent::TickAutoReload {
+                                win_id,
+                                tab_id,
+                                gen,
+                            });
+                        });
+                    } else if entry_opt.is_some_and(|(_, cur_gen)| cur_gen == gen) {
+                        bw.auto_reload_tabs.remove(&tab_id);
+                        #[cfg(target_os = "windows")]
+                        bw.sync_auto_reload_hud_state(&bridge_tok_js);
+                    }
+                }
+            }
+            Event::UserEvent(UserEvent::NewContainerTab {
+                win_id,
+                container,
+                url,
+            }) => {
+                if let Some(bw) = windows.get_mut(&win_id) {
+                    let target = url.unwrap_or_else(|| {
+                        state_for_event.lock_safe().config.homepage.clone()
+                    });
+                    let norm_c = crate::tabs::normalize_container_id(&container);
+                    let (new_id, final_url) = {
+                        let mut tm = bw.tab_manager.lock_safe();
+                        tm.new_tab_in_container(&target, &norm_c)
+                    };
+                    perform_switch_tab(
+                        bw,
+                        new_id,
+                        &final_url,
+                        &mut web_context,
+                        &state_for_event,
+                        &reveal_scheduler,
+                        &bridge_tok_js,
+                    );
+                    let _ = event_proxy_for_run.send_event(UserEvent::SyncTabs(win_id));
                 }
             }
             Event::UserEvent(UserEvent::ReloadTab { win_id, id }) => {
@@ -5131,6 +5657,8 @@ fn perform_switch_tab(
 
     #[cfg(not(target_os = "android"))]
     {
+    #[cfg(target_os = "windows")]
+    bw.close_link_peek(bridge_tok_js);
     let cbounds = bw.content_bounds_val();
     let old_id = bw.active_tab_id;
     if id == old_id && bw.pool.contains(id) {
@@ -5268,7 +5796,13 @@ fn perform_switch_tab(
 
         let want_incog = bw.incognito_window
             || bw.tab_manager.lock_safe().is_tab_private_ephemeral(id);
-        if let Some(tv) = bw.pool.take_idle_for(id, want_incog) {
+        let tab_container = bw.tab_manager.lock_safe().tab_container(id);
+        let idle_opt = if tab_container.is_empty() {
+            bw.pool.take_idle_for(id, want_incog)
+        } else {
+            None
+        };
+        if let Some(tv) = idle_opt {
             #[cfg(target_os = "windows")]
             {
                 let _ = tv.webview.set_memory_usage_level(MemoryUsageLevel::Normal);
@@ -5289,9 +5823,17 @@ fn perform_switch_tab(
             let _ = tv.webview.load_url(&target);
             bw.pool.insert_live(id, tv);
         } else {
+            let effective_ctx: &mut WebContext = if tab_container.is_empty() {
+                web_context
+            } else {
+                let c_dir = data_dir().join("containers").join(&tab_container);
+                bw.container_contexts
+                    .entry(tab_container.clone())
+                    .or_insert_with(|| WebContext::new(Some(c_dir)))
+            };
             match build_tab_webview(
                 &bw.window,
-                web_context,
+                effective_ctx,
                 TabLaunch {
                     win_id: bw.win_id,
                     tab_id: id,
@@ -5359,6 +5901,14 @@ fn perform_switch_tab(
     }
 
     apply_pool_policy(bw, app_state);
+    #[cfg(target_os = "windows")]
+    if bw.responsive.active || bw.responsive_emulated_tab != 0 {
+        let (_, eff_scale, _) = bw.responsive_viewport_metrics(bw.devtools_layout_metrics().0);
+        bw.sync_responsive_cdp(eff_scale, false);
+        if bw.responsive.active && bw.responsive.dual_view {
+            bw.sync_responsive_companion(web_context, app_state, reveal_scheduler.proxy());
+        }
+    }
     #[cfg(target_os = "windows")]
     if bw.devtools_open && bw.devtools_attached_tab != id {
         let cdp_port = app_state.lock_safe().boot_cdp_port;
@@ -5714,6 +6264,7 @@ fn serialize_hud_for_win(
             active_profile_id: &state.active_profile_id,
             shared_tabs: &state.userdata.shared_tabs,
             reading_list: &state.userdata.reading_list,
+            web_apps: &state.userdata.web_apps,
             adblock_whitelist: &state.adblock.whitelisted_domains,
             site_blacklist: &state.adblock.site_blacklist,
         };

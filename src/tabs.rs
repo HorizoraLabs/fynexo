@@ -45,10 +45,23 @@ pub struct TabItem {
     pub group_id: String,
     #[serde(default, skip_serializing_if = "is_false")]
     pub private_ephemeral: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub container: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub nav_history: Vec<TabNavEntry>,
     #[serde(default)]
     pub nav_index: usize,
+}
+
+/// Strictly normalizes a Multi-Account Container ID so it is safe as a folder name.
+pub fn normalize_container_id(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "work" => "work".to_string(),
+        "personal" => "personal".to_string(),
+        "dev" => "dev".to_string(),
+        "shopping" => "shopping".to_string(),
+        _ => String::new(),
+    }
 }
 
 impl TabItem {
@@ -238,6 +251,7 @@ impl TabManager {
                         title,
                     }],
                     nav_index: 0,
+                    container: String::new(),
                 }
             })
             .collect();
@@ -374,6 +388,7 @@ impl TabManager {
                 suspended: false,
                 group_id: String::new(),
                 private_ephemeral: false,
+                container: String::new(),
                 nav_history: Vec::new(),
                 nav_index: 0,
             });
@@ -647,6 +662,26 @@ impl TabManager {
         self.new_tab_with_options(url, true, false)
     }
 
+    pub fn new_tab_in_container(&mut self, url: &str, container: &str) -> (usize, String) {
+        let (id, final_url) = self.new_tab_with_options(url, true, false);
+        let norm = normalize_container_id(container);
+        if !norm.is_empty() {
+            if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+                t.container = norm;
+            }
+            self.save();
+        }
+        (id, final_url)
+    }
+
+    pub fn tab_container(&self, id: usize) -> String {
+        self.tabs
+            .iter()
+            .find(|t| t.id == id)
+            .map(|t| normalize_container_id(&t.container))
+            .unwrap_or_default()
+    }
+
     pub fn new_tab_with_focus(&mut self, url: &str, activate: bool) -> (usize, String) {
         self.new_tab_with_options(url, activate, false)
     }
@@ -683,6 +718,7 @@ impl TabManager {
                 title: init_title,
             }],
             nav_index: 0,
+            container: String::new(),
         };
         if activate {
             if self.new_tab_position == "after_active" {
@@ -849,6 +885,7 @@ impl TabManager {
                 title: reopened_title,
             }],
             nav_index: 0,
+            container: String::new(),
         });
         self.active_id = id;
         self.touch_mru(id);
@@ -882,6 +919,7 @@ impl TabManager {
                 title: clone_item.title,
             }],
             nav_index: 0,
+            container: clone_item.container,
         };
         let first_unpinned = self.tabs.iter().position(|t| !t.pinned).unwrap_or(self.tabs.len());
         let insert_pos = (pos + 1).max(first_unpinned).min(self.tabs.len());
@@ -961,6 +999,7 @@ impl TabManager {
                 title: reset_title,
             }],
             nav_index: 0,
+            container: String::new(),
         });
         self.active_id = id;
         self.tab_mru.clear();

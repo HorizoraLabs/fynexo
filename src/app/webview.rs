@@ -96,6 +96,7 @@ pub struct TabWebView {
     pub bound_tab_id: Arc<AtomicUsize>,
     pub page_host: Arc<std::sync::RwLock<String>>,
     pub is_incognito: bool,
+    pub is_container: bool,
 }
 
 pub struct TabLaunch<'a> {
@@ -1258,6 +1259,11 @@ pub fn build_tab_webview(
             Arc::clone(tab_manager),
             event_proxy.clone(),
         );
+        adblock::attach_windows_local_cert_handler(
+            &webview,
+            Arc::clone(app_state),
+            event_proxy.clone(),
+        );
         if (default_zoom - 1.0).abs() > 0.01 {
             let _ = webview.zoom(default_zoom);
         }
@@ -1269,12 +1275,66 @@ pub fn build_tab_webview(
         let _ = webview.zoom(default_zoom);
     }
 
+    let is_container = !tab_manager.lock_safe().tab_container(launch.tab_id).is_empty();
     Ok(TabWebView {
         webview,
         bound_tab_id,
         page_host,
         is_incognito: incognito,
+        is_container,
     })
+}
+
+/// Builds a lightweight Desktop companion WebView for Responsive Dual-Viewport Mode
+/// (side-by-side Mobile + Desktop live preview sharing the window's session WebContext).
+#[cfg(target_os = "windows")]
+pub fn build_responsive_companion_webview(
+    window: &tao::window::Window,
+    web_context: &mut WebContext,
+    url: &str,
+    bounds: ContentBounds,
+    app_state: &Arc<Mutex<AppState>>,
+    event_proxy: &EventLoopProxy<UserEvent>,
+) -> Result<wry::WebView, Box<dyn Error>> {
+    use wry::WebViewBuilderExtWindows;
+
+    let (boot_browser_args, boot_chrome_ext, prefer_dark) = {
+        let st = app_state.lock_safe();
+        (
+            BootBrowserArgs::from_state(&st),
+            st.boot_chrome_ext_enabled,
+            st.prefers_dark_color_scheme(),
+        )
+    };
+    let bg = if prefer_dark {
+        (16, 17, 21, 255)
+    } else {
+        (248, 249, 251, 255)
+    };
+
+    let args = windows_browser_args(&boot_browser_args);
+    let builder = WebViewBuilder::new_with_web_context(web_context)
+        .with_background_color(bg)
+        .with_visible(true)
+        .with_bounds(physical_bounds_rect(bounds))
+        .with_devtools(true)
+        .with_additional_browser_args(&args)
+        .with_browser_extensions_enabled(boot_chrome_ext)
+        .with_theme(if prefer_dark {
+            wry::Theme::Dark
+        } else {
+            wry::Theme::Light
+        })
+        .with_url("about:blank");
+
+    let wv = builder.build_as_child(window)?;
+    enable_clip_siblings(&wv);
+    adblock::apply_windows_color_scheme(&wv, prefer_dark);
+    adblock::attach_windows_local_cert_handler(&wv, Arc::clone(app_state), event_proxy.clone());
+    if !url.is_empty() && url != "about:blank" {
+        let _ = wv.load_url(url);
+    }
+    Ok(wv)
 }
 
 pub fn build_extension_popup_webview(
