@@ -874,7 +874,13 @@ pub fn build_tab_webview(
                     let mut tm = tabs_for_new_window.lock_safe();
                     let src_tid = tab_id_for_new_window.load(Ordering::Acquire);
                     let src_private = tm.is_tab_private_ephemeral(src_tid);
-                    tm.new_tab_with_options(&logical, true, pre_ephemeral || src_private)
+                    let src_container = tm.tab_container(src_tid);
+                    let (nid, nurl) =
+                        tm.new_tab_with_options(&logical, true, pre_ephemeral || src_private);
+                    if !src_container.is_empty() {
+                        tm.set_tab_container(nid, &src_container);
+                    }
+                    (nid, nurl)
                 };
                 let _ = proxy_for_new_window.send_event(UserEvent::SwitchTab {
                     win_id,
@@ -1259,7 +1265,7 @@ pub fn build_tab_webview(
             Arc::clone(tab_manager),
             event_proxy.clone(),
         );
-        adblock::attach_windows_local_cert_handler(
+        super::cdp::attach_windows_local_cert_handler(
             &webview,
             Arc::clone(app_state),
             event_proxy.clone(),
@@ -1285,25 +1291,31 @@ pub fn build_tab_webview(
     })
 }
 
-/// Builds a lightweight Desktop companion WebView for Responsive Dual-Viewport Mode
-/// (side-by-side Mobile + Desktop live preview sharing the window's session WebContext).
+/// Builds a hardened secondary WebView for Responsive Dual-Viewport Mode or Link Peek.
+/// Enforces incognito isolation, adblock, permissions, navigation guard, popup blocking,
+/// and (for Link Peek) live URL tracking so "Open in New Tab" promotes the navigated page.
 #[cfg(target_os = "windows")]
+#[allow(clippy::too_many_arguments)]
 pub fn build_responsive_companion_webview(
     window: &tao::window::Window,
     web_context: &mut WebContext,
+    win_id: usize,
     url: &str,
     bounds: ContentBounds,
+    incognito: bool,
+    track_peek_url: bool,
     app_state: &Arc<Mutex<AppState>>,
     event_proxy: &EventLoopProxy<UserEvent>,
 ) -> Result<wry::WebView, Box<dyn Error>> {
     use wry::WebViewBuilderExtWindows;
 
-    let (boot_browser_args, boot_chrome_ext, prefer_dark) = {
+    let (boot_browser_args, boot_chrome_ext, prefer_dark, initial_adblock) = {
         let st = app_state.lock_safe();
         (
             BootBrowserArgs::from_state(&st),
             st.boot_chrome_ext_enabled,
             st.prefers_dark_color_scheme(),
+            st.adblock.clone(),
         )
     };
     let bg = if prefer_dark {
@@ -1312,8 +1324,20 @@ pub fn build_responsive_companion_webview(
         (248, 249, 251, 255)
     };
 
+    let nav_proxy = event_proxy.clone();
+    let nw_proxy = event_proxy.clone();
+    let page_host: Arc<std::sync::RwLock<String>> = Arc::new(std::sync::RwLock::new(
+        adblock::extract_host(url)
+            .map(|h| h.to_ascii_lowercase())
+            .unwrap_or_default(),
+    ));
+    let page_host_nav = Arc::clone(&page_host);
+    let page_host_load = Arc::clone(&page_host);
+    let load_proxy = event_proxy.clone();
+
     let args = windows_browser_args(&boot_browser_args);
     let builder = WebViewBuilder::new_with_web_context(web_context)
+        .with_incognito(incognito)
         .with_background_color(bg)
         .with_visible(true)
         .with_bounds(physical_bounds_rect(bounds))
@@ -1325,12 +1349,74 @@ pub fn build_responsive_companion_webview(
         } else {
             wry::Theme::Light
         })
+        .with_navigation_handler(move |target_url| {
+            let lower = target_url.to_ascii_lowercase();
+            let is_safe = lower.starts_with("http://")
+                || lower.starts_with("https://")
+                || lower.starts_with("about:blank")
+                || lower.starts_with("blob:")
+                || lower.starts_with("fynexo://")
+                || super::security::is_internal_origin(&target_url);
+            if !is_safe {
+                return false;
+            }
+            if lower.starts_with("http://") || lower.starts_with("https://") {
+                let host = adblock::extract_host(&target_url)
+                    .map(|h| h.to_ascii_lowercase())
+                    .unwrap_or_default();
+                let access = adblock::check_navigation_access(&target_url, false);
+                if access.is_blocked() || adblock::should_block_url_for_page(&target_url, Some(&host))
+                {
+                    adblock::record_block();
+                    let _ = nav_proxy.send_event(UserEvent::Toast(
+                        "Blocked by Fynexo Shield".to_string(),
+                    ));
+                    return false;
+                }
+                if let Ok(mut h) = page_host_nav.write() {
+                    *h = host;
+                }
+            }
+            true
+        })
+        .with_new_window_req_handler(move |target_url, _features| {
+            if super::security::is_safe_external_http_url(&target_url) {
+                if !adblock::is_popup_blocker_enabled() {
+                    let _ = nw_proxy.send_event(UserEvent::ExternalLaunch {
+                        url: Some(target_url),
+                    });
+                } else {
+                    let _ = nw_proxy.send_event(UserEvent::Toast(
+                        "Popup blocked in preview".to_string(),
+                    ));
+                }
+            }
+            wry::NewWindowResponse::Deny
+        })
+        .with_on_page_load_handler(move |_ev, loaded_url| {
+            if loaded_url.starts_with("http://") || loaded_url.starts_with("https://") {
+                if let Ok(mut h) = page_host_load.write() {
+                    *h = adblock::extract_host(&loaded_url)
+                        .map(|s| s.to_ascii_lowercase())
+                        .unwrap_or_default();
+                }
+                if track_peek_url {
+                    let _ = load_proxy.send_event(UserEvent::UpdatePeekUrl {
+                        win_id,
+                        url: loaded_url,
+                    });
+                }
+            }
+        })
         .with_url("about:blank");
 
     let wv = builder.build_as_child(window)?;
     enable_clip_siblings(&wv);
     adblock::apply_windows_color_scheme(&wv, prefer_dark);
-    adblock::attach_windows_local_cert_handler(&wv, Arc::clone(app_state), event_proxy.clone());
+    adblock::attach_windows_adblock(&wv, &initial_adblock, Arc::clone(&page_host));
+    super::downloads::attach_windows_permissions(&wv, Arc::clone(app_state));
+    super::downloads::attach_windows_downloads(&wv, Arc::clone(app_state), event_proxy.clone());
+    super::cdp::attach_windows_local_cert_handler(&wv, Arc::clone(app_state), event_proxy.clone());
     if !url.is_empty() && url != "about:blank" {
         let _ = wv.load_url(url);
     }

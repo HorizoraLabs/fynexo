@@ -47,7 +47,7 @@ pub enum UserEvent {
         y_phys: i32,
         target: serde_json::Value,
     },
-    NewWindow { url: Option<String>, incognito: bool },
+    NewWindow { url: Option<String>, incognito: bool, container: Option<String> },
     ListOtherWindows { win_id: usize },
     MoveTabToWindow { from_win_id: usize, tab_id: usize, to_win_id: usize },
     SleepTab { win_id: usize, tab_id: usize },
@@ -249,8 +249,13 @@ pub enum UserEvent {
         win_id: usize,
         url: String,
     },
+    UpdatePeekUrl {
+        win_id: usize,
+        url: String,
+    },
     CloseLinkPeek(usize),
     PromoteLinkPeek(usize),
+    ClearLocalCertExceptions,
     SetTabAutoReload {
         win_id: usize,
         tab_id: usize,

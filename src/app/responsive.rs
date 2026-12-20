@@ -7,14 +7,12 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 #[cfg(target_os = "windows")]
 use tao::event_loop::EventLoopProxy;
-#[cfg(target_os = "windows")]
-use wry::WebContext;
 
-#[cfg(target_os = "windows")]
-use crate::adblock;
 #[cfg(target_os = "windows")]
 use crate::util::LockExt;
 
+#[cfg(target_os = "windows")]
+use super::cdp;
 #[cfg(target_os = "windows")]
 use super::events::UserEvent;
 #[cfg(target_os = "windows")]
@@ -27,7 +25,7 @@ use super::webview::{
     sync_webview_bounds_rect, ContentBounds,
 };
 #[cfg(target_os = "windows")]
-use super::BrowserWindow;
+use super::{BrowserWindow, WebContexts};
 
 #[cfg(target_os = "windows")]
 #[derive(Debug, Clone)]
@@ -89,7 +87,7 @@ impl BrowserWindow {
     ) -> (ContentBounds, f64, Option<(ContentBounds, f64)>) {
         if !self.responsive.active
             || self.window.fullscreen().is_some()
-            || self.split_tab_id.is_some_and(|sid| sid != self.active_tab_id)
+            || self.effective_split_tab_id().is_some()
         {
             return (page, 1.0, None);
         }
@@ -177,13 +175,13 @@ impl BrowserWindow {
     pub(super) fn sync_responsive_cdp(&mut self, eff_scale: f64, force: bool) {
         let should_emulate = self.responsive.active
             && self.window.fullscreen().is_none()
-            && self.split_tab_id.is_none();
+            && self.effective_split_tab_id().is_none();
 
         if self.responsive_emulated_tab != 0
             && (!should_emulate || self.responsive_emulated_tab != self.active_tab_id)
         {
             if let Some(old_wv) = self.pool.get_webview(self.responsive_emulated_tab) {
-                adblock::clear_windows_responsive_emulation(old_wv);
+                cdp::clear_windows_responsive_emulation(old_wv);
             }
             self.responsive_emulated_tab = 0;
             self.last_emulated_sig = None;
@@ -205,7 +203,7 @@ impl BrowserWindow {
             );
             if force || self.last_emulated_sig != Some(sig) {
                 if let Some(wv) = self.pool.get_webview(self.active_tab_id) {
-                    adblock::apply_windows_responsive_emulation(
+                    cdp::apply_windows_responsive_emulation(
                         wv,
                         self.responsive.width,
                         self.responsive.height,
@@ -221,7 +219,7 @@ impl BrowserWindow {
             }
         } else if force && self.active_tab_id != 0 {
             if let Some(wv) = self.pool.get_webview(self.active_tab_id) {
-                adblock::clear_windows_responsive_emulation(wv);
+                cdp::clear_windows_responsive_emulation(wv);
             }
             self.last_emulated_sig = None;
         }
@@ -229,12 +227,12 @@ impl BrowserWindow {
 
     pub(super) fn sync_responsive_companion(
         &mut self,
-        web_context: &mut WebContext,
+        web_contexts: &mut WebContexts,
         app_state: &Arc<Mutex<AppState>>,
         event_proxy: &EventLoopProxy<UserEvent>,
     ) {
         let (eff_page_bounds, _) = self.devtools_layout_metrics();
-        let (_, _, companion_opt) = if self.split_tab_id.is_some() {
+        let (_, _, companion_opt) = if self.effective_split_tab_id().is_some() {
             (eff_page_bounds, 1.0, None)
         } else {
             self.responsive_viewport_metrics(eff_page_bounds)
@@ -248,19 +246,28 @@ impl BrowserWindow {
             return;
         };
 
-        let active_url = self
-            .tab_manager
-            .lock_safe()
-            .url_and_scroll_for(self.active_tab_id)
-            .0;
+        let (active_url, tab_incog, tab_container) = {
+            let tm = self.tab_manager.lock_safe();
+            (
+                tm.url_and_scroll_for(self.active_tab_id).0,
+                self.incognito_window
+                    || tm.is_incognito()
+                    || tm.is_tab_private_ephemeral(self.active_tab_id),
+                tm.tab_container(self.active_tab_id),
+            )
+        };
         let phys_url = to_webview_url(&active_url);
 
         if self.responsive_companion_webview.is_none() {
+            let eff_ctx = web_contexts.for_container(&tab_container);
             if let Ok(wv) = build_responsive_companion_webview(
                 &self.window,
-                web_context,
+                eff_ctx,
+                self.win_id,
                 &phys_url,
                 right_bounds,
+                tab_incog,
+                false,
                 app_state,
                 event_proxy,
             ) {
@@ -288,7 +295,7 @@ impl BrowserWindow {
                 responsive_scheme_id(&self.responsive.color_scheme),
             );
             if self.last_companion_emulated_sig != Some(sig) {
-                adblock::apply_windows_responsive_emulation(
+                cdp::apply_windows_responsive_emulation(
                     wv,
                     1280,
                     800,

@@ -2881,6 +2881,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             let mut styles_dirty = false;
             let mut rules_dirty = false;
             let mut adblock_filters_dirty = false;
+            let mut clear_local_certs = false;
             let mut next_incognito: Option<bool> = None;
             let mut next_ua: Option<Option<String>> = None;
 
@@ -2909,6 +2910,9 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 }
                 if let Some(v) = val["allow_insecure_localhost"].as_bool() {
                     if locked.config.allow_insecure_localhost != v {
+                        if locked.config.allow_insecure_localhost && !v {
+                            clear_local_certs = true;
+                        }
                         locked.config.allow_insecure_localhost = v;
                         config_dirty = true;
                     }
@@ -3628,6 +3632,9 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             if adblock_filters_dirty {
                 let _ = proxy.send_event(UserEvent::SyncAdblockFilters);
             }
+            if clear_local_certs {
+                let _ = proxy.send_event(UserEvent::ClearLocalCertExceptions);
+            }
             if let Some(incog) = next_incognito {
                 // SyncAutofill updates every window's tab_manager with `global_incog || bw.incognito_window`.
                 let _ = proxy.send_event(UserEvent::SyncAutofill(!incog));
@@ -3660,7 +3667,15 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     let next_allow_eval = new_cfg.allow_page_eval;
                     let next_filter_nsfw_session = new_cfg.filter_nsfw_session;
 
-                    let (adblock_changed, zoom_changed, ua_changed, autofill_changed, eval_changed, pin_blocked_cf) = {
+                    let (
+                        adblock_changed,
+                        zoom_changed,
+                        ua_changed,
+                        autofill_changed,
+                        eval_changed,
+                        pin_blocked_cf,
+                        clear_local_certs,
+                    ) = {
                         let mut locked = app_state.lock_safe();
                         // Always preserve server-side Shield PIN hash (never modifiable via SAVE_ALL_CONFIG)
                         new_cfg.shield_pin_hash = locked.config.shield_pin_hash.clone();
@@ -3671,6 +3686,8 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                             new_cfg.content_filter_mode = locked.config.content_filter_mode.clone();
                             cf_blocked = true;
                         }
+                        let clear_certs = locked.config.allow_insecure_localhost
+                            && !new_cfg.allow_insecure_localhost;
                         let adblock_ch = locked.config.adblock != next_adblock
                             || locked.config.adblock_strict_third_party
                                 != new_cfg.adblock_strict_third_party;
@@ -3700,8 +3717,20 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                                 locked.styles_mtime = ComponentStyles::mtime();
                             }
                         }
-                        (adblock_ch, zoom_ch, ua_ch, autofill_ch, eval_ch, cf_blocked)
+                        (
+                            adblock_ch,
+                            zoom_ch,
+                            ua_ch,
+                            autofill_ch,
+                            eval_ch,
+                            cf_blocked,
+                            clear_certs,
+                        )
                     };
+
+                    if clear_local_certs {
+                        let _ = proxy.send_event(UserEvent::ClearLocalCertExceptions);
+                    }
 
                     if pin_blocked_cf {
                         let zh = is_zh_cfg(app_state);

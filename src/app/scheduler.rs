@@ -6,17 +6,23 @@ use crate::util::LockExt;
 
 use super::events::UserEvent;
 
-type RevealEntry = (Instant, usize, usize, u64);
-type RevealQueue = Arc<(Mutex<Vec<RevealEntry>>, Condvar)>;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ScheduledKind {
+    Reveal,
+    AutoReload,
+}
+
+type ScheduledEntry = (Instant, ScheduledKind, usize, usize, u64);
+type ScheduleQueue = Arc<(Mutex<Vec<ScheduledEntry>>, Condvar)>;
 
 pub struct RevealScheduler {
     proxy: EventLoopProxy<UserEvent>,
-    queue: RevealQueue,
+    queue: ScheduleQueue,
 }
 
 impl RevealScheduler {
     pub fn new(proxy: EventLoopProxy<UserEvent>) -> Self {
-        let queue: RevealQueue = Arc::new((Mutex::new(Vec::new()), Condvar::new()));
+        let queue: ScheduleQueue = Arc::new((Mutex::new(Vec::new()), Condvar::new()));
         let worker_q = Arc::clone(&queue);
         let worker_proxy = proxy.clone();
         let _ = std::thread::Builder::new()
@@ -25,12 +31,12 @@ impl RevealScheduler {
                 let (lock, cv) = &*worker_q;
                 let mut next_sweep = Instant::now() + Duration::from_secs(30);
                 loop {
-                    let due_events: Vec<(usize, usize, u64)> = {
+                    let due_events: Vec<(ScheduledKind, usize, usize, u64)> = {
                         let mut guard = lock.lock_safe();
                         loop {
                             let now = Instant::now();
-                            let next_reveal = guard.iter().map(|(at, _, _, _)| *at).min();
-                            let wake_at = match next_reveal {
+                            let next_item = guard.iter().map(|(at, _, _, _, _)| *at).min();
+                            let wake_at = match next_item {
                                 Some(r) if r < next_sweep => r,
                                 _ => next_sweep,
                             };
@@ -47,20 +53,31 @@ impl RevealScheduler {
                         let mut i = 0;
                         while i < guard.len() {
                             if guard[i].0 <= now {
-                                let (_, win_id, id, gen) = guard.swap_remove(i);
-                                fired.push((win_id, id, gen));
+                                let (_, kind, win_id, id, gen) = guard.swap_remove(i);
+                                fired.push((kind, win_id, id, gen));
                             } else {
                                 i += 1;
                             }
                         }
                         fired
                     };
-                    for (win_id, id, gen) in due_events {
-                        let _ = worker_proxy.send_event(UserEvent::RevealPendingTab {
-                            win_id,
-                            id,
-                            gen,
-                        });
+                    for (kind, win_id, id, gen) in due_events {
+                        match kind {
+                            ScheduledKind::Reveal => {
+                                let _ = worker_proxy.send_event(UserEvent::RevealPendingTab {
+                                    win_id,
+                                    id,
+                                    gen,
+                                });
+                            }
+                            ScheduledKind::AutoReload => {
+                                let _ = worker_proxy.send_event(UserEvent::TickAutoReload {
+                                    win_id,
+                                    tab_id: id,
+                                    gen,
+                                });
+                            }
+                        }
                     }
                     let now = Instant::now();
                     if now >= next_sweep {
@@ -79,8 +96,35 @@ impl RevealScheduler {
     pub fn schedule(&self, win_id: usize, id: usize, gen: u64, delay: Duration) {
         let (lock, cv) = &*self.queue;
         let mut guard = lock.lock_safe();
-        guard.retain(|&(_, wid, tid, _)| wid != win_id || tid != id);
-        guard.push((Instant::now() + delay, win_id, id, gen));
+        guard.retain(|&(_, kind, wid, tid, _)| {
+            kind != ScheduledKind::Reveal || wid != win_id || tid != id
+        });
+        guard.push((Instant::now() + delay, ScheduledKind::Reveal, win_id, id, gen));
+        cv.notify_one();
+    }
+
+    pub fn schedule_auto_reload(&self, win_id: usize, tab_id: usize, gen: u64, delay: Duration) {
+        let (lock, cv) = &*self.queue;
+        let mut guard = lock.lock_safe();
+        guard.retain(|&(_, kind, wid, tid, _)| {
+            kind != ScheduledKind::AutoReload || wid != win_id || tid != tab_id
+        });
+        guard.push((
+            Instant::now() + delay,
+            ScheduledKind::AutoReload,
+            win_id,
+            tab_id,
+            gen,
+        ));
+        cv.notify_one();
+    }
+
+    pub fn cancel_auto_reload(&self, win_id: usize, tab_id: usize) {
+        let (lock, cv) = &*self.queue;
+        let mut guard = lock.lock_safe();
+        guard.retain(|&(_, kind, wid, tid, _)| {
+            kind != ScheduledKind::AutoReload || wid != win_id || tid != tab_id
+        });
         cv.notify_one();
     }
 }

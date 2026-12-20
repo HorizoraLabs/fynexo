@@ -1394,7 +1394,7 @@ impl UserData {
         name: &str,
         url: &str,
         icon_path: String,
-    ) -> Option<WebAppItem> {
+    ) -> Option<(WebAppItem, Option<String>)> {
         let trimmed = url.trim();
         let lower = trimmed.to_ascii_lowercase();
         let scheme_len = if lower.starts_with("https://") {
@@ -1446,6 +1446,11 @@ impl UserData {
             .position(|a| a.id == id || a.origin.eq_ignore_ascii_case(&origin))
         {
             let mut existing = self.web_apps.remove(pos);
+            let prev_name = if existing.name != clean_name {
+                Some(existing.name.clone())
+            } else {
+                None
+            };
             existing.name = clean_name;
             existing.url = trimmed.to_string();
             existing.origin = origin;
@@ -1454,7 +1459,7 @@ impl UserData {
             }
             self.web_apps.insert(0, existing.clone());
             self.save_web_apps();
-            return Some(existing);
+            return Some((existing, prev_name));
         }
 
         let item = WebAppItem {
@@ -1470,7 +1475,7 @@ impl UserData {
             self.web_apps.truncate(120);
         }
         self.save_web_apps();
-        Some(item)
+        Some((item, None))
     }
 
     pub fn remove_web_app(&mut self, id: &str) -> Option<WebAppItem> {

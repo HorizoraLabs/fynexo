@@ -2,8 +2,7 @@
 //! dispatch helpers for `BrowserWindow`.
 
 #[cfg(target_os = "windows")]
-use crate::adblock;
-
+use super::cdp;
 #[cfg(target_os = "windows")]
 use super::responsive::{responsive_network_id, responsive_scheme_id};
 #[cfg(target_os = "windows")]
@@ -124,8 +123,23 @@ impl BrowserWindow {
     }
 
     #[cfg(target_os = "windows")]
+    pub(super) fn effective_split_tab_id(&self) -> Option<usize> {
+        self.split_tab_id
+            .filter(|&sid| sid != self.active_tab_id && self.pool.contains(sid))
+    }
+
+    pub(super) fn ensure_visible_from_tray(&mut self) {
+        if let Some(handle) = self.tray_handle.take() {
+            handle.dismiss();
+        }
+        self.window.set_visible(true);
+        self.window.set_minimized(false);
+        self.window.set_focus();
+    }
+
+    #[cfg(target_os = "windows")]
     pub(super) fn primary_content_bounds(&self) -> ContentBounds {
-        if self.split_tab_id.is_some_and(|sid| sid != self.active_tab_id) {
+        if self.effective_split_tab_id().is_some() {
             self.split_pane_bounds().0
         } else {
             self.responsive_viewport_metrics(self.devtools_layout_metrics().0).0
@@ -276,9 +290,7 @@ impl BrowserWindow {
             apply_hud_window_region(&self.hud_webview, &phys);
             self.last_applied_phys_regions = phys;
         }
-        let effective_split_id = self
-            .split_tab_id
-            .filter(|&sid| sid != self.active_tab_id && self.pool.contains(sid));
+        let effective_split_id = self.effective_split_tab_id();
         let split_key = (effective_split_id, (self.split_ratio * 1000.0).round() as u32);
         let (eff_page_bounds, dt_bounds_opt) = self.devtools_layout_metrics();
         let (target_page_bounds, eff_resp_scale, companion_opt) = if effective_split_id.is_some() {
@@ -362,7 +374,7 @@ impl BrowserWindow {
                 sync_webview_bounds_rect(comp_wv, comp_b);
                 let csig = ((comp_scale * 1000.0).round() as u32, net_id, scheme_id);
                 if self.last_companion_emulated_sig != Some(csig) {
-                    adblock::apply_windows_responsive_emulation(
+                    cdp::apply_windows_responsive_emulation(
                         comp_wv,
                         1280,
                         800,

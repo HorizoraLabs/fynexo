@@ -567,9 +567,10 @@ impl AppState {
 
     /// Serialize the lightweight external-safe HUD payload directly from `&self`
     /// without cloning `themes`, `adblock`, or calling filesystem `canonicalize` paths.
-    pub fn hud_json_with_tabs(
+    pub fn hud_json_with_overrides(
         &self,
         tabs: Option<&crate::tabs::TabState>,
+        force_incognito: bool,
     ) -> Result<String, serde_json::Error> {
         let active_theme = self
             .resolve_active_theme_ref()
@@ -583,7 +584,10 @@ impl AppState {
             .iter()
             .map(HudChromeExtension::from)
             .collect();
-        let safe_cfg = self.config.redacted_for_external();
+        let mut safe_cfg = self.config.redacted_for_external();
+        if force_incognito {
+            safe_cfg.incognito = true;
+        }
         let safe_dls = self.downloads_for_ui();
         let slim = crate::config::HudBootPayload {
             config: &safe_cfg,
@@ -595,7 +599,7 @@ impl AppState {
             history: history_slice,
             recent_searches: searches_slice,
             tabs,
-            mode_themes: crate::config::collect_mode_themes(&self.config, &self.themes),
+            mode_themes: crate::config::collect_mode_themes(&safe_cfg, &self.themes),
             downloads: &safe_dls[..safe_dls.len().min(30)],
             chrome_extensions,
             chrome_ext_engine_active: self.boot_chrome_ext_enabled,
@@ -609,6 +613,13 @@ impl AppState {
             site_blacklist: &self.adblock.site_blacklist,
         };
         serde_json::to_string(&slim)
+    }
+
+    pub fn hud_json_with_tabs(
+        &self,
+        tabs: Option<&crate::tabs::TabState>,
+    ) -> Result<String, serde_json::Error> {
+        self.hud_json_with_overrides(tabs, false)
     }
 
     pub fn hud_json(&self) -> Result<String, serde_json::Error> {

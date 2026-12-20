@@ -127,7 +127,7 @@ fn encode_png_ico(png_bytes: &[u8]) -> Option<Vec<u8>> {
     }
     let w = u32::from_be_bytes([png_bytes[16], png_bytes[17], png_bytes[18], png_bytes[19]]);
     let h = u32::from_be_bytes([png_bytes[20], png_bytes[21], png_bytes[22], png_bytes[23]]);
-    if w == 0 || h == 0 || w > 512 || h > 512 {
+    if w == 0 || h == 0 || w > 256 || h > 256 {
         return None;
     }
     let mut out = Vec::with_capacity(22 + png_bytes.len());
@@ -240,6 +240,25 @@ fn create_windows_lnk(
     }
 }
 
+#[cfg(target_os = "windows")]
+fn windows_desktop_dir() -> Option<std::path::PathBuf> {
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::Shell::{FOLDERID_Desktop, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
+
+    unsafe {
+        if let Ok(pwstr) = SHGetKnownFolderPath(&FOLDERID_Desktop, KF_FLAG_DEFAULT, None) {
+            let s = pwstr.to_string().ok();
+            CoTaskMemFree(Some(pwstr.0 as *const core::ffi::c_void));
+            if let Some(p) = s.filter(|v| !v.is_empty()) {
+                return Some(std::path::PathBuf::from(p));
+            }
+        }
+    }
+    std::env::var("USERPROFILE")
+        .ok()
+        .map(|home| std::path::PathBuf::from(home).join("Desktop"))
+}
+
 /// Creates Windows Desktop and/or Start Menu `.lnk` shortcuts launching `fynexo.exe --app=<id>`.
 #[cfg(target_os = "windows")]
 pub fn create_webapp_shortcuts(
@@ -263,10 +282,8 @@ pub fn create_webapp_shortcuts(
 
     let mut made_desktop = false;
     if desktop {
-        if let Ok(home) = std::env::var("USERPROFILE") {
-            let lnk = Path::new(&home)
-                .join("Desktop")
-                .join(format!("{}.lnk", safe_name));
+        if let Some(desktop_dir) = windows_desktop_dir() {
+            let lnk = desktop_dir.join(format!("{}.lnk", safe_name));
             if create_windows_lnk(&lnk, &exe, &args, &desc, icon_path).is_ok() {
                 made_desktop = true;
             }
@@ -307,11 +324,8 @@ pub fn create_webapp_shortcuts(
 #[cfg(target_os = "windows")]
 pub fn remove_webapp_shortcuts(app_name: &str, icon_path: &str) {
     let safe_name = sanitize_windows_filename(app_name);
-    if let Ok(home) = std::env::var("USERPROFILE") {
-        let desktop_lnk = Path::new(&home)
-            .join("Desktop")
-            .join(format!("{}.lnk", safe_name));
-        let _ = std::fs::remove_file(desktop_lnk);
+    if let Some(desktop_dir) = windows_desktop_dir() {
+        let _ = std::fs::remove_file(desktop_dir.join(format!("{}.lnk", safe_name)));
     }
     if let Ok(appdata) = std::env::var("APPDATA") {
         let start_lnk = Path::new(&appdata)

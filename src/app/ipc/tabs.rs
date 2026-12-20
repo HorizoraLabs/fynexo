@@ -215,6 +215,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 let _ = proxy.send_event(UserEvent::NewWindow {
                     url: target_opt,
                     incognito: want_incog,
+                    container: None,
                 });
                 return true;
             }
@@ -297,12 +298,14 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                             source_tab_id
                         }
                     });
-                let (tab_url, tab_incog, can_close) = {
+                let (tab_url, tab_incog, tab_container, can_close) = {
                     let tm = tab_manager.lock_safe();
                     let url = tm.url_and_scroll_for(target_tid).0;
+                    let c = tm.tab_container(target_tid);
                     (
                         url,
                         tm.is_incognito() || tm.is_tab_private_ephemeral(target_tid),
+                        if c.is_empty() { None } else { Some(c) },
                         tm.tabs.len() > 1,
                     )
                 };
@@ -326,6 +329,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 let _ = proxy.send_event(UserEvent::NewWindow {
                     url: Some(tab_url),
                     incognito: tab_incog,
+                    container: tab_container,
                 });
             }
             #[cfg(any(target_os = "android", target_os = "ios"))]

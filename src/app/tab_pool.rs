@@ -524,10 +524,11 @@ impl TabPool {
         tabs: &[TabItem],
         active_id: usize,
         max_cached_normal: usize,
+        protected_ids: &std::collections::HashSet<usize>,
     ) -> usize {
         #[cfg(target_os = "android")]
         {
-            let _ = (tabs, active_id, max_cached_normal);
+            let _ = (tabs, active_id, max_cached_normal, protected_ids);
             0
         }
         #[cfg(not(target_os = "android"))]
@@ -535,7 +536,9 @@ impl TabPool {
         let visible_id = self.visible_tab_id;
         let secondary_id = self.secondary_visible_tab_id;
         let pending_id = self.pending_reveal_id();
-        let is_bg = |tid: usize| tabs.iter().any(|t| t.id == tid && t.background_play);
+        let is_bg = |tid: usize| {
+            protected_ids.contains(&tid) || tabs.iter().any(|t| t.id == tid && t.background_play)
+        };
         let limit = max_cached_normal.max(1);
 
         let mut cached_normal = self
@@ -582,10 +585,11 @@ impl TabPool {
         tabs: &[TabItem],
         active_id: usize,
         max_idle: Duration,
+        protected_ids: &std::collections::HashSet<usize>,
     ) -> usize {
         #[cfg(target_os = "android")]
         {
-            let _ = (tabs, active_id, max_idle);
+            let _ = (tabs, active_id, max_idle, protected_ids);
             0
         }
         #[cfg(not(target_os = "android"))]
@@ -606,6 +610,7 @@ impl TabPool {
                     || visible_id == Some(tid)
                     || secondary_id == Some(tid)
                     || pending_id == Some(tid)
+                    || protected_ids.contains(&tid)
                 {
                     return false;
                 }

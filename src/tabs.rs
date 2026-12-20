@@ -674,6 +674,19 @@ impl TabManager {
         (id, final_url)
     }
 
+    pub fn set_tab_container(&mut self, id: usize, container: &str) {
+        let norm = normalize_container_id(container);
+        if norm.is_empty() {
+            return;
+        }
+        if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+            if t.container != norm {
+                t.container = norm;
+                self.save();
+            }
+        }
+    }
+
     pub fn tab_container(&self, id: usize) -> String {
         self.tabs
             .iter()

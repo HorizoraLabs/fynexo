@@ -1,3 +1,4 @@
+pub mod cdp;
 pub mod devtools;
 pub mod dl_accel;
 pub mod downloads;
@@ -69,11 +70,36 @@ use self::webview::{
 
 struct BossKeySnapshot {
     prev_active_tab_id: usize,
-    #[allow(dead_code)]
+    #[cfg(target_os = "windows")]
     prev_split_tab_id: Option<usize>,
     decoy_tab_id: usize,
     created_decoy_tab: bool,
     muted_by_boss: Vec<usize>,
+}
+
+pub(super) struct WebContexts {
+    pub(super) default: WebContext,
+    pub(super) containers: HashMap<String, WebContext>,
+}
+
+impl WebContexts {
+    fn new(default: WebContext) -> Self {
+        Self {
+            default,
+            containers: HashMap::new(),
+        }
+    }
+
+    pub(super) fn for_container(&mut self, container: &str) -> &mut WebContext {
+        if container.is_empty() {
+            &mut self.default
+        } else {
+            let c_dir = data_dir().join("containers").join(container);
+            self.containers
+                .entry(container.to_string())
+                .or_insert_with(|| WebContext::new(Some(c_dir)))
+        }
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -148,7 +174,6 @@ struct BrowserWindow {
     peek_url: String,
     auto_reload_tabs: HashMap<usize, (u64, u64)>,
     auto_reload_gen: u64,
-    container_contexts: HashMap<String, WebContext>,
     incognito_window: bool,
     tab_manager: Arc<Mutex<TabManager>>,
     pool: TabPool,
@@ -168,11 +193,12 @@ fn spawn_browser_window(
     win_id: usize,
     restore_primary: bool,
     start_url: Option<String>,
+    start_container: Option<String>,
     incognito_window: bool,
     app_mode: Option<crate::config::WebAppItem>,
     cascade_index: usize,
     event_loop_target: &EventLoopWindowTarget<UserEvent>,
-    web_context: &mut WebContext,
+    web_context: &mut WebContexts,
     app_state: &Arc<Mutex<AppState>>,
     event_proxy: &EventLoopProxy<UserEvent>,
 ) -> Result<BrowserWindow, Box<dyn Error>> {
@@ -224,6 +250,10 @@ fn spawn_browser_window(
     tm.set_tab_behavior(&new_tab_pos, &close_tab_focus);
     tm.set_filter_nsfw_session(filter_nsfw_session);
     tm.set_persist_session(restore_primary && !incognito_window && !is_app);
+    if let Some(ref c) = start_container {
+        let aid = tm.active_id;
+        tm.set_tab_container(aid, c);
+    }
     let tab_manager = Arc::new(Mutex::new(tm));
 
     let title: String = if let Some(ref app) = app_mode {
@@ -262,11 +292,12 @@ fn spawn_browser_window(
     let _ = cascade_index;
 
     let window = win_builder.build(event_loop_target)?;
-    let (initial_active_id, active_logical, initial_muted) = {
+    let (initial_active_id, active_logical, initial_muted, initial_container) = {
         let tm_guard = tab_manager.lock_safe();
         let aid = tm_guard.active_id;
         let muted = tm_guard.tab_meta(aid).map(|(_, m)| m).unwrap_or(false);
-        (aid, tm_guard.active_url(), muted)
+        let container = tm_guard.tab_container(aid);
+        (aid, tm_guard.active_url(), muted, container)
     };
     adblock::set_active_page_url(&active_logical);
 
@@ -297,7 +328,7 @@ fn spawn_browser_window(
     #[cfg(target_os = "windows")]
     let (hud_webview, hud_regions_logical) = build_hud_webview(
         &window,
-        web_context,
+        &mut web_context.default,
         win_id,
         incognito_window,
         init_inset,
@@ -308,7 +339,7 @@ fn spawn_browser_window(
 
     let initial_webview = build_tab_webview(
         &window,
-        web_context,
+        web_context.for_container(&initial_container),
         TabLaunch {
             win_id,
             tab_id: initial_active_id,
@@ -405,7 +436,6 @@ fn spawn_browser_window(
         peek_url: String::new(),
         auto_reload_tabs: HashMap::new(),
         auto_reload_gen: 0,
-        container_contexts: HashMap::new(),
         incognito_window,
         tab_manager,
         pool,
@@ -515,7 +545,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             &st.boot_doh_custom_url,
         );
     }
-    let mut web_context = WebContext::new(Some(webview_profile_dir));
+    let mut web_context = WebContexts::new(WebContext::new(Some(webview_profile_dir)));
     #[cfg(target_os = "windows")]
     let mut devtools_web_context: Option<WebContext> = None;
 
@@ -523,6 +553,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         1,
         cli_launch_url.is_none() && initial_app_mode.is_none(),
         cli_launch_url,
+        None,
         false,
         initial_app_mode,
         0,
@@ -737,7 +768,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 #[cfg(not(target_os = "windows"))]
                 let _ = (win_id, tab_id, meta);
             }
-            Event::UserEvent(UserEvent::NewWindow { url, incognito }) => {
+            Event::UserEvent(UserEvent::NewWindow {
+                url,
+                incognito,
+                container,
+            }) => {
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 {
                     let is_multi = state_for_event.lock_safe().config.is_multi_window();
@@ -749,6 +784,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             new_wid,
                             false,
                             url,
+                            container,
                             incognito,
                             None,
                             cascade,
@@ -770,7 +806,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     }
                 }
                 #[cfg(any(target_os = "android", target_os = "ios"))]
-                let _ = (url, incognito, event_loop_target, &mut next_win_id);
+                let _ = (url, incognito, container, event_loop_target, &mut next_win_id);
             }
             Event::UserEvent(UserEvent::ListOtherWindows { win_id }) => {
                 let source_incog = windows
@@ -780,7 +816,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 let mut list: Vec<serde_json::Value> = windows
                     .iter()
                     .filter(|(&wid, bw)| {
-                        wid != win_id && bw.tab_manager.lock_safe().is_incognito() == source_incog
+                        wid != win_id
+                            && bw.app_mode.is_none()
+                            && bw.tab_manager.lock_safe().is_incognito() == source_incog
                     })
                     .map(|(&wid, bw)| {
                         let tm = bw.tab_manager.lock_safe();
@@ -836,6 +874,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         tab_muted,
                         tab_private,
                         tab_bg_play,
+                        tab_container,
                         from_last_tab,
                         default_url,
                         zh,
@@ -854,6 +893,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             found.map(|t| t.muted).unwrap_or(false),
                             found.map(|t| t.private_ephemeral).unwrap_or(false),
                             found.map(|t| t.background_play).unwrap_or(false),
+                            tm.tab_container(tab_id),
                             tm.tabs.len() <= 1,
                             def_url,
                             zh,
@@ -864,6 +904,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             let target_bw = windows.get(&to_win_id).unwrap();
                             let mut tm = target_bw.tab_manager.lock_safe();
                             let (nid, nurl) = tm.new_tab_with_options(&tab_url, true, tab_private);
+                            if !tab_container.is_empty() {
+                                tm.set_tab_container(nid, &tab_container);
+                            }
                             if !tab_title.trim().is_empty() {
                                 tm.update_tab_info_with_ephemeral(
                                     nid,
@@ -1030,6 +1073,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                 bw.pool.mark_memory_normal(active_id);
                             }
                             let _ = fg.load_url(&target);
+                        }
+                        #[cfg(target_os = "windows")]
+                        if bw.responsive.active && bw.responsive.dual_view {
+                            bw.sync_responsive_companion(
+                                &mut web_context,
+                                &state_for_event,
+                                &event_proxy_for_run,
+                            );
                         }
                     }
                 }
@@ -1472,6 +1523,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                 crate::adblock::apply_windows_color_scheme(dt_wv, sync_prefer_dark);
                                 let _ = dt_wv.set_background_color(tab_bg);
                             }
+                            if let Some(ref comp_wv) = bw.responsive_companion_webview {
+                                crate::adblock::apply_windows_color_scheme(comp_wv, sync_prefer_dark);
+                                let _ = comp_wv.set_background_color(tab_bg);
+                            }
+                            if let Some(ref peek_wv) = bw.peek_webview {
+                                crate::adblock::apply_windows_color_scheme(peek_wv, sync_prefer_dark);
+                                let _ = peek_wv.set_background_color(tab_bg);
+                            }
                             bw.last_backdrop_sig = Some(sig);
                         }
                     }
@@ -1579,6 +1638,20 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     bw.pool.prune_closed_tabs(&current_tabs);
                     bw.tab_previews
                         .retain(|tid, _| current_tabs.iter().any(|t| t.id == *tid));
+                    let closed_auto_ids: Vec<usize> = bw
+                        .auto_reload_tabs
+                        .keys()
+                        .copied()
+                        .filter(|tid| !current_tabs.iter().any(|t| t.id == *tid))
+                        .collect();
+                    if !closed_auto_ids.is_empty() {
+                        for tid in closed_auto_ids {
+                            bw.auto_reload_tabs.remove(&tid);
+                            reveal_scheduler.cancel_auto_reload(win_id, tid);
+                        }
+                        #[cfg(target_os = "windows")]
+                        bw.sync_auto_reload_hud_state(&bridge_tok_js);
+                    }
                     #[cfg(target_os = "windows")]
                     if let Some(sid) = bw.split_tab_id {
                         if !current_tabs.iter().any(|t| t.id == sid) || sid == bw.active_tab_id {
@@ -1705,6 +1778,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     };
                     let site_zoom = effective_zoom_for_url(&state_for_event.lock_safe(), &url);
                     bw.pool.set_zoom_if_changed(tab_id, site_zoom);
+                    #[cfg(target_os = "windows")]
+                    if tab_id == bw.active_tab_id && bw.responsive.active && bw.responsive.dual_view {
+                        bw.sync_responsive_companion(
+                            &mut web_context,
+                            &state_for_event,
+                            &event_proxy_for_run,
+                        );
+                    }
                     if let Some(wv) = bw.pool.get_webview(tab_id) {
                         set_webview_os_muted(wv, is_tab_muted);
                         let mut script = String::new();
@@ -2317,12 +2398,15 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 
                     if let Some(sid) = target_sid {
                         if !bw.pool.contains(sid) {
-                            let tab_url = bw.tab_manager.lock_safe().url_and_scroll_for(sid).0;
+                            let (tab_url, split_container) = {
+                                let tm = bw.tab_manager.lock_safe();
+                                (tm.url_and_scroll_for(sid).0, tm.tab_container(sid))
+                            };
                             let phys = to_webview_url(&tab_url);
                             let (_, right_b) = bw.split_pane_bounds();
                             if let Ok(new_tv) = build_tab_webview(
                                 &bw.window,
-                                &mut web_context,
+                                web_context.for_container(&split_container),
                                 TabLaunch {
                                     win_id: bw.win_id,
                                     tab_id: sid,
@@ -2789,15 +2873,27 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 }
             }
             Event::UserEvent(UserEvent::ExternalLaunch { url }) => {
-                let target_wid = if windows.contains_key(&focused_win_id) {
-                    Some(focused_win_id)
-                } else {
-                    windows.keys().next().copied()
-                };
+                let target_wid = windows
+                    .get(&focused_win_id)
+                    .filter(|bw| bw.app_mode.is_none())
+                    .map(|_| focused_win_id)
+                    .or_else(|| {
+                        windows
+                            .iter()
+                            .find(|(_, bw)| bw.app_mode.is_none())
+                            .map(|(&wid, _)| wid)
+                    })
+                    .or_else(|| {
+                        if windows.contains_key(&focused_win_id) {
+                            Some(focused_win_id)
+                        } else {
+                            windows.keys().next().copied()
+                        }
+                    });
                 if let Some(actual_wid) = target_wid {
                     if let Some(bw) = windows.get_mut(&actual_wid) {
-                        bw.window.set_minimized(false);
-                        bw.window.set_focus();
+                        bw.ensure_visible_from_tray();
+                        focused_win_id = actual_wid;
                         if let Some(open_url) = url {
                             let (new_id, nav_url) = bw.tab_manager.lock_safe().new_tab(&open_url);
                             perform_switch_tab(
@@ -2846,14 +2942,23 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             bw.hud_has_overlay = false;
                             bw.recompute_dual_layout();
                         } else {
-                            let active_url = bw
-                                .tab_manager
-                                .lock_safe()
-                                .url_and_scroll_for(bw.active_tab_id)
-                                .0;
-                            let st = state_for_event.lock_safe();
-                            bw.hud_inset = estimate_initial_inset(&st, &active_url, false);
-                            drop(st);
+                            if bw.app_mode.is_some() {
+                                bw.hud_inset = HudInsetLogical {
+                                    top: 36.0,
+                                    left: 0.0,
+                                    right: 0.0,
+                                    bottom: 0.0,
+                                };
+                            } else {
+                                let active_url = bw
+                                    .tab_manager
+                                    .lock_safe()
+                                    .url_and_scroll_for(bw.active_tab_id)
+                                    .0;
+                                let st = state_for_event.lock_safe();
+                                bw.hud_inset = estimate_initial_inset(&st, &active_url, false);
+                                drop(st);
+                            }
                             bw.hud_layout_synced = false;
                             bw.recompute_dual_layout();
                         }
@@ -3552,14 +3657,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     #[cfg(target_os = "windows")]
                     {
                         if let Some(fg) = bw.pool.get_webview(bw.active_tab_id) {
-                            adblock::hard_reload_windows_webview(
+                            cdp::hard_reload_windows_webview(
                                 fg,
                                 clear_site_data,
                                 Some(&active_url),
                             );
                         }
                         if let Some(ref comp) = bw.responsive_companion_webview {
-                            adblock::hard_reload_windows_webview(
+                            cdp::hard_reload_windows_webview(
                                 comp,
                                 clear_site_data,
                                 Some(&active_url),
@@ -3947,7 +4052,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         let item = st.userdata.upsert_web_app(&name, &url, String::new());
                         (zh, prof, item)
                     };
-                    if let Some(mut app) = installed {
+                    if let Some((mut app, prev_name)) = installed {
+                        if let Some(old_name) = prev_name {
+                            webapps::remove_webapp_shortcuts(&old_name, "");
+                        }
                         let ico_path = crate::config::UserData::web_apps_icons_dir()
                             .join(format!("{}.ico", app.id));
                         if webapps::write_webapp_ico(
@@ -3998,9 +4106,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         .find(|(_, bw)| bw.app_mode.as_ref().is_some_and(|a| a.id == id))
                         .map(|(&wid, _)| wid);
                     if let Some(wid) = existing_wid {
-                        if let Some(bw) = windows.get(&wid) {
-                            bw.window.set_minimized(false);
-                            bw.window.set_focus();
+                        if let Some(bw) = windows.get_mut(&wid) {
+                            bw.ensure_visible_from_tray();
                             focused_win_id = wid;
                         }
                     } else if let Some(app) = state_for_event.lock_safe().userdata.find_web_app(&id) {
@@ -4011,6 +4118,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             new_wid,
                             false,
                             Some(app.url.clone()),
+                            None,
                             false,
                             Some(app),
                             cascade,
@@ -4049,14 +4157,35 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         .collect();
                     for wid in app_wids {
                         if windows.len() > 1 {
-                            if let Some(bw) = windows.remove(&wid) {
-                                win_by_tao_id.remove(&bw.window.id());
-                            }
+                            close_browser_window(
+                                wid,
+                                &mut windows,
+                                &mut win_by_tao_id,
+                                &mut focused_win_id,
+                                control_flow,
+                            );
                         } else if let Some(bw) = windows.get_mut(&wid) {
                             bw.app_mode = None;
                             bw.window.set_title("Fynexo");
+                            bw.window
+                                .set_window_icon(os_integration::create_app_window_icon());
+                            bw.tab_manager
+                                .lock_safe()
+                                .set_persist_session(!bw.incognito_window);
                             #[cfg(target_os = "windows")]
-                            bw.sync_app_mode_hud_state(&bridge_tok_js);
+                            {
+                                let active_url = bw
+                                    .tab_manager
+                                    .lock_safe()
+                                    .url_and_scroll_for(bw.active_tab_id)
+                                    .0;
+                                let st = state_for_event.lock_safe();
+                                bw.hud_inset = estimate_initial_inset(&st, &active_url, false);
+                                drop(st);
+                                bw.hud_layout_synced = false;
+                                bw.recompute_dual_layout();
+                                bw.sync_app_mode_hud_state(&bridge_tok_js);
+                            }
                         }
                     }
                     let _ = event_proxy_for_run.send_event(UserEvent::SyncConfig);
@@ -4134,8 +4263,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             &reveal_scheduler,
                             &bridge_tok_js,
                         );
-                        bw.window.set_minimized(false);
-                        bw.window.set_focus();
+                        bw.ensure_visible_from_tray();
                         focused_win_id = rwid;
                         let _ = event_proxy_for_run.send_event(UserEvent::SyncTabs(rwid));
                     }
@@ -4149,6 +4277,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             new_wid,
                             false,
                             Some(target_url),
+                            None,
                             false,
                             None,
                             cascade,
@@ -4194,6 +4323,16 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     };
                     bw.window_opacity = clamped;
                     os_integration::set_window_opacity(&bw.window, clamped);
+                    if clamped >= 0.99 {
+                        let (bd, dark) = {
+                            let st = state_for_event.lock_safe();
+                            (
+                                st.styles.tokens.window_backdrop.clone(),
+                                st.prefers_dark_color_scheme(),
+                            )
+                        };
+                        os_integration::apply_window_backdrop(&bw.window, &bd, dark);
+                    }
                     #[cfg(target_os = "windows")]
                     bw.sync_window_pin_hud_state(&bridge_tok_js);
                 }
@@ -4225,12 +4364,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             }
             Event::UserEvent(UserEvent::RestoreFromTray(win_id)) => {
                 if let Some(bw) = windows.get_mut(&win_id) {
-                    if let Some(handle) = bw.tray_handle.take() {
-                        handle.dismiss();
-                    }
-                    bw.window.set_visible(true);
-                    bw.window.set_minimized(false);
-                    bw.window.set_focus();
+                    bw.ensure_visible_from_tray();
                     focused_win_id = win_id;
                 }
             }
@@ -4239,18 +4373,25 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 if security::is_safe_external_http_url(&url) {
                     if let Some(bw) = windows.get_mut(&win_id) {
                         let bounds = bw.peek_card_bounds();
-                        if let Some(ref existing) = bw.peek_webview {
-                            sync_webview_bounds_rect(existing, bounds);
-                            let _ = existing.load_url(&url);
-                            let _ = existing.set_visible(true);
-                            place_behind_hud(existing, &bw.hud_webview);
-                            bring_hud_to_top(&bw.hud_webview);
-                            bw.peek_url = url;
-                        } else if let Ok(wv) = webview::build_responsive_companion_webview(
+                        let (tab_incog, tab_container) = {
+                            let tm = bw.tab_manager.lock_safe();
+                            (
+                                bw.incognito_window
+                                    || tm.is_incognito()
+                                    || tm.is_tab_private_ephemeral(bw.active_tab_id),
+                                tm.tab_container(bw.active_tab_id),
+                            )
+                        };
+                        // Recreate peek WebView so incognito/container isolation always matches the active tab.
+                        bw.peek_webview = None;
+                        if let Ok(wv) = webview::build_responsive_companion_webview(
                             &bw.window,
-                            &mut web_context,
+                            web_context.for_container(&tab_container),
+                            win_id,
                             &url,
                             bounds,
+                            tab_incog,
+                            true,
                             &state_for_event,
                             &event_proxy_for_run,
                         ) {
@@ -4264,6 +4405,34 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 }
                 #[cfg(not(target_os = "windows"))]
                 let _ = (win_id, url);
+            }
+            Event::UserEvent(UserEvent::UpdatePeekUrl { win_id, url }) => {
+                #[cfg(target_os = "windows")]
+                if let Some(bw) = windows.get_mut(&win_id) {
+                    if bw.peek_webview.is_some()
+                        && security::is_safe_external_http_url(&url)
+                        && bw.peek_url != url
+                    {
+                        bw.peek_url = url;
+                        bw.sync_link_peek_hud_state(&bridge_tok_js);
+                    }
+                }
+                #[cfg(not(target_os = "windows"))]
+                let _ = (win_id, url);
+            }
+            Event::UserEvent(UserEvent::ClearLocalCertExceptions) => {
+                #[cfg(target_os = "windows")]
+                for bw in windows.values() {
+                    for wv in bw.pool.all_webviews() {
+                        cdp::clear_windows_local_cert_exceptions(wv);
+                    }
+                    if let Some(ref comp_wv) = bw.responsive_companion_webview {
+                        cdp::clear_windows_local_cert_exceptions(comp_wv);
+                    }
+                    if let Some(ref peek_wv) = bw.peek_webview {
+                        cdp::clear_windows_local_cert_exceptions(peek_wv);
+                    }
+                }
             }
             Event::UserEvent(UserEvent::CloseLinkPeek(win_id)) => {
                 #[cfg(target_os = "windows")]
@@ -4311,6 +4480,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     let zh = crate::util::is_zh_lang(&state_for_event.lock_safe().config.language);
                     if interval_secs == 0 {
                         bw.auto_reload_tabs.remove(&tab_id);
+                        reveal_scheduler.cancel_auto_reload(win_id, tab_id);
                         let _ = event_proxy_for_run.send_event(UserEvent::Toast(if zh {
                             "已关闭标签页自动刷新".to_string()
                         } else {
@@ -4321,15 +4491,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         bw.auto_reload_gen = bw.auto_reload_gen.wrapping_add(1);
                         let gen = bw.auto_reload_gen;
                         bw.auto_reload_tabs.insert(tab_id, (clamped, gen));
-                        let proxy_bg = event_proxy_for_run.clone();
-                        std::thread::spawn(move || {
-                            std::thread::sleep(std::time::Duration::from_secs(clamped));
-                            let _ = proxy_bg.send_event(UserEvent::TickAutoReload {
-                                win_id,
-                                tab_id,
-                                gen,
-                            });
-                        });
+                        reveal_scheduler.schedule_auto_reload(
+                            win_id,
+                            tab_id,
+                            gen,
+                            std::time::Duration::from_secs(clamped),
+                        );
                         let _ = event_proxy_for_run.send_event(UserEvent::Toast(if zh {
                             format!("已开启每 {} 秒自动刷新", clamped)
                         } else {
@@ -4356,17 +4523,15 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         if let Some(wv) = bw.pool.get_webview(tab_id) {
                             let _ = wv.reload();
                         }
-                        let proxy_bg = event_proxy_for_run.clone();
-                        std::thread::spawn(move || {
-                            std::thread::sleep(std::time::Duration::from_secs(secs));
-                            let _ = proxy_bg.send_event(UserEvent::TickAutoReload {
-                                win_id,
-                                tab_id,
-                                gen,
-                            });
-                        });
+                        reveal_scheduler.schedule_auto_reload(
+                            win_id,
+                            tab_id,
+                            gen,
+                            std::time::Duration::from_secs(secs),
+                        );
                     } else if entry_opt.is_some_and(|(_, cur_gen)| cur_gen == gen) {
                         bw.auto_reload_tabs.remove(&tab_id);
+                        reveal_scheduler.cancel_auto_reload(win_id, tab_id);
                         #[cfg(target_os = "windows")]
                         bw.sync_auto_reload_hud_state(&bridge_tok_js);
                     }
@@ -4809,7 +4974,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     for wid in win_ids {
                         if let Some(bw) = windows.get_mut(&wid) {
                             let tabs = bw.tab_manager.lock_safe().tabs.clone();
-                            let slept = bw.pool.sleep_idle_tabs(&tabs, bw.active_tab_id, timeout);
+                            let protected: HashSet<usize> =
+                                bw.auto_reload_tabs.keys().copied().collect();
+                            let slept =
+                                bw.pool
+                                    .sleep_idle_tabs(&tabs, bw.active_tab_id, timeout, &protected);
                             if slept > 0 {
                                 any_slept = true;
                                 let live_ids = bw.pool.live_ids();
@@ -5159,7 +5328,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     match p_builder.build(event_loop_target) {
                         Ok(p_win) => match build_extension_popup_webview(
                             &p_win,
-                            &mut web_context,
+                            &mut web_context.default,
                             &popup_url,
                             &state_for_event,
                             &event_proxy_for_run,
@@ -5281,6 +5450,16 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             #[cfg(target_os = "windows")]
                             {
                                 bw.recompute_dual_layout();
+                                if bw.responsive.active
+                                    && bw.responsive.dual_view
+                                    && bw.responsive_companion_webview.is_none()
+                                {
+                                    bw.sync_responsive_companion(
+                                        &mut web_context,
+                                        &state_for_event,
+                                        &event_proxy_for_run,
+                                    );
+                                }
                             }
                             #[cfg(not(target_os = "windows"))]
                             {
@@ -5326,6 +5505,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             let _ = bw.hud_webview.controller().NotifyParentWindowPositionChanged();
                             if let Some(ref dt_wv) = bw.devtools_webview {
                                 let _ = dt_wv.controller().NotifyParentWindowPositionChanged();
+                            }
+                            if let Some(ref comp_wv) = bw.responsive_companion_webview {
+                                let _ = comp_wv.controller().NotifyParentWindowPositionChanged();
+                            }
+                            if let Some(ref peek_wv) = bw.peek_webview {
+                                let _ = peek_wv.controller().NotifyParentWindowPositionChanged();
                             }
                         }
                         bw.pool.notify_parent_moved();
@@ -5400,6 +5585,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                     adblock::apply_windows_color_scheme(dt_wv, focus_prefer_dark);
                                     let _ = dt_wv.set_background_color(tab_bg);
                                 }
+                                if let Some(ref comp_wv) = b.responsive_companion_webview {
+                                    adblock::apply_windows_color_scheme(comp_wv, focus_prefer_dark);
+                                    let _ = comp_wv.set_background_color(tab_bg);
+                                }
+                                if let Some(ref peek_wv) = b.peek_webview {
+                                    adblock::apply_windows_color_scheme(peek_wv, focus_prefer_dark);
+                                    let _ = peek_wv.set_background_color(tab_bg);
+                                }
                             }
                             let (hud_json_res, page_json_res, zoom_f) = {
                                 let st = state_for_event.lock_safe();
@@ -5408,18 +5601,22 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                     adblock::sync_windows_custom_filters(wv, &st.adblock);
                                 }
                                 (
-                                    serialize_runtime_for_win(&st, "fynexo://settings", b.incognito_window),
+                                    serialize_hud_for_win(&st, b.incognito_window),
                                     serialize_runtime_for_win(&st, &aurl, b.incognito_window),
                                     effective_zoom_for_url(&st, &aurl),
                                 )
                             };
                             #[cfg(target_os = "windows")]
                             if let Ok(hjson) = hud_json_res {
-                                let hscript = format!(
-                                    "window.__fynexo_set_runtime__ && window.__fynexo_set_runtime__({}, {});",
-                                    hjson, bridge_tok_js
-                                );
-                                let _ = b.hud_webview.evaluate_script(&hscript);
+                                let h = crate::util::fnv1a_hash64(hjson.as_bytes());
+                                if h != b.last_hud_runtime_hash {
+                                    let hscript = format!(
+                                        "window.__fynexo_set_runtime__ && window.__fynexo_set_runtime__({}, {});",
+                                        hjson, bridge_tok_js
+                                    );
+                                    let _ = b.hud_webview.evaluate_script(&hscript);
+                                    b.last_hud_runtime_hash = h;
+                                }
                             }
                             #[cfg(not(target_os = "windows"))]
                             let _ = hud_json_res;
@@ -5570,7 +5767,7 @@ fn perform_switch_tab(
     bw: &mut BrowserWindow,
     id: usize,
     url: &str,
-    web_context: &mut WebContext,
+    web_context: &mut WebContexts,
     app_state: &Arc<Mutex<AppState>>,
     reveal_scheduler: &RevealScheduler,
     bridge_tok_js: &str,
@@ -5823,14 +6020,7 @@ fn perform_switch_tab(
             let _ = tv.webview.load_url(&target);
             bw.pool.insert_live(id, tv);
         } else {
-            let effective_ctx: &mut WebContext = if tab_container.is_empty() {
-                web_context
-            } else {
-                let c_dir = data_dir().join("containers").join(&tab_container);
-                bw.container_contexts
-                    .entry(tab_container.clone())
-                    .or_insert_with(|| WebContext::new(Some(c_dir)))
-            };
+            let effective_ctx = web_context.for_container(&tab_container);
             match build_tab_webview(
                 &bw.window,
                 effective_ctx,
@@ -5931,24 +6121,23 @@ fn perform_switch_tab(
 }
 
 fn apply_pool_policy(bw: &mut BrowserWindow, app_state: &Arc<Mutex<AppState>>) {
-    let (limits, eff, auto_trim) = {
+    let (limits, eff) = {
         let st = app_state.lock_safe();
-        (
-            st.config.tab_cache_limits(),
-            st.config.efficiency_mode,
-            st.config.auto_trim_ram,
-        )
+        (st.config.tab_cache_limits(), st.config.efficiency_mode)
     };
     let tabs = bw.tab_manager.lock_safe().tabs.clone();
-    let evicted =
-        bw.pool
-            .evict_excess_normal_tabs(&tabs, bw.active_tab_id, limits.max_cached_normal);
+    let protected: HashSet<usize> = bw.auto_reload_tabs.keys().copied().collect();
+    let _ = bw.pool.evict_excess_normal_tabs(
+        &tabs,
+        bw.active_tab_id,
+        limits.max_cached_normal,
+        &protected,
+    );
     bw.pool
         .apply_memory_tiers(bw.active_tab_id, limits.hot_normal_count, eff);
     let live_ids = bw.pool.live_ids();
     bw.loading_tabs.retain(|tid| live_ids.contains(tid));
     bw.tab_manager.lock_safe().sync_suspended_flags(&live_ids);
-    let _ = (evicted, auto_trim);
 }
 
 #[cfg(target_os = "windows")]
@@ -6227,51 +6416,7 @@ fn serialize_hud_for_win(
     state: &AppState,
     win_incognito: bool,
 ) -> Result<String, serde_json::Error> {
-    if win_incognito && !state.config.incognito {
-        let mut cfg = state.config.redacted_for_external();
-        cfg.incognito = true;
-        let active_theme = state
-            .resolve_active_theme_ref()
-            .cloned()
-            .unwrap_or_default();
-        let enabled_rules: Vec<&crate::config::SiteRule> =
-            state.site_rules.iter().filter(|r| r.enabled).collect();
-        let history_slice = &state.userdata.history[..state.userdata.history.len().min(25)];
-        let searches_slice =
-            &state.userdata.recent_searches[..state.userdata.recent_searches.len().min(20)];
-        let chrome_extensions: Vec<crate::chrome_ext::HudChromeExtension> = state
-            .chrome_extensions
-            .iter()
-            .map(crate::chrome_ext::HudChromeExtension::from)
-            .collect();
-        let ui_downloads = state.downloads_for_ui();
-        let slim = crate::config::HudBootPayload {
-            config: &cfg,
-            styles: &state.styles,
-            active_theme: &active_theme,
-            keybinds: &state.keybinds,
-            enabled_rules,
-            bookmarks: &state.userdata.bookmarks,
-            history: history_slice,
-            recent_searches: searches_slice,
-            tabs: None,
-            mode_themes: crate::config::collect_mode_themes(&cfg, &state.themes),
-            downloads: &ui_downloads[..ui_downloads.len().min(30)],
-            chrome_extensions,
-            chrome_ext_engine_active: state.boot_chrome_ext_enabled,
-            site_permissions: &state.site_permissions.origins,
-            profiles: &state.profiles,
-            active_profile_id: &state.active_profile_id,
-            shared_tabs: &state.userdata.shared_tabs,
-            reading_list: &state.userdata.reading_list,
-            web_apps: &state.userdata.web_apps,
-            adblock_whitelist: &state.adblock.whitelisted_domains,
-            site_blacklist: &state.adblock.site_blacklist,
-        };
-        serde_json::to_string(&slim)
-    } else {
-        state.hud_json_with_tabs(None)
-    }
+    state.hud_json_with_overrides(None, win_incognito && !state.config.incognito)
 }
 
 /// Only send full `RuntimePayload` to internal Fynexo pages; external websites receive stripped `HudBootPayload`.
@@ -6292,16 +6437,16 @@ fn serialize_runtime_for_win(
         }
         serde_json::to_string(&p)
     } else if win_incognito && !state.config.incognito {
-        let mut cfg = state.config.redacted_for_external();
-        cfg.incognito = true;
-        let active_theme = state
-            .resolve_active_theme_ref()
-            .cloned()
-            .unwrap_or_default();
-        let enabled_rules: Vec<&crate::config::SiteRule> =
-            state.site_rules.iter().filter(|r| r.enabled).collect();
         #[cfg(target_os = "windows")]
         {
+            let mut cfg = state.config.redacted_for_external();
+            cfg.incognito = true;
+            let active_theme = state
+                .resolve_active_theme_ref()
+                .cloned()
+                .unwrap_or_default();
+            let enabled_rules: Vec<&crate::config::SiteRule> =
+                state.site_rules.iter().filter(|r| r.enabled).collect();
             let slim = crate::config::ContentBootPayload {
                 config: &cfg,
                 active_theme: &active_theme,
@@ -6318,38 +6463,7 @@ fn serialize_runtime_for_win(
         }
         #[cfg(not(target_os = "windows"))]
         {
-            let history_slice = &state.userdata.history[..state.userdata.history.len().min(25)];
-            let searches_slice =
-                &state.userdata.recent_searches[..state.userdata.recent_searches.len().min(20)];
-            let chrome_extensions: Vec<HudChromeExtension> = state
-                .chrome_extensions
-                .iter()
-                .map(HudChromeExtension::from)
-                .collect();
-            let ui_downloads = state.downloads_for_ui();
-            let slim = crate::config::HudBootPayload {
-                config: &cfg,
-                styles: &state.styles,
-                active_theme: &active_theme,
-                keybinds: &state.keybinds,
-                enabled_rules,
-                bookmarks: &state.userdata.bookmarks,
-                history: history_slice,
-                recent_searches: searches_slice,
-                tabs: None,
-                mode_themes: crate::config::collect_mode_themes(&cfg, &state.themes),
-                downloads: &ui_downloads,
-                chrome_extensions,
-                chrome_ext_engine_active: state.boot_chrome_ext_enabled,
-                site_permissions: &state.site_permissions.origins,
-                profiles: &state.profiles,
-                active_profile_id: &state.active_profile_id,
-                shared_tabs: &state.userdata.shared_tabs,
-                reading_list: &state.userdata.reading_list,
-                adblock_whitelist: &state.adblock.whitelisted_domains,
-                site_blacklist: &state.adblock.site_blacklist,
-            };
-            serde_json::to_string(&slim)
+            state.hud_json_with_overrides(None, true)
         }
     } else {
         #[cfg(target_os = "windows")]

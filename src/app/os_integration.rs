@@ -219,6 +219,7 @@ pub fn start_single_instance_listener(profile_id: &str, proxy: EventLoopProxy<Us
             const PIPE_TYPE_BYTE: u32 = 0x0000_0000;
             const PIPE_READMODE_BYTE: u32 = 0x0000_0000;
             const PIPE_WAIT: u32 = 0x0000_0000;
+            const PIPE_REJECT_REMOTE_CLIENTS: u32 = 0x0000_0008;
             const ERROR_PIPE_CONNECTED: u32 = 535;
 
             let name_w: Vec<u16> = pipe_name
@@ -226,22 +227,28 @@ pub fn start_single_instance_listener(profile_id: &str, proxy: EventLoopProxy<Us
                 .chain(std::iter::once(0))
                 .collect();
 
+            let mut handle = INVALID_HANDLE_VALUE;
             loop {
-                let handle = unsafe {
-                    CreateNamedPipeW(
-                        name_w.as_ptr(),
-                        PIPE_ACCESS_INBOUND,
-                        PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
-                        8,
-                        0,
-                        4096,
-                        0,
-                        std::ptr::null_mut(),
-                    )
-                };
                 if handle == INVALID_HANDLE_VALUE {
-                    std::thread::sleep(std::time::Duration::from_millis(500));
-                    continue;
+                    handle = unsafe {
+                        CreateNamedPipeW(
+                            name_w.as_ptr(),
+                            PIPE_ACCESS_INBOUND,
+                            PIPE_TYPE_BYTE
+                                | PIPE_READMODE_BYTE
+                                | PIPE_WAIT
+                                | PIPE_REJECT_REMOTE_CLIENTS,
+                            8,
+                            0,
+                            4096,
+                            0,
+                            std::ptr::null_mut(),
+                        )
+                    };
+                    if handle == INVALID_HANDLE_VALUE {
+                        std::thread::sleep(std::time::Duration::from_millis(500));
+                        continue;
+                    }
                 }
 
                 let connected = unsafe {
@@ -281,9 +288,12 @@ pub fn start_single_instance_listener(profile_id: &str, proxy: EventLoopProxy<Us
                     unsafe {
                         DisconnectNamedPipe(handle);
                     }
-                }
-                unsafe {
-                    CloseHandle(handle);
+                } else {
+                    unsafe {
+                        CloseHandle(handle);
+                    }
+                    handle = INVALID_HANDLE_VALUE;
+                    std::thread::sleep(std::time::Duration::from_millis(100));
                 }
             }
         });
@@ -727,6 +737,9 @@ pub fn system_prefers_dark_mode() -> bool {
 pub fn set_window_opacity(window: &tao::window::Window, opacity: f64) {
     use tao::platform::windows::WindowExtWindows;
     use windows::Win32::Foundation::{COLORREF, HWND};
+    use windows::Win32::Graphics::Gdi::{
+        RedrawWindow, RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{
         GetWindowLongW, SetLayeredWindowAttributes, SetWindowLongW, GWL_EXSTYLE, LWA_ALPHA,
         WS_EX_LAYERED,
@@ -742,6 +755,12 @@ pub fn set_window_opacity(window: &tao::window::Window, opacity: f64) {
         if clamped >= 0.99 {
             if (ex & (WS_EX_LAYERED.0 as i32)) != 0 {
                 let _ = SetWindowLongW(hwnd, GWL_EXSTYLE, ex & !(WS_EX_LAYERED.0 as i32));
+                let _ = RedrawWindow(
+                    Some(hwnd),
+                    None,
+                    None,
+                    RDW_ERASE | RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN,
+                );
             }
         } else {
             if (ex & (WS_EX_LAYERED.0 as i32)) == 0 {
@@ -759,22 +778,37 @@ pub fn set_window_opacity(_window: &tao::window::Window, _opacity: f64) {}
 /// Handle to a native Windows notification-area tray icon running on a lightweight message thread.
 pub struct TrayIconHandle {
     #[cfg(target_os = "windows")]
-    hwnd: isize,
+    hwnd: std::sync::Arc<std::sync::atomic::AtomicIsize>,
+    #[cfg(target_os = "windows")]
+    thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl TrayIconHandle {
-    pub fn dismiss(&self) {
+    pub fn dismiss(mut self) {
+        self.dismiss_inner();
+    }
+
+    fn dismiss_inner(&mut self) {
         #[cfg(target_os = "windows")]
-        if self.hwnd != 0 {
-            use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-            use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
-            unsafe {
-                let _ = PostMessageW(
-                    Some(HWND(self.hwnd as *mut core::ffi::c_void)),
-                    WM_CLOSE,
-                    WPARAM(0),
-                    LPARAM(0),
-                );
+        {
+            use std::sync::atomic::Ordering;
+            let raw = self.hwnd.swap(0, Ordering::AcqRel);
+            if raw != 0 {
+                use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+                use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+                unsafe {
+                    let _ = PostMessageW(
+                        Some(HWND(raw as *mut core::ffi::c_void)),
+                        WM_CLOSE,
+                        WPARAM(0),
+                        LPARAM(0),
+                    );
+                }
+            }
+            if let Some(handle) = self.thread.take() {
+                if handle.thread().id() != std::thread::current().id() {
+                    let _ = handle.join();
+                }
             }
         }
     }
@@ -782,7 +816,45 @@ impl TrayIconHandle {
 
 impl Drop for TrayIconHandle {
     fn drop(&mut self) {
-        self.dismiss();
+        self.dismiss_inner();
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn create_fynexo_tray_hicon() -> Option<windows::Win32::UI::WindowsAndMessaging::HICON> {
+    use windows::Win32::UI::WindowsAndMessaging::CreateIcon;
+    let size = 32u32;
+    let rgba = render_app_icon_rgba(size);
+    let mut bgra = Vec::with_capacity(rgba.len());
+    let row_mask_bytes = ((size + 31) / 32 * 4) as usize;
+    let mut and_mask = vec![0u8; row_mask_bytes * size as usize];
+    for y in 0..size {
+        for x in 0..size {
+            let i = ((y * size + x) * 4) as usize;
+            let r = rgba[i];
+            let g = rgba[i + 1];
+            let b = rgba[i + 2];
+            let a = rgba[i + 3];
+            bgra.push(b);
+            bgra.push(g);
+            bgra.push(r);
+            bgra.push(a);
+            if a < 128 {
+                and_mask[(y as usize) * row_mask_bytes + (x as usize) / 8] |= 1 << (7 - (x % 8));
+            }
+        }
+    }
+    unsafe {
+        CreateIcon(
+            None,
+            size as i32,
+            size as i32,
+            1,
+            32,
+            and_mask.as_ptr(),
+            bgra.as_ptr(),
+        )
+        .ok()
     }
 }
 
@@ -792,17 +864,20 @@ pub fn show_window_tray_icon(
     tooltip: &str,
     proxy: EventLoopProxy<UserEvent>,
 ) -> Option<TrayIconHandle> {
-    use std::sync::mpsc;
+    use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+    use std::sync::{mpsc, Arc};
     use windows::core::{w, PCWSTR};
     use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::Shell::{
         Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
-        GetWindowLongPtrW, LoadIconW, PostQuitMessage, RegisterClassW, SetWindowLongPtrW,
-        GWLP_USERDATA, IDI_APPLICATION, MSG, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CLOSE,
-        WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP, WNDCLASSW,
+        CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyWindow, DispatchMessageW,
+        GetMessageW, GetWindowLongPtrW, LoadIconW, PostQuitMessage, RegisterClassW,
+        SetWindowLongPtrW, GWLP_USERDATA, HICON, IDI_APPLICATION, MSG, WINDOW_EX_STYLE,
+        WINDOW_STYLE, WM_APP, WM_CLOSE, WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP,
+        WNDCLASSW,
     };
 
     const WM_TRAY_CB: u32 = WM_APP + 101;
@@ -811,6 +886,8 @@ pub fn show_window_tray_icon(
         win_id: usize,
         proxy: EventLoopProxy<UserEvent>,
         nid: NOTIFYICONDATAW,
+        hwnd_slot: Arc<AtomicIsize>,
+        owned_icon: Option<HICON>,
     }
 
     unsafe extern "system" fn tray_wnd_proc(
@@ -825,6 +902,7 @@ pub fn show_window_tray_icon(
                 let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut TrayCtx;
                 if !ptr.is_null() {
                     let ctx = &*ptr;
+                    ctx.hwnd_slot.store(0, Ordering::Release);
                     let _ = ctx.proxy.send_event(UserEvent::RestoreFromTray(ctx.win_id));
                 }
                 let _ = DestroyWindow(hwnd);
@@ -838,7 +916,11 @@ pub fn show_window_tray_icon(
             if !ptr.is_null() {
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
                 let ctx = Box::from_raw(ptr);
+                ctx.hwnd_slot.store(0, Ordering::Release);
                 let _ = Shell_NotifyIconW(NIM_DELETE, &ctx.nid);
+                if let Some(hicon) = ctx.owned_icon {
+                    let _ = DestroyIcon(hicon);
+                }
             }
             PostQuitMessage(0);
             return LRESULT(0);
@@ -847,14 +929,22 @@ pub fn show_window_tray_icon(
     }
 
     let tip = tooltip.trim().to_string();
-    let (tx, rx) = mpsc::channel::<isize>();
-    let _ = std::thread::Builder::new()
+    let hwnd_slot = Arc::new(AtomicIsize::new(0));
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let slot_bg = Arc::clone(&hwnd_slot);
+    let cancel_bg = Arc::clone(&cancelled);
+    let (tx, rx) = mpsc::channel::<bool>();
+
+    let join = std::thread::Builder::new()
         .name(format!("fynexo-tray-{}", win_id))
         .spawn(move || unsafe {
+            let hinst = GetModuleHandleW(None)
+                .map(|h| HINSTANCE(h.0))
+                .unwrap_or_else(|_| HINSTANCE(std::ptr::null_mut()));
             let class_name = w!("FynexoTrayHelperWnd");
             let wc = WNDCLASSW {
                 lpfnWndProc: Some(tray_wnd_proc),
-                hInstance: HINSTANCE(std::ptr::null_mut()),
+                hInstance: hinst,
                 lpszClassName: class_name,
                 ..Default::default()
             };
@@ -871,12 +961,22 @@ pub fn show_window_tray_icon(
                 0,
                 None,
                 None,
-                None,
+                Some(hinst),
                 None,
             ) else {
-                let _ = tx.send(0);
+                let _ = tx.send(false);
                 return;
             };
+
+            if cancel_bg.load(Ordering::Acquire) {
+                let _ = DestroyWindow(hwnd);
+                return;
+            }
+
+            let owned_icon = create_fynexo_tray_hicon();
+            let hicon = owned_icon
+                .or_else(|| LoadIconW(None, IDI_APPLICATION).ok())
+                .unwrap_or_default();
 
             let mut nid = NOTIFYICONDATAW {
                 cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
@@ -884,28 +984,58 @@ pub fn show_window_tray_icon(
                 uID: (win_id as u32).wrapping_add(1000),
                 uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP,
                 uCallbackMessage: WM_TRAY_CB,
-                hIcon: LoadIconW(None, IDI_APPLICATION).unwrap_or_default(),
+                hIcon: hicon,
                 ..Default::default()
             };
             let tip_utf16: Vec<u16> = tip.encode_utf16().take(126).collect();
             for (i, ch) in tip_utf16.into_iter().enumerate() {
                 nid.szTip[i] = ch;
             }
-            let _ = Shell_NotifyIconW(NIM_ADD, &nid);
+            if !Shell_NotifyIconW(NIM_ADD, &nid).as_bool() {
+                if let Some(ic) = owned_icon {
+                    let _ = DestroyIcon(ic);
+                }
+                let _ = DestroyWindow(hwnd);
+                let _ = tx.send(false);
+                return;
+            }
 
-            let ctx = Box::new(TrayCtx { win_id, proxy, nid });
+            let ctx = Box::new(TrayCtx {
+                win_id,
+                proxy,
+                nid,
+                hwnd_slot: Arc::clone(&slot_bg),
+                owned_icon,
+            });
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(ctx) as isize);
-            let _ = tx.send(hwnd.0 as isize);
+            slot_bg.store(hwnd.0 as isize, Ordering::Release);
+            let _ = tx.send(true);
+
+            if cancel_bg.load(Ordering::Acquire) {
+                let _ = DestroyWindow(hwnd);
+            }
 
             let mut msg = MSG::default();
             while GetMessageW(&mut msg, None, 0, 0).as_bool() {
                 DispatchMessageW(&msg);
             }
-        });
+        })
+        .ok()?;
 
     match rx.recv_timeout(std::time::Duration::from_millis(800)) {
-        Ok(h) if h != 0 => Some(TrayIconHandle { hwnd: h }),
-        _ => None,
+        Ok(true) => Some(TrayIconHandle {
+            hwnd: hwnd_slot,
+            thread: Some(join),
+        }),
+        _ => {
+            cancelled.store(true, Ordering::Release);
+            let mut tmp = TrayIconHandle {
+                hwnd: hwnd_slot,
+                thread: Some(join),
+            };
+            tmp.dismiss_inner();
+            None
+        }
     }
 }
 
