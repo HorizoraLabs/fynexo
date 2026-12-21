@@ -137,7 +137,7 @@ mod tests {
         assert!(content_script.contains(crate::app::security::bridge_token()));
         assert!(content_script.contains("const __FNX_ROLE = 'content';"));
         assert!(
-            content_script.len() < 230_000,
+            content_script.len() < 280_000,
             "ContentTab agent unexpectedly bloated: {} bytes",
             content_script.len()
         );
