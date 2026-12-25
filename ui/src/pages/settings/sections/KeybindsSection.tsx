@@ -48,32 +48,188 @@ const KEYBIND_LABELS: Array<{
    scopeZh: string;
    scopeEn: string;
 }> = [
-   { key: 'omnibox', zh: '聚焦地址栏 / 搜索', en: 'Focus Address Bar', scopeZh: '全局顶栏', scopeEn: 'Global Shell' },
-   { key: 'new_tab', zh: '新建标签页', en: 'New Tab', scopeZh: '全局顶栏', scopeEn: 'Global Shell' },
-   { key: 'close_tab', zh: '关闭当前标签页', en: 'Close Active Tab', scopeZh: '当前标签', scopeEn: 'Active Tab' },
-   { key: 'reopen_closed_tab', zh: '恢复最近关闭的标签页', en: 'Reopen Closed Tab', scopeZh: '全局顶栏', scopeEn: 'Global Shell' },
-   { key: 'next_tab', zh: '切换到下一个标签页', en: 'Next Tab', scopeZh: '标签栏', scopeEn: 'Tab Strip' },
-   { key: 'prev_tab', zh: '切换到上一个标签页', en: 'Previous Tab', scopeZh: '标签栏', scopeEn: 'Tab Strip' },
-   { key: 'reload', zh: '刷新当前页面', en: 'Reload Page', scopeZh: '当前视口', scopeEn: 'Viewport' },
-   { key: 'go_back', zh: '后退', en: 'Go Back', scopeZh: '当前视口', scopeEn: 'Viewport' },
-   { key: 'go_forward', zh: '前进', en: 'Go Forward', scopeZh: '当前视口', scopeEn: 'Viewport' },
-   { key: 'toggle_side_panel', zh: '切换侧边栏', en: 'Toggle Side Panel', scopeZh: '全局顶栏', scopeEn: 'Global Shell' },
-   { key: 'pin_tab', zh: '固定 / 取消固定标签', en: 'Pin / Unpin Tab', scopeZh: '当前标签', scopeEn: 'Active Tab' },
-   { key: 'mute_tab', zh: '静音 / 取消静音标签', en: 'Mute / Unmute Tab', scopeZh: '当前标签', scopeEn: 'Active Tab' },
-   { key: 'bookmark_page', zh: '收藏当前页面', en: 'Bookmark Page', scopeZh: '当前标签', scopeEn: 'Active Tab' },
-   { key: 'find_in_page', zh: '页内查找', en: 'Find in Page', scopeZh: '当前视口', scopeEn: 'Viewport' },
-   { key: 'reader_mode', zh: '切换阅读模式', en: 'Toggle Reader Mode', scopeZh: '当前视口', scopeEn: 'Viewport' },
-   { key: 'force_dark', zh: '强制网页深色', en: 'Toggle Force Dark', scopeZh: '当前视口', scopeEn: 'Viewport' },
-   { key: 'devtools', zh: '开发者工具', en: 'Developer Tools', scopeZh: 'WebView2', scopeEn: 'WebView2' },
-   { key: 'dev_drawer', zh: '开发者抽屉', en: 'Developer Drawer', scopeZh: '当前视口', scopeEn: 'Viewport' },
-   { key: 'new_window', zh: '新建窗口', en: 'New Window', scopeZh: '窗口', scopeEn: 'Window' },
-   { key: 'new_incognito_window', zh: '新建无痕窗口', en: 'New InPrivate Window', scopeZh: '窗口', scopeEn: 'Window' },
-   { key: 'boss_key', zh: '老板键（一键隐藏）', en: 'Boss Key (Quick Hide)', scopeZh: '全局顶栏', scopeEn: 'Global Shell' },
-   { key: 'fullscreen', zh: '切换全屏', en: 'Toggle Fullscreen', scopeZh: '窗口', scopeEn: 'Window' },
-   { key: 'preferences', zh: '打开偏好设置', en: 'Open Preferences', scopeZh: '全局顶栏', scopeEn: 'Global Shell' },
-   { key: 'zoom_in', zh: '放大页面', en: 'Zoom In', scopeZh: '当前视口', scopeEn: 'Viewport' },
-   { key: 'zoom_out', zh: '缩小页面', en: 'Zoom Out', scopeZh: '当前视口', scopeEn: 'Viewport' },
-   { key: 'zoom_reset', zh: '重置页面缩放', en: 'Reset Zoom', scopeZh: '当前视口', scopeEn: 'Viewport' },
+   {
+      key: 'omnibox',
+      zh: '聚焦地址栏 / 搜索',
+      en: 'Focus Address Bar',
+      scopeZh: '全局顶栏',
+      scopeEn: 'Global Shell',
+   },
+   {
+      key: 'new_tab',
+      zh: '新建标签页',
+      en: 'New Tab',
+      scopeZh: '全局顶栏',
+      scopeEn: 'Global Shell',
+   },
+   {
+      key: 'close_tab',
+      zh: '关闭当前标签页',
+      en: 'Close Active Tab',
+      scopeZh: '当前标签',
+      scopeEn: 'Active Tab',
+   },
+   {
+      key: 'reopen_closed_tab',
+      zh: '恢复最近关闭的标签页',
+      en: 'Reopen Closed Tab',
+      scopeZh: '全局顶栏',
+      scopeEn: 'Global Shell',
+   },
+   {
+      key: 'next_tab',
+      zh: '切换到下一个标签页',
+      en: 'Next Tab',
+      scopeZh: '标签栏',
+      scopeEn: 'Tab Strip',
+   },
+   {
+      key: 'prev_tab',
+      zh: '切换到上一个标签页',
+      en: 'Previous Tab',
+      scopeZh: '标签栏',
+      scopeEn: 'Tab Strip',
+   },
+   {
+      key: 'reload',
+      zh: '刷新当前页面',
+      en: 'Reload Page',
+      scopeZh: '当前视口',
+      scopeEn: 'Viewport',
+   },
+   {
+      key: 'go_back',
+      zh: '后退',
+      en: 'Go Back',
+      scopeZh: '当前视口',
+      scopeEn: 'Viewport',
+   },
+   {
+      key: 'go_forward',
+      zh: '前进',
+      en: 'Go Forward',
+      scopeZh: '当前视口',
+      scopeEn: 'Viewport',
+   },
+   {
+      key: 'toggle_side_panel',
+      zh: '切换侧边栏',
+      en: 'Toggle Side Panel',
+      scopeZh: '全局顶栏',
+      scopeEn: 'Global Shell',
+   },
+   {
+      key: 'pin_tab',
+      zh: '固定 / 取消固定标签',
+      en: 'Pin / Unpin Tab',
+      scopeZh: '当前标签',
+      scopeEn: 'Active Tab',
+   },
+   {
+      key: 'mute_tab',
+      zh: '静音 / 取消静音标签',
+      en: 'Mute / Unmute Tab',
+      scopeZh: '当前标签',
+      scopeEn: 'Active Tab',
+   },
+   {
+      key: 'bookmark_page',
+      zh: '收藏当前页面',
+      en: 'Bookmark Page',
+      scopeZh: '当前标签',
+      scopeEn: 'Active Tab',
+   },
+   {
+      key: 'find_in_page',
+      zh: '页内查找',
+      en: 'Find in Page',
+      scopeZh: '当前视口',
+      scopeEn: 'Viewport',
+   },
+   {
+      key: 'reader_mode',
+      zh: '切换阅读模式',
+      en: 'Toggle Reader Mode',
+      scopeZh: '当前视口',
+      scopeEn: 'Viewport',
+   },
+   {
+      key: 'force_dark',
+      zh: '强制网页深色',
+      en: 'Toggle Force Dark',
+      scopeZh: '当前视口',
+      scopeEn: 'Viewport',
+   },
+   {
+      key: 'devtools',
+      zh: '开发者工具',
+      en: 'Developer Tools',
+      scopeZh: 'WebView2',
+      scopeEn: 'WebView2',
+   },
+   {
+      key: 'dev_drawer',
+      zh: '开发者抽屉',
+      en: 'Developer Drawer',
+      scopeZh: '当前视口',
+      scopeEn: 'Viewport',
+   },
+   {
+      key: 'new_window',
+      zh: '新建窗口',
+      en: 'New Window',
+      scopeZh: '窗口',
+      scopeEn: 'Window',
+   },
+   {
+      key: 'new_incognito_window',
+      zh: '新建无痕窗口',
+      en: 'New InPrivate Window',
+      scopeZh: '窗口',
+      scopeEn: 'Window',
+   },
+   {
+      key: 'boss_key',
+      zh: '老板键（一键隐藏）',
+      en: 'Boss Key (Quick Hide)',
+      scopeZh: '全局顶栏',
+      scopeEn: 'Global Shell',
+   },
+   {
+      key: 'fullscreen',
+      zh: '切换全屏',
+      en: 'Toggle Fullscreen',
+      scopeZh: '窗口',
+      scopeEn: 'Window',
+   },
+   {
+      key: 'preferences',
+      zh: '打开偏好设置',
+      en: 'Open Preferences',
+      scopeZh: '全局顶栏',
+      scopeEn: 'Global Shell',
+   },
+   {
+      key: 'zoom_in',
+      zh: '放大页面',
+      en: 'Zoom In',
+      scopeZh: '当前视口',
+      scopeEn: 'Viewport',
+   },
+   {
+      key: 'zoom_out',
+      zh: '缩小页面',
+      en: 'Zoom Out',
+      scopeZh: '当前视口',
+      scopeEn: 'Viewport',
+   },
+   {
+      key: 'zoom_reset',
+      zh: '重置页面缩放',
+      en: 'Reset Zoom',
+      scopeZh: '当前视口',
+      scopeEn: 'Viewport',
+   },
 ];
 
 const BUILTIN_SHORTCUTS: Array<{
@@ -83,15 +239,69 @@ const BUILTIN_SHORTCUTS: Array<{
    scopeZh: string;
    scopeEn: string;
 }> = [
-   { keys: 'Ctrl+K', zh: '打开命令面板（快速跳转与宏命令）', en: 'Open Command Palette', scopeZh: '全局顶栏', scopeEn: 'Global Shell' },
-   { keys: 'Ctrl+\\', zh: '切换分屏视图', en: 'Toggle Split View', scopeZh: '当前标签', scopeEn: 'Active Tab' },
-   { keys: 'Ctrl+Shift+R', zh: '硬刷新并忽略缓存', en: 'Hard Reload & Bypass Cache', scopeZh: 'WebView2', scopeEn: 'WebView2' },
-   { keys: 'Ctrl+H', zh: '打开历史记录', en: 'Open History', scopeZh: '全局顶栏', scopeEn: 'Global Shell' },
-   { keys: 'Ctrl+J', zh: '打开下载管理', en: 'Open Downloads', scopeZh: '全局顶栏', scopeEn: 'Global Shell' },
-   { keys: 'Ctrl+Shift+B', zh: '显示 / 隐藏书签栏', en: 'Toggle Bookmarks Bar', scopeZh: '全局顶栏', scopeEn: 'Global Shell' },
-   { keys: 'Ctrl+Shift+O', zh: '打开书签管理器', en: 'Open Bookmarks', scopeZh: '全局顶栏', scopeEn: 'Global Shell' },
-   { keys: 'Ctrl+1..8', zh: '快速跳转第 1–8 个标签页', en: 'Jump to Tab 1–8', scopeZh: '标签栏', scopeEn: 'Tab Strip' },
-   { keys: 'Ctrl+9', zh: '跳转至最后一个标签页', en: 'Jump to Last Tab', scopeZh: '标签栏', scopeEn: 'Tab Strip' },
+   {
+      keys: 'Ctrl+K',
+      zh: '打开命令面板（快速跳转与宏命令）',
+      en: 'Open Command Palette',
+      scopeZh: '全局顶栏',
+      scopeEn: 'Global Shell',
+   },
+   {
+      keys: 'Ctrl+\\',
+      zh: '切换分屏视图',
+      en: 'Toggle Split View',
+      scopeZh: '当前标签',
+      scopeEn: 'Active Tab',
+   },
+   {
+      keys: 'Ctrl+Shift+R',
+      zh: '硬刷新并忽略缓存',
+      en: 'Hard Reload & Bypass Cache',
+      scopeZh: 'WebView2',
+      scopeEn: 'WebView2',
+   },
+   {
+      keys: 'Ctrl+H',
+      zh: '打开历史记录',
+      en: 'Open History',
+      scopeZh: '全局顶栏',
+      scopeEn: 'Global Shell',
+   },
+   {
+      keys: 'Ctrl+J',
+      zh: '打开下载管理',
+      en: 'Open Downloads',
+      scopeZh: '全局顶栏',
+      scopeEn: 'Global Shell',
+   },
+   {
+      keys: 'Ctrl+Shift+B',
+      zh: '显示 / 隐藏书签栏',
+      en: 'Toggle Bookmarks Bar',
+      scopeZh: '全局顶栏',
+      scopeEn: 'Global Shell',
+   },
+   {
+      keys: 'Ctrl+Shift+O',
+      zh: '打开书签管理器',
+      en: 'Open Bookmarks',
+      scopeZh: '全局顶栏',
+      scopeEn: 'Global Shell',
+   },
+   {
+      keys: 'Ctrl+1..8',
+      zh: '快速跳转第 1–8 个标签页',
+      en: 'Jump to Tab 1–8',
+      scopeZh: '标签栏',
+      scopeEn: 'Tab Strip',
+   },
+   {
+      keys: 'Ctrl+9',
+      zh: '跳转至最后一个标签页',
+      en: 'Jump to Last Tab',
+      scopeZh: '标签栏',
+      scopeEn: 'Tab Strip',
+   },
 ];
 
 const DEFAULT_GESTURES: Record<string, string> = {
@@ -172,11 +382,17 @@ export const KeybindsSection: React.FC = () => {
          saveKeybinds(
             next,
             conflictKey
-               ? translate(zh, 'settings.keybinds.bound_warning_conflicts_with', {
+               ? translate(
+                    zh,
+                    'settings.keybinds.bound_warning_conflicts_with',
+                    {
+                       v0: combo,
+                       v1: conflictName,
+                    },
+                 )
+               : translate(zh, 'settings.keybinds.bound_shortcut', {
                     v0: combo,
-                    v1: conflictName,
-                 })
-               : translate(zh, 'settings.keybinds.bound_shortcut', { v0: combo }),
+                 }),
          );
       };
 
@@ -195,9 +411,7 @@ export const KeybindsSection: React.FC = () => {
          />
 
          {/* Core Keybindings — Obsidian Table Card */}
-         <GroupLabel
-            right={translate(zh, 'settings.keybinds.click_to_rebind')}
-         >
+         <GroupLabel right={translate(zh, 'settings.keybinds.click_to_rebind')}>
             {translate(zh, 'settings.keybinds.core_keybindings')}
          </GroupLabel>
          <div className="overflow-hidden rounded-[10px] border border-(--fnx-hairline) bg-(--fnx-panel)/88">
@@ -216,7 +430,9 @@ export const KeybindsSection: React.FC = () => {
                      keybinds[item.key] || DEFAULT_KEYBINDS[item.key] || '';
                   const defVal = DEFAULT_KEYBINDS[item.key] || '';
                   const isRec = recordingKey === item.key;
-                  const isCustom = Boolean(defVal && curVal && curVal !== defVal);
+                  const isCustom = Boolean(
+                     defVal && curVal && curVal !== defVal,
+                  );
                   return (
                      <div
                         key={item.key}
@@ -262,7 +478,7 @@ export const KeybindsSection: React.FC = () => {
                               onClick={() =>
                                  setRecordingKey(isRec ? null : item.key)
                               }
-                              className={`inline-flex h-7 min-w-[78px] cursor-pointer items-center justify-center whitespace-nowrap rounded-[6px] border px-2.5 font-mono text-[11.5px] font-medium transition-colors ${
+                              className={`inline-flex h-7 min-w-[78px] cursor-pointer items-center justify-center whitespace-nowrap rounded-md border px-2.5 font-mono text-[11.5px] font-medium transition-colors ${
                                  isRec
                                     ? 'border-(--fnx-accent) bg-(--fnx-accent-bg) text-(--fnx-accent-text)'
                                     : 'border-(--fnx-hairline-hover) bg-(--fnx-surface) text-(--fnx-fg) hover:border-(--fnx-accent)/60 hover:bg-(--fnx-elevated)'
@@ -281,7 +497,10 @@ export const KeybindsSection: React.FC = () => {
 
          {/* Built-in Browser Shortcuts */}
          <GroupLabel>
-            {translate(zh, 'settings.keybinds.built_in_standard_browser_shortcuts')}
+            {translate(
+               zh,
+               'settings.keybinds.built_in_standard_browser_shortcuts',
+            )}
          </GroupLabel>
          <div className="overflow-hidden rounded-[10px] border border-(--fnx-hairline) bg-(--fnx-panel)/88">
             <div className="divide-y divide-(--fnx-hairline)">
@@ -298,7 +517,7 @@ export const KeybindsSection: React.FC = () => {
                         {zh ? s.scopeZh : s.scopeEn}
                      </span>
                      <div className="flex justify-end">
-                        <kbd className="inline-flex h-7 min-w-[78px] shrink-0 items-center justify-center whitespace-nowrap rounded-[6px] border border-(--fnx-hairline) bg-(--fnx-surface) px-2.5 font-mono text-[11.5px] text-(--fnx-secondary)">
+                        <kbd className="inline-flex h-7 min-w-[78px] shrink-0 items-center justify-center whitespace-nowrap rounded-md border border-(--fnx-hairline) bg-(--fnx-surface) px-2.5 font-mono text-[11.5px] text-(--fnx-secondary)">
                            {s.keys}
                         </kbd>
                      </div>
@@ -403,7 +622,10 @@ export const KeybindsSection: React.FC = () => {
                   danger: true,
                   actions: (
                      <ConfirmButton
-                        label={translate(zh, 'settings.keybinds.reset_defaults')}
+                        label={translate(
+                           zh,
+                           'settings.keybinds.reset_defaults',
+                        )}
                         onConfirm={() => {
                            sendIpc({ type: 'RESET_KEYBINDS' });
                            showToast(

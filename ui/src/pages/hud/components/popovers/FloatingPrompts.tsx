@@ -123,9 +123,8 @@ export const FloatingPrompts: React.FC<{
                return (
                   <div
                      data-hud-region="passive"
-                     data-hud-radius="12"
                      style={{ ...posStyle, width: cardW }}
-                     className={`${animCls} pointer-events-none fixed z-40 overflow-hidden rounded-(--r-lg) border border-[var(--fnx-border-hover)] bg-(--fnx-panel) shadow-2xl`}
+                     className={`${animCls} pointer-events-none fixed z-40 overflow-hidden rounded-(--r-lg) border border-[var(--fnx-border-hover)] bg-(--fnx-panel)`}
                   >
                      {/* 16:9 Live / Cached Page Thumbnail */}
                      <div className="relative h-[142px] w-full overflow-hidden border-b border-(--fnx-hairline) bg-(--fnx-bg)">
@@ -278,8 +277,7 @@ export const FloatingPrompts: React.FC<{
                {vaultMatches && vaultList.length > 0 && (
                   <div
                      data-hud-region="passive"
-                     data-hud-radius="12"
-                     className={`pointer-events-auto w-[280px] rounded-(--r-lg) border border-[var(--fnx-border-hover)] bg-(--fnx-panel) p-3 shadow-2xl ${dockBottom ? 'fnx-anim-pop-up' : 'fnx-anim-pop'}`}
+                     className={`pointer-events-auto w-[280px] rounded-(--r-lg) border border-[var(--fnx-border-hover)] bg-(--fnx-panel) p-3 ${dockBottom ? 'fnx-anim-pop-up' : 'fnx-anim-pop'}`}
                   >
                      <div className="mb-2 flex items-center justify-between">
                         <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold">
@@ -327,8 +325,7 @@ export const FloatingPrompts: React.FC<{
                {autofillProfiles && autofillProfiles.length > 0 && (
                   <div
                      data-hud-region="passive"
-                     data-hud-radius="12"
-                     className={`pointer-events-auto w-[290px] rounded-(--r-lg) border border-[var(--fnx-border-hover)] bg-(--fnx-panel) p-3 shadow-2xl ${dockBottom ? 'fnx-anim-pop-up' : 'fnx-anim-pop'}`}
+                     className={`pointer-events-auto w-[290px] rounded-(--r-lg) border border-[var(--fnx-border-hover)] bg-(--fnx-panel) p-3 ${dockBottom ? 'fnx-anim-pop-up' : 'fnx-anim-pop'}`}
                   >
                      <div className="mb-2 flex items-center justify-between">
                         <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold">
@@ -383,8 +380,7 @@ export const FloatingPrompts: React.FC<{
                {vaultSavePrompt && (
                   <div
                      data-hud-region="passive"
-                     data-hud-radius="12"
-                     className={`pointer-events-auto w-[300px] rounded-(--r-lg) border border-(--fnx-accent)/50 bg-(--fnx-panel) p-3.5 shadow-2xl ${dockBottom ? 'fnx-anim-pop-up' : 'fnx-anim-pop'}`}
+                     className={`pointer-events-auto w-[300px] rounded-(--r-lg) border border-(--fnx-accent)/50 bg-(--fnx-panel) p-3.5 ${dockBottom ? 'fnx-anim-pop-up' : 'fnx-anim-pop'}`}
                   >
                      <div className="mb-1 text-[13px] font-semibold">
                         {vaultSavePrompt.is_update
@@ -437,8 +433,7 @@ export const FloatingPrompts: React.FC<{
                {popupBlocked && (
                   <div
                      data-hud-region="passive"
-                     data-hud-radius="12"
-                     className={`pointer-events-auto w-[310px] rounded-(--r-lg) border border-[var(--fnx-border-hover)] bg-(--fnx-panel) p-3 shadow-2xl ${dockBottom ? 'fnx-anim-pop-up' : 'fnx-anim-pop'}`}
+                     className={`pointer-events-auto w-[310px] rounded-(--r-lg) border border-[var(--fnx-border-hover)] bg-(--fnx-panel) p-3 ${dockBottom ? 'fnx-anim-pop-up' : 'fnx-anim-pop'}`}
                   >
                      <div className="mb-1 flex items-center justify-between">
                         <span className="text-[12.5px] font-semibold">

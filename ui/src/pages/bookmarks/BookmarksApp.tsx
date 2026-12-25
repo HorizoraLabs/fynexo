@@ -399,7 +399,10 @@ export const BookmarksApp: React.FC = () => {
                   </h1>
                   <p className="mt-1 text-[13px] text-(--fnx-muted)">
                      {isReading
-                        ? translate(zh, 'bookmarks.save_articles_and_pages_to_read_later')
+                        ? translate(
+                             zh,
+                             'bookmarks.save_articles_and_pages_to_read_later',
+                          )
                         : isMobile
                           ? zh
                              ? '按文件夹与标签整理收藏网页，随时一键打开。'
@@ -425,7 +428,9 @@ export const BookmarksApp: React.FC = () => {
                            onClick={openAddForm}
                         >
                            <Plus className="size-3.5" />
-                           <span>{translate(zh, 'bookmarks.add_bookmark')}</span>
+                           <span>
+                              {translate(zh, 'bookmarks.add_bookmark')}
+                           </span>
                         </Button>
                         <div className="relative">
                            <Button
@@ -444,60 +449,70 @@ export const BookmarksApp: React.FC = () => {
                                     className="fixed inset-0 z-20"
                                  />
                                  <div className="absolute left-0 z-30 mt-1.5 w-48 rounded-[10px] border border-(--fnx-hairline-hover) bg-(--fnx-panel) p-1.5 shadow-2xl sm:right-0 sm:left-auto">
-                                 <button
-                                    type="button"
-                                    onClick={() => {
-                                       setToolsOpen(false);
-                                       sendIpc({ type: 'EXPORT_SHORTCUTS' });
-                                    }}
-                                    className="flex w-full cursor-pointer items-center gap-2 rounded-[7px] px-2.5 py-1.5 text-left text-[12.5px] font-medium text-(--fnx-fg) hover:bg-(--fnx-elevated)"
-                                 >
-                                    <Download className="size-3.5 text-(--fnx-muted)" />
-                                    <span>{translate(zh, 'bookmarks.export')}</span>
-                                 </button>
-                                 <button
-                                    type="button"
-                                    disabled={bookmarks.length < 2}
-                                    onClick={() => {
-                                       setToolsOpen(false);
-                                       sendIpc({ type: 'DEDUPLICATE_BOOKMARKS' });
-                                    }}
-                                    className="flex w-full cursor-pointer items-center gap-2 rounded-[7px] px-2.5 py-1.5 text-left text-[12.5px] font-medium text-(--fnx-fg) hover:bg-(--fnx-elevated) disabled:cursor-default disabled:opacity-45"
-                                 >
-                                    <Sparkles className="size-3.5 text-(--fnx-muted)" />
-                                    <span>{translate(zh, 'bookmarks.deduplicate')}</span>
-                                 </button>
-                                 {!isMobile && (
                                     <button
                                        type="button"
-                                       disabled={
-                                          checkingHealth || bookmarks.length === 0
-                                       }
                                        onClick={() => {
                                           setToolsOpen(false);
-                                          setCheckingHealth(true);
-                                          setHealthResults([]);
-                                          sendIpc({
-                                             type: 'CHECK_BOOKMARKS_HEALTH',
-                                          });
+                                          sendIpc({ type: 'EXPORT_SHORTCUTS' });
                                        }}
-                                       className="flex w-full cursor-pointer items-center gap-2 rounded-[7px] px-2.5 py-1.5 text-left text-[12.5px] font-medium text-(--fnx-fg) hover:bg-(--fnx-elevated) disabled:cursor-default disabled:opacity-45"
+                                       className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] font-medium text-(--fnx-fg) hover:bg-(--fnx-elevated)"
                                     >
-                                       <HeartPulse className="size-3.5 text-(--fnx-muted)" />
+                                       <Download className="size-3.5 text-(--fnx-muted)" />
                                        <span>
-                                          {checkingHealth
-                                             ? translate(
-                                                  zh,
-                                                  'bookmarks.checking_links',
-                                               )
-                                             : translate(
-                                                  zh,
-                                                  'bookmarks.check_broken_links',
-                                               )}
+                                          {translate(zh, 'bookmarks.export')}
                                        </span>
                                     </button>
-                                 )}
-                              </div>
+                                    <button
+                                       type="button"
+                                       disabled={bookmarks.length < 2}
+                                       onClick={() => {
+                                          setToolsOpen(false);
+                                          sendIpc({
+                                             type: 'DEDUPLICATE_BOOKMARKS',
+                                          });
+                                       }}
+                                       className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] font-medium text-(--fnx-fg) hover:bg-(--fnx-elevated) disabled:cursor-default disabled:opacity-45"
+                                    >
+                                       <Sparkles className="size-3.5 text-(--fnx-muted)" />
+                                       <span>
+                                          {translate(
+                                             zh,
+                                             'bookmarks.deduplicate',
+                                          )}
+                                       </span>
+                                    </button>
+                                    {!isMobile && (
+                                       <button
+                                          type="button"
+                                          disabled={
+                                             checkingHealth ||
+                                             bookmarks.length === 0
+                                          }
+                                          onClick={() => {
+                                             setToolsOpen(false);
+                                             setCheckingHealth(true);
+                                             setHealthResults([]);
+                                             sendIpc({
+                                                type: 'CHECK_BOOKMARKS_HEALTH',
+                                             });
+                                          }}
+                                          className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] font-medium text-(--fnx-fg) hover:bg-(--fnx-elevated) disabled:cursor-default disabled:opacity-45"
+                                       >
+                                          <HeartPulse className="size-3.5 text-(--fnx-muted)" />
+                                          <span>
+                                             {checkingHealth
+                                                ? translate(
+                                                     zh,
+                                                     'bookmarks.checking_links',
+                                                  )
+                                                : translate(
+                                                     zh,
+                                                     'bookmarks.check_broken_links',
+                                                  )}
+                                          </span>
+                                       </button>
+                                    )}
+                                 </div>
                               </>
                            )}
                         </div>
@@ -557,13 +572,21 @@ export const BookmarksApp: React.FC = () => {
                         <div className="flex flex-wrap items-center justify-between gap-2">
                            <div className="text-[13px] font-medium text-(--fnx-fg)">
                               {broken.length === 0
-                                 ? translate(zh, 'bookmarks.all_links_healthy', {
-                                      v0: healthResults.length,
-                                   })
-                                 : translate(zh, 'bookmarks.broken_links_found', {
-                                      v0: broken.length,
-                                      v1: healthResults.length,
-                                   })}
+                                 ? translate(
+                                      zh,
+                                      'bookmarks.all_links_healthy',
+                                      {
+                                         v0: healthResults.length,
+                                      },
+                                   )
+                                 : translate(
+                                      zh,
+                                      'bookmarks.broken_links_found',
+                                      {
+                                         v0: broken.length,
+                                         v1: healthResults.length,
+                                      },
+                                   )}
                            </div>
                            <div className="flex items-center gap-2">
                               {broken.length > 0 && (
@@ -582,9 +605,13 @@ export const BookmarksApp: React.FC = () => {
                                  >
                                     <Trash2 className="size-3.5" />
                                     <span>
-                                       {translate(zh, 'bookmarks.remove_broken', {
-                                          v0: broken.length,
-                                       })}
+                                       {translate(
+                                          zh,
+                                          'bookmarks.remove_broken',
+                                          {
+                                             v0: broken.length,
+                                          },
+                                       )}
                                     </span>
                                  </Button>
                               )}
@@ -650,7 +677,9 @@ export const BookmarksApp: React.FC = () => {
                         placeholder={translate(zh, 'bookmarks.title_optional')}
                      />
                   </div>
-                  <div className={!isReading ? 'sm:col-span-4' : 'sm:col-span-6'}>
+                  <div
+                     className={!isReading ? 'sm:col-span-4' : 'sm:col-span-6'}
+                  >
                      <Input
                         value={formUrl}
                         onChange={(e) => setFormUrl(e.target.value)}
@@ -689,7 +718,12 @@ export const BookmarksApp: React.FC = () => {
                      </div>
                   )}
                   <div className="flex items-center justify-end gap-1.5 sm:col-span-2">
-                     <Button type="submit" variant="primary" size="sm" className="flex-1">
+                     <Button
+                        type="submit"
+                        variant="primary"
+                        size="sm"
+                        className="flex-1"
+                     >
                         {translate(zh, 'bookmarks.save')}
                      </Button>
                      <Button
@@ -713,7 +747,10 @@ export const BookmarksApp: React.FC = () => {
                         <div className="text-[14px] font-medium text-(--fnx-fg)">
                            {query
                               ? translate(zh, 'bookmarks.no_matching_bookmarks')
-                              : translate(zh, 'bookmarks.no_bookmarks_here_yet')}
+                              : translate(
+                                   zh,
+                                   'bookmarks.no_bookmarks_here_yet',
+                                )}
                         </div>
                         <Button
                            size="sm"
@@ -777,11 +814,12 @@ export const BookmarksApp: React.FC = () => {
                                        <span className="truncate text-[13px] font-medium text-(--fnx-fg)">
                                           {b.title || formatHost(b.url)}
                                        </span>
-                                       {b.folder && activeFolder === '__all__' && (
-                                          <span className="shrink-0 rounded-[5px] border border-(--fnx-hairline) bg-(--fnx-surface) px-1.5 py-0.5 font-mono text-[10.5px] leading-none text-(--fnx-muted)">
-                                             {b.folder}
-                                          </span>
-                                       )}
+                                       {b.folder &&
+                                          activeFolder === '__all__' && (
+                                             <span className="shrink-0 rounded-md border border-(--fnx-hairline) bg-(--fnx-surface) px-1.5 py-0.5 font-mono text-[10.5px] leading-none text-(--fnx-muted)">
+                                                {b.folder}
+                                             </span>
+                                          )}
                                        {Array.isArray(b.tags) &&
                                           b.tags.map((tag, tidx) => (
                                              <button
@@ -791,7 +829,7 @@ export const BookmarksApp: React.FC = () => {
                                                    e.stopPropagation();
                                                    setQuery(`#${tag}`);
                                                 }}
-                                                className={`shrink-0 cursor-pointer rounded-[5px] px-1.5 py-0.5 font-mono text-[10.5px] leading-none transition-opacity hover:opacity-90 ${
+                                                className={`shrink-0 cursor-pointer rounded-md px-1.5 py-0.5 font-mono text-[10.5px] leading-none transition-opacity hover:opacity-90 ${
                                                    tidx === 0
                                                       ? 'bg-(--fnx-accent-bg) text-(--fnx-accent-text)'
                                                       : 'border border-(--fnx-hairline) bg-(--fnx-bg)/80 text-(--fnx-secondary)'
@@ -887,7 +925,7 @@ export const BookmarksApp: React.FC = () => {
                               key={key}
                               type="button"
                               onClick={() => setReadingFilter(key)}
-                              className={`cursor-pointer rounded-[6px] px-3 py-1 text-[12px] font-medium transition-colors ${
+                              className={`cursor-pointer rounded-md px-3 py-1 text-[12px] font-medium transition-colors ${
                                  readingFilter === key
                                     ? 'bg-(--fnx-elevated) text-(--fnx-fg)'
                                     : 'text-(--fnx-muted) hover:text-(--fnx-fg)'
@@ -917,7 +955,10 @@ export const BookmarksApp: React.FC = () => {
                                           url: item.url,
                                           read: true,
                                        });
-                                    sendIpc({ type: 'NAVIGATE', url: item.url });
+                                    sendIpc({
+                                       type: 'NAVIGATE',
+                                       url: item.url,
+                                    });
                                  }}
                                  className="group flex cursor-pointer items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-(--fnx-elevated)/45"
                               >
@@ -943,7 +984,11 @@ export const BookmarksApp: React.FC = () => {
                                           </span>
                                           {item.added_at ? (
                                              <span className="shrink-0">
-                                                · {formatTimeAgo(item.added_at, zh)}
+                                                ·{' '}
+                                                {formatTimeAgo(
+                                                   item.added_at,
+                                                   zh,
+                                                )}
                                              </span>
                                           ) : null}
                                        </div>
@@ -957,8 +1002,14 @@ export const BookmarksApp: React.FC = () => {
                                        type="button"
                                        title={
                                           item.read
-                                             ? translate(zh, 'bookmarks.mark_unread')
-                                             : translate(zh, 'bookmarks.mark_read')
+                                             ? translate(
+                                                  zh,
+                                                  'bookmarks.mark_unread',
+                                               )
+                                             : translate(
+                                                  zh,
+                                                  'bookmarks.mark_read',
+                                               )
                                        }
                                        onClick={() =>
                                           sendIpc({
@@ -1001,7 +1052,10 @@ export const BookmarksApp: React.FC = () => {
                                     </button>
                                     <button
                                        type="button"
-                                       title={translate(zh, 'bookmarks.remove_2')}
+                                       title={translate(
+                                          zh,
+                                          'bookmarks.remove_2',
+                                       )}
                                        onClick={() =>
                                           sendIpc({
                                              type: 'REMOVE_READING_LIST',

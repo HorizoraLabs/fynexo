@@ -340,13 +340,40 @@ impl BrowserWindow {
         } else {
             None
         };
+        let side_web_cutout = self.side_web_bounds.map(|b| {
+            let r = if frame_cutout.is_some() && self.hud_frame_radius > 0.5 {
+                let border_px = sf.floor().max(1.0) as i32;
+                ((self.hud_frame_radius * sf).round() as i32 - border_px).max(1)
+            } else {
+                0
+            };
+            super::webview::HudRegionRect {
+                x: b.x,
+                y: b.y,
+                w: b.width as i32,
+                h: b.height as i32,
+                r,
+            }
+        });
         if phys != self.last_applied_phys_regions
             || frame_cutout != self.last_applied_frame_cutout
+            || side_web_cutout != self.last_applied_side_web_cutout
+            || self.hud_chrome_count != self.last_applied_chrome_count
             || size_changed
         {
-            apply_hud_window_region(&self.hud_webview, &phys, sz.width, sz.height, frame_cutout);
+            apply_hud_window_region(
+                &self.hud_webview,
+                &phys,
+                self.hud_chrome_count,
+                sz.width,
+                sz.height,
+                frame_cutout,
+                side_web_cutout,
+            );
             self.last_applied_phys_regions = phys;
             self.last_applied_frame_cutout = frame_cutout;
+            self.last_applied_side_web_cutout = side_web_cutout;
+            self.last_applied_chrome_count = self.hud_chrome_count;
         }
         let effective_tree = self.effective_split_tree();
         let effective_split = effective_tree
@@ -422,10 +449,20 @@ impl BrowserWindow {
                 let _ = peek_wv.set_visible(true);
                 place_behind_hud(peek_wv, &self.hud_webview);
             }
+            if let Some(ref sp_wv) = self.side_web_webview {
+                let vis = self.side_web_bounds.is_some();
+                let _ = sp_wv.set_visible(vis);
+                if vis {
+                    place_behind_hud(sp_wv, &self.hud_webview);
+                }
+            }
         }
         if bounds_changed || split_changed || dt_changed || resp_changed {
             if let Some(ref peek_wv) = self.peek_webview {
                 sync_webview_bounds_rect(peek_wv, self.peek_card_bounds());
+            }
+            if let (Some(ref sp_wv), Some(sp_b)) = (&self.side_web_webview, self.side_web_bounds) {
+                sync_webview_bounds_rect(sp_wv, sp_b);
             }
             if has_split {
                 let layout = self.split_pane_layout();
@@ -482,6 +519,9 @@ impl BrowserWindow {
         if let Some(ref peek) = self.peek_webview {
             let _ = peek.set_memory_usage_level(MemoryUsageLevel::Low);
         }
+        if let Some(ref sp_wv) = self.side_web_webview {
+            let _ = sp_wv.set_memory_usage_level(MemoryUsageLevel::Low);
+        }
         let tabs = self.tab_manager.lock_safe().tabs.clone();
         let protected: HashSet<usize> = self.auto_reload_tabs.keys().copied().collect();
         let _ = self.pool.suspend_quiet_background_tabs(
@@ -505,6 +545,9 @@ impl BrowserWindow {
         }
         if let Some(ref peek) = self.peek_webview {
             let _ = peek.set_memory_usage_level(MemoryUsageLevel::Normal);
+        }
+        if let Some(ref sp_wv) = self.side_web_webview {
+            let _ = sp_wv.set_memory_usage_level(MemoryUsageLevel::Normal);
         }
         self.pool.restore_visible_webviews();
     }

@@ -521,12 +521,14 @@ pub fn register_default_browser_and_open_settings() -> Result<(), String> {
         r"Software\Clients\StartMenuInternet\Fynexo\Capabilities",
     )?;
 
-    // 4. Open Windows Settings -> Default Apps
-    let verb = HSTRING::from("open");
-    let target = HSTRING::from("ms-settings:defaultapps");
-    unsafe {
-        ShellExecuteW(None, &verb, &target, None, None, SW_SHOWNORMAL);
-    }
+    // 4. Open Windows Settings -> Default Apps off the UI thread
+    std::thread::spawn(|| {
+        let verb = HSTRING::from("open");
+        let target = HSTRING::from("ms-settings:defaultapps");
+        unsafe {
+            ShellExecuteW(None, &verb, &target, None, None, SW_SHOWNORMAL);
+        }
+    });
     Ok(())
 }
 
@@ -732,7 +734,7 @@ pub struct TrayIconHandle {
     #[cfg(target_os = "windows")]
     hwnd: std::sync::Arc<std::sync::atomic::AtomicIsize>,
     #[cfg(target_os = "windows")]
-    thread: Option<std::thread::JoinHandle<()>>,
+    cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl TrayIconHandle {
@@ -744,6 +746,7 @@ impl TrayIconHandle {
         #[cfg(target_os = "windows")]
         {
             use std::sync::atomic::Ordering;
+            self.cancelled.store(true, Ordering::Release);
             let raw = self.hwnd.swap(0, Ordering::AcqRel);
             if raw != 0 {
                 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
@@ -755,11 +758,6 @@ impl TrayIconHandle {
                         WPARAM(0),
                         LPARAM(0),
                     );
-                }
-            }
-            if let Some(handle) = self.thread.take() {
-                if handle.thread().id() != std::thread::current().id() {
-                    let _ = handle.join();
                 }
             }
         }
@@ -817,7 +815,7 @@ pub fn show_window_tray_icon(
     proxy: EventLoopProxy<UserEvent>,
 ) -> Option<TrayIconHandle> {
     use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
-    use std::sync::{mpsc, Arc};
+    use std::sync::Arc;
     use windows::core::{w, PCWSTR};
     use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -885,9 +883,8 @@ pub fn show_window_tray_icon(
     let cancelled = Arc::new(AtomicBool::new(false));
     let slot_bg = Arc::clone(&hwnd_slot);
     let cancel_bg = Arc::clone(&cancelled);
-    let (tx, rx) = mpsc::channel::<bool>();
 
-    let join = std::thread::Builder::new()
+    std::thread::Builder::new()
         .name(format!("fynexo-tray-{}", win_id))
         .spawn(move || unsafe {
             let hinst = GetModuleHandleW(None)
@@ -916,7 +913,7 @@ pub fn show_window_tray_icon(
                 Some(hinst),
                 None,
             ) else {
-                let _ = tx.send(false);
+                let _ = proxy.send_event(UserEvent::TrayIconReady { win_id, ok: false });
                 return;
             };
 
@@ -948,10 +945,11 @@ pub fn show_window_tray_icon(
                     let _ = DestroyIcon(ic);
                 }
                 let _ = DestroyWindow(hwnd);
-                let _ = tx.send(false);
+                let _ = proxy.send_event(UserEvent::TrayIconReady { win_id, ok: false });
                 return;
             }
 
+            let proxy_ready = proxy.clone();
             let ctx = Box::new(TrayCtx {
                 win_id,
                 proxy,
@@ -961,10 +959,11 @@ pub fn show_window_tray_icon(
             });
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(ctx) as isize);
             slot_bg.store(hwnd.0 as isize, Ordering::Release);
-            let _ = tx.send(true);
 
             if cancel_bg.load(Ordering::Acquire) {
                 let _ = DestroyWindow(hwnd);
+            } else {
+                let _ = proxy_ready.send_event(UserEvent::TrayIconReady { win_id, ok: true });
             }
 
             let mut msg = MSG::default();
@@ -974,21 +973,10 @@ pub fn show_window_tray_icon(
         })
         .ok()?;
 
-    match rx.recv_timeout(std::time::Duration::from_millis(800)) {
-        Ok(true) => Some(TrayIconHandle {
-            hwnd: hwnd_slot,
-            thread: Some(join),
-        }),
-        _ => {
-            cancelled.store(true, Ordering::Release);
-            let mut tmp = TrayIconHandle {
-                hwnd: hwnd_slot,
-                thread: Some(join),
-            };
-            tmp.dismiss_inner();
-            None
-        }
-    }
+    Some(TrayIconHandle {
+        hwnd: hwnd_slot,
+        cancelled,
+    })
 }
 
 #[cfg(not(target_os = "windows"))]

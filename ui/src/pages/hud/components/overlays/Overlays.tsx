@@ -10,19 +10,19 @@ import {
 } from 'lucide-react';
 import { Button, Input } from '@/components/Primitives';
 import { formatHost } from '@/lib/ipc';
-import { hudIpc, useHud } from '../HudContext';
+import { hudIpc, useHud } from '../../HudContext';
 import {
    computeSplitGeometry,
    updateSplitTreeRatio,
    type SplitSashRect,
-} from '../splitLayout';
+} from '../../splitLayout';
 import { translate } from '@/lib/i18n';
-import { ModalShell } from '../ui/HudPrimitives';
-import { CommandPaletteModal } from './CommandPaletteModal';
+import { ModalShell } from '../../ui/HudPrimitives';
+import { CommandPaletteModal } from '../modals/CommandPaletteModal';
 import { LinkPeekOverlay } from './LinkPeekOverlay';
-import { QrPreviewModal } from './QrPreviewModal';
+import { QrPreviewModal } from '../modals/QrPreviewModal';
 import { ResponsiveStage } from './ResponsiveStage';
-import { WebAppModals } from './WebAppModals';
+import { WebAppModals } from '../modals/WebAppModals';
 
 export const Overlays: React.FC = () => {
    const {
@@ -653,7 +653,7 @@ export const Overlays: React.FC = () => {
                                     startSashDrag(e, rootSash)
                                  }
                                  onDoubleClick={() => resetSash(rootSash.nodeId)}
-                                 className={`fixed z-40 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full border border-[var(--fnx-border-hover)] bg-(--fnx-panel) p-1 shadow-xl ${
+                                 className={`fixed z-40 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full border border-[var(--fnx-border-hover)] bg-(--fnx-panel) p-1 ${
                                     isVertRoot
                                        ? 'cursor-row-resize flex-row'
                                        : 'cursor-col-resize flex-col'

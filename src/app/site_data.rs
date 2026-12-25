@@ -309,42 +309,47 @@ pub fn capture_page_screenshot(
             return Ok(());
         }
 
-        let ts = crate::config::now_unix_secs();
-        let suggested = format!("fynexo-screenshot-{}.png", ts);
-        let dest = crate::config::unique_download_path_in(&downloads_dir, &suggested);
-        let fname = dest
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("fynexo-screenshot.png")
-            .to_string();
+        let downloads_dir_bg = downloads_dir.clone();
+        let page_url_bg = page_url.clone();
+        let proxy_bg = proxy.clone();
+        std::thread::spawn(move || {
+            let ts = crate::config::now_unix_secs();
+            let suggested = format!("fynexo-screenshot-{}.png", ts);
+            let dest = crate::config::unique_download_path_in(&downloads_dir_bg, &suggested);
+            let fname = dest
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("fynexo-screenshot.png")
+                .to_string();
 
-        match std::fs::write(&dest, &png_bytes) {
-            Ok(()) => {
-                let sz = png_bytes.len() as u64;
-                let _ = proxy.send_event(UserEvent::DownloadUpdate {
-                    id: 0,
-                    name: fname.clone(),
-                    status: "completed".to_string(),
-                    bytes_received: sz,
-                    total_bytes: sz,
-                    speed_bps: 0,
-                    saved_path: Some(dest.to_string_lossy().to_string()),
-                    url: Some(page_url.clone()),
-                });
-                let _ = proxy.send_event(UserEvent::Toast(if zh {
-                    format!("已保存截图：{}", fname)
-                } else {
-                    format!("Saved screenshot: {}", fname)
-                }));
+            match std::fs::write(&dest, &png_bytes) {
+                Ok(()) => {
+                    let sz = png_bytes.len() as u64;
+                    let _ = proxy_bg.send_event(UserEvent::DownloadUpdate {
+                        id: 0,
+                        name: fname.clone(),
+                        status: "completed".to_string(),
+                        bytes_received: sz,
+                        total_bytes: sz,
+                        speed_bps: 0,
+                        saved_path: Some(dest.to_string_lossy().to_string()),
+                        url: Some(page_url_bg),
+                    });
+                    let _ = proxy_bg.send_event(UserEvent::Toast(if zh {
+                        format!("已保存截图：{}", fname)
+                    } else {
+                        format!("Saved screenshot: {}", fname)
+                    }));
+                }
+                Err(e) => {
+                    let _ = proxy_bg.send_event(UserEvent::Toast(if zh {
+                        format!("保存截图失败：{}", e)
+                    } else {
+                        format!("Failed to save screenshot: {}", e)
+                    }));
+                }
             }
-            Err(e) => {
-                let _ = proxy.send_event(UserEvent::Toast(if zh {
-                    format!("保存截图失败：{}", e)
-                } else {
-                    format!("Failed to save screenshot: {}", e)
-                }));
-            }
-        }
+        });
         Ok(())
     }));
 

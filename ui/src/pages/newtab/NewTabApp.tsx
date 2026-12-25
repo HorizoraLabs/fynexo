@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import React, {
+   useCallback,
+   useEffect,
+   useLayoutEffect,
+   useMemo,
+   useState,
+} from 'react';
 import { Plus, Shield, Trash2, X } from 'lucide-react';
 import { Button, Input, ToastBanner, useToast } from '@/components/Primitives';
 import { SiteEmblem } from '@/components/SiteEmblem';
@@ -257,13 +263,13 @@ export const NewTabApp: React.FC = () => {
       for (const item of historyItems) {
          if (!item || !item.url) continue;
          let norm = item.url.trim().replace(/\/+$/, '').toLowerCase();
-          try {
-             // Same site + same title (e.g. google.com/ vs google.com/?q=) counts as one entry
-             const u = new URL(item.url);
-             norm = `${u.hostname.replace(/^www\./, '')}|${(item.title || '').trim().toLowerCase()}`;
-          } catch {
-             /* keep URL-based key for non-standard URLs */
-          }
+         try {
+            // Same site + same title (e.g. google.com/ vs google.com/?q=) counts as one entry
+            const u = new URL(item.url);
+            norm = `${u.hostname.replace(/^www\./, '')}|${(item.title || '').trim().toLowerCase()}`;
+         } catch {
+            /* keep URL-based key for non-standard URLs */
+         }
          if (seen.has(norm)) continue;
          seen.add(norm);
          out.push(item);
@@ -272,12 +278,14 @@ export const NewTabApp: React.FC = () => {
       return out;
    }, [historyItems]);
 
-    // Hide the host column when the title already says it (e.g. YouTube / youtube.com)
-    const hostRedundant = (item: HistoryItem) => {
-       const title = (item.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-       const host = formatHost(item.url).toLowerCase().replace(/[^a-z0-9]/g, '');
-       return !item.title || (title.length >= 3 && host.includes(title));
-    };
+   // Hide the host column when the title already says it (e.g. YouTube / youtube.com)
+   const hostRedundant = (item: HistoryItem) => {
+      const title = (item.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const host = formatHost(item.url)
+         .toLowerCase()
+         .replace(/[^a-z0-9]/g, '');
+      return !item.title || (title.length >= 3 && host.includes(title));
+   };
 
    return (
       <div
@@ -290,7 +298,7 @@ export const NewTabApp: React.FC = () => {
             className="flex max-h-full w-full max-w-[580px] flex-col gap-4"
          >
             {/* Hero: Clock + Search */}
-            <section className="flex shrink-0 flex-col items-center gap-4 text-center">
+            <section className="relative z-30 flex shrink-0 flex-col items-center gap-4 text-center">
                {(showClock || showGreeting) && (
                   <div
                      data-fnx="newtab-clock"
@@ -349,7 +357,7 @@ export const NewTabApp: React.FC = () => {
                   </div>
                )}
 
-               <div className="fnx-anim-rise fnx-stagger-1 w-full">
+               <div className="fnx-anim-rise fnx-stagger-1 relative z-30 w-full">
                   <SearchOmnibox
                      config={config}
                      bookmarks={bookmarks}
@@ -382,7 +390,10 @@ export const NewTabApp: React.FC = () => {
                         </span>
                      </div>
                      <p className="mt-0.5 text-[var(--t-xs)] text-[var(--nt-dim)]">
-                        {translate(zh, 'newtab.browsing_history_search_queries_form_entri')}
+                        {translate(
+                           zh,
+                           'newtab.browsing_history_search_queries_form_entri',
+                        )}
                      </p>
                   </div>
                   <Button
@@ -405,11 +416,14 @@ export const NewTabApp: React.FC = () => {
             {nt.show_shortcuts !== false && (
                <section
                   data-fnx="newtab-shortcuts"
-                  className="fnx-anim-rise fnx-stagger-2 flex flex-col gap-3"
+                  className="fnx-anim-rise fnx-stagger-2 relative z-10 flex flex-col gap-3"
                >
                   {bookmarks.length === 0 ? (
                      <div className="rounded-[10px] border border-dashed border-[var(--nt-hairline)] py-7 text-center text-[var(--t-xs)] text-[var(--nt-faint)]">
-                        {translate(zh, 'newtab.no_shortcuts_yet_click_add_above_to_pin_yo')}
+                        {translate(
+                           zh,
+                           'newtab.no_shortcuts_yet_click_add_above_to_pin_yo',
+                        )}
                      </div>
                   ) : (
                      <div
@@ -431,7 +445,7 @@ export const NewTabApp: React.FC = () => {
                               title={`${bm.title || formatHost(bm.url)}\n${bm.url}`}
                               className="group relative flex min-h-[92px] cursor-pointer flex-col items-center justify-center gap-2.5 rounded-[10px] border border-[var(--nt-hairline)] bg-[color-mix(in_srgb,var(--fnx-surface)_76%,var(--fnx-bg))] px-3 py-4 transition-[background-color,border-color] duration-150 hover:border-[var(--nt-hairline-hover)] hover:bg-[color-mix(in_srgb,var(--fnx-panel)_70%,var(--fnx-surface))] select-none"
                            >
-                              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] border border-[var(--nt-hairline)] bg-[color-mix(in_srgb,var(--fnx-bg)_72%,transparent)] transition-colors group-hover:border-[var(--nt-hairline-hover)]">
+                              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--nt-hairline)] bg-[color-mix(in_srgb,var(--fnx-bg)_72%,transparent)] transition-colors group-hover:border-[var(--nt-hairline-hover)]">
                                  <SiteEmblem
                                     url={bm.url}
                                     title={bm.title}
@@ -481,9 +495,10 @@ export const NewTabApp: React.FC = () => {
                         <Input
                            value={addUrl}
                            onChange={(e) => setAddUrl(e.target.value)}
-                           placeholder={
-                              translate(zh, 'newtab.url_e_g_github_com')
-                           }
+                           placeholder={translate(
+                              zh,
+                              'newtab.url_e_g_github_com',
+                           )}
                            autoFocus
                         />
                         <Button
@@ -629,7 +644,9 @@ export const NewTabApp: React.FC = () => {
                            </div>
                            <div className="flex shrink-0 items-center gap-3 text-[var(--t-2xs)] text-[color-mix(in_srgb,var(--nt-fg)_44%,transparent)] transition-colors group-hover:text-[color-mix(in_srgb,var(--nt-fg)_60%,transparent)]">
                               <span className="hidden max-w-[150px] truncate text-right sm:inline">
-                                 {hostRedundant(item) ? '' : formatHost(item.url)}
+                                 {hostRedundant(item)
+                                    ? ''
+                                    : formatHost(item.url)}
                               </span>
                               <span className="w-[56px] shrink-0 whitespace-nowrap text-right tabular-nums">
                                  {formatTimeAgo(item.visited_at, zh)}

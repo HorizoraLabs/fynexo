@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+   useCallback,
+   useEffect,
+   useMemo,
+   useRef,
+   useState,
+} from 'react';
 import {
    ArrowLeft,
    Check,
@@ -60,11 +66,7 @@ import { translate } from '@/lib/i18n';
 type EditorMode = 'edit' | 'split' | 'preview';
 
 function sanitizeTagInput(raw: string): string {
-   return raw
-      .trim()
-      .replace(/^#+/, '')
-      .replace(/\s+/g, '-')
-      .slice(0, 24);
+   return raw.trim().replace(/^#+/, '').replace(/\s+/g, '-').slice(0, 24);
 }
 
 export const NotesApp: React.FC = () => {
@@ -421,9 +423,7 @@ export const NotesApp: React.FC = () => {
          headerLines.push(`> Source: ${note.site_url || note.site_host}`);
       }
       if (Array.isArray(note.tags) && note.tags.length > 0) {
-         headerLines.push(
-            `> Tags: ${note.tags.map((t) => `#${t}`).join(' ')}`,
-         );
+         headerLines.push(`> Tags: ${note.tags.map((t) => `#${t}`).join(' ')}`);
       }
       const body = `${headerLines.join('\n')}\n\n${note.content || ''}\n`;
       sendIpc({
@@ -664,7 +664,8 @@ export const NotesApp: React.FC = () => {
    }, [activeNav, zh]);
 
    const selectedNote = useMemo(
-      () => (selectedId ? notes.find((n) => n.id === selectedId) || null : null),
+      () =>
+         selectedId ? notes.find((n) => n.id === selectedId) || null : null,
       [notes, selectedId],
    );
 
@@ -711,7 +712,7 @@ export const NotesApp: React.FC = () => {
                   return (
                      <pre
                         key={`c_${bIdx}`}
-                        className="overflow-x-auto rounded-[8px] border border-(--fnx-hairline) bg-(--fnx-bg) p-3 font-mono text-[12px] leading-relaxed text-(--fnx-fg)"
+                        className="overflow-x-auto rounded-lg border border-(--fnx-hairline) bg-(--fnx-bg) p-3 font-mono text-[12px] leading-relaxed text-(--fnx-fg)"
                      >
                         <code>{blk.code}</code>
                      </pre>
@@ -726,7 +727,7 @@ export const NotesApp: React.FC = () => {
                         className="flex w-full cursor-pointer items-start gap-2.5 text-left text-[13px] leading-snug"
                      >
                         <span
-                           className={`mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors ${
+                           className={`mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-sm border transition-colors ${
                               blk.checked
                                  ? 'border-(--fnx-accent) bg-(--fnx-accent) text-(--fnx-on-accent)'
                                  : 'border-(--fnx-hairline-hover) bg-(--fnx-bg)'
@@ -848,7 +849,7 @@ export const NotesApp: React.FC = () => {
                                  title={m.label}
                                  aria-label={m.label}
                                  onClick={() => setEditorMode(m.id)}
-                                 className={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-[6px] px-2.5 text-[11.5px] font-medium transition-colors sm:h-6.5 sm:px-2 ${
+                                 className={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-md px-2.5 text-[11.5px] font-medium transition-colors sm:h-6.5 sm:px-2 ${
                                     (isMobile && editorMode === 'split'
                                        ? 'edit'
                                        : editorMode) === m.id
@@ -923,7 +924,9 @@ export const NotesApp: React.FC = () => {
                         >
                            <Trash2 className="size-3.5" />
                            {deleteArmedId === selectedNote.id && (
-                              <span>{translate(zh, 'notes.confirm_delete')}</span>
+                              <span>
+                                 {translate(zh, 'notes.confirm_delete')}
+                              </span>
                            )}
                         </button>
                      </div>
@@ -951,7 +954,10 @@ export const NotesApp: React.FC = () => {
                               });
                            }}
                            onBlur={flushCurrentDraft}
-                           placeholder={translate(zh, 'notes.title_placeholder')}
+                           placeholder={translate(
+                              zh,
+                              'notes.title_placeholder',
+                           )}
                            className="w-full bg-transparent text-[20px] font-semibold tracking-[-0.02em] text-(--fnx-fg) placeholder:text-(--fnx-muted)/70 outline-none"
                         />
 
@@ -961,7 +967,8 @@ export const NotesApp: React.FC = () => {
                               <div className="inline-flex h-6 items-center gap-1.5 rounded-md border border-(--fnx-hairline) bg-(--fnx-bg) px-2 font-mono text-[11px] text-(--fnx-secondary)">
                                  <SiteEmblem
                                     url={
-                                       draftSiteUrl || `https://${draftSiteHost}`
+                                       draftSiteUrl ||
+                                       `https://${draftSiteHost}`
                                     }
                                     title={draftSiteHost}
                                     size="sm"
@@ -979,7 +986,8 @@ export const NotesApp: React.FC = () => {
                                     }
                                     className="inline-flex cursor-pointer items-center gap-1 hover:text-(--fnx-fg)"
                                     title={
-                                       draftSiteUrl || `https://${draftSiteHost}`
+                                       draftSiteUrl ||
+                                       `https://${draftSiteHost}`
                                     }
                                  >
                                     <span>

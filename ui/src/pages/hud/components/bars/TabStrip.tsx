@@ -4,7 +4,6 @@ import {
    ChevronsRight,
    Minus,
    Moon,
-   PanelTop,
    Pin,
    Plus,
    RefreshCw,
@@ -17,18 +16,18 @@ import {
 import { SiteEmblem } from '@/components/SiteEmblem';
 import UI_DEFAULTS from '@/lib/defaults.json';
 import { formatHost } from '@/lib/ipc';
-import { hudIpc, useHud } from '../HudContext';
-import { CONTAINER_COLOR_MAP } from '../containers';
+import { hudIpc, useHud } from '../../HudContext';
+import { CONTAINER_COLOR_MAP } from '../../containers';
 import {
    hitTestViewportSplit4Way,
    resolveSmartReorderEdge,
    syncViewportSplitPreview,
    type ViewportSplitHit,
-} from '../splitLayout';
-import type { TabGroup, TabItem } from '../types';
+} from '../../splitLayout';
+import type { TabGroup, TabItem } from '../../types';
 import { translate } from '@/lib/i18n';
-import { ICON_CLASS, IconButton } from './Button';
-import { DropIndicator } from '../ui/HudPrimitives';
+import { BTN_ACTIVE, ICON_CLASS, IconButton } from '../../ui/Button';
+import { DropIndicator } from '../../ui/HudPrimitives';
 import { TabTitleMarquee } from './TabTitleMarquee';
 
 const GROUP_COLOR_MAP: Record<string, string> = {
@@ -100,7 +99,7 @@ export const WindowControls: React.FC<{ withDivider?: boolean }> = ({
 
    return (
       <div
-         className="flex shrink-0 items-center gap-2.5 px-1.5"
+         className="flex shrink-0 items-center gap-2.5 pl-1.5 pr-2.5"
          onMouseDown={(e) => e.stopPropagation()}
       >
          {withDivider && (
@@ -113,7 +112,7 @@ export const WindowControls: React.FC<{ withDivider?: boolean }> = ({
             type="button"
             onClick={() => hudIpc({ type: 'WINDOW_MINIMIZE' })}
             title={translate(zh, 'hud.tab.minimize')}
-            className="flex size-6 bg-(--fnx-panel)/80 border border-(--fnx-hairline) cursor-pointer items-center justify-center rounded-full text-(--fnx-muted) transition-colors hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
+            className="flex size-6 cursor-pointer items-center justify-center rounded-full border border-(--fnx-hairline) bg-[color-mix(in_srgb,var(--fnx-surface)_88%,var(--fnx-bg))] text-(--fnx-muted) transition-colors hover:border-(--fnx-hairline-hover) hover:bg-(--fnx-surface) hover:text-(--fnx-fg)"
          >
             <Minus className="size-2.5" />
          </button>
@@ -121,7 +120,7 @@ export const WindowControls: React.FC<{ withDivider?: boolean }> = ({
             type="button"
             onClick={() => hudIpc({ type: 'WINDOW_MAXIMIZE' })}
             title={translate(zh, 'hud.tab.maximize_2')}
-            className="flex size-6 bg-(--fnx-panel)/80 border border-(--fnx-hairline) cursor-pointer items-center justify-center rounded-full text-(--fnx-muted) transition-colors hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
+            className="flex size-6 cursor-pointer items-center justify-center rounded-full border border-(--fnx-hairline) bg-[color-mix(in_srgb,var(--fnx-surface)_88%,var(--fnx-bg))] text-(--fnx-muted) transition-colors hover:border-(--fnx-hairline-hover) hover:bg-(--fnx-surface) hover:text-(--fnx-fg)"
          >
             <Square className="size-2" />
          </button>
@@ -129,7 +128,7 @@ export const WindowControls: React.FC<{ withDivider?: boolean }> = ({
             type="button"
             onClick={requestClose}
             title={translate(zh, 'hud.tab.close')}
-            className="flex size-6 cursor-pointer items-center justify-center rounded-full bg-(--fnx-panel)/80 border border-(--fnx-hairline) text-(--fnx-muted) transition-colors hover:bg-[#e81123]/80 hover:text-white"
+            className="flex size-6 cursor-pointer items-center justify-center rounded-full border border-(--fnx-hairline) bg-[color-mix(in_srgb,var(--fnx-surface)_88%,var(--fnx-bg))] text-(--fnx-muted) transition-colors hover:border-[#e81123]/80 hover:bg-[#e81123]/80 hover:text-white"
          >
             <X className="size-2.5" />
          </button>
@@ -155,6 +154,9 @@ export const TabStrip: React.FC<{
       devtoolsDockSide,
       devtoolsRatio,
       autoReloadMap,
+      selectedTabIds,
+      setSelectedTabIds,
+      clearTabSelection,
       setTabCtxMenu,
       setHoverCard,
    } = useHud();
@@ -432,6 +434,31 @@ export const TabStrip: React.FC<{
          if (isCancel || cancelled) return;
 
          if (!wasDragging) {
+            if (ev && (ev.ctrlKey || ev.metaKey)) {
+               setSelectedTabIds((prev) => {
+                  const base =
+                     prev.length === 0 && tabsState.active_id
+                        ? [tabsState.active_id]
+                        : prev;
+                  if (base.includes(tab.id)) {
+                     const next = base.filter((id) => id !== tab.id);
+                     return next.length <= 1 ? [] : next;
+                  }
+                  return [...base, tab.id];
+               });
+               return;
+            }
+            if (ev && ev.shiftKey && tabsState.active_id) {
+               const aIdx = tabs.findIndex((t) => t.id === tabsState.active_id);
+               const bIdx = tabs.findIndex((t) => t.id === tab.id);
+               if (aIdx >= 0 && bIdx >= 0) {
+                  const lo = Math.min(aIdx, bIdx);
+                  const hi = Math.max(aIdx, bIdx);
+                  setSelectedTabIds(tabs.slice(lo, hi + 1).map((t) => t.id));
+                  return;
+               }
+            }
+            if (selectedTabIds.length > 0) clearTabSelection();
             if (tab.id !== tabsState.active_id) {
                hudIpc({ type: 'SWITCH_TAB', id: tab.id });
             }
@@ -468,11 +495,20 @@ export const TabStrip: React.FC<{
          const cx = ev.clientX;
          const cy = ev.clientY;
          const outsideViewport =
-            cx < -16 ||
-            cy < -16 ||
-            cx > (window.innerWidth || 1280) + 16 ||
-            cy > (window.innerHeight || 720) + 16;
-         if (outsideViewport) {
+            cx < -8 ||
+            cy < -8 ||
+            cx > (window.innerWidth || 1280) + 8 ||
+            cy > (window.innerHeight || 720) + 8;
+         const sr = stripRoot?.getBoundingClientRect();
+         const pulledOutOfStrip =
+            tabs.length > 1 &&
+            Boolean(
+               sr &&
+               (vertical
+                  ? cx < sr.left - 56 || cx > sr.right + 56
+                  : cy < sr.top - 56 || cy > sr.bottom + 56),
+            );
+         if (outsideViewport || pulledOutOfStrip) {
             hudIpc({ type: 'DETACH_TAB', id: tab.id, from_drag: true });
          }
       };
@@ -622,6 +658,8 @@ export const TabStrip: React.FC<{
 
    const renderTab = (tab: TabItem, idx = -1) => {
       const isActive = tab.id === tabsState.active_id || tab.is_active;
+      const isMultiSelected =
+         selectedTabIds.length > 1 && selectedTabIds.includes(tab.id);
       const isDragging = dragTabId === tab.id;
       const dropEdge =
          dropTarget && dropTarget.id === tab.id && dragTabId !== tab.id
@@ -710,9 +748,11 @@ export const TabStrip: React.FC<{
             }
             className={`group relative flex shrink-0 cursor-pointer items-center select-none touch-none transition-colors ${
                isActive
-                  ? 'gap-1.5 rounded-[7px] border border-(--fnx-hairline-hover) bg-(--fnx-panel)/95 px-2 font-medium text-(--fnx-fg) shadow-[inset_0_1px_0_color-mix(in_srgb,var(--fnx-fg)_10%,transparent)]'
-                  : 'gap-1.5 rounded-[7px] border border-transparent bg-transparent px-2 text-(--fnx-muted) hover:bg-(--fnx-hover)/55 hover:text-(--fnx-fg)'
-            } ${tab.pinned && !vertical ? 'justify-center px-0' : ''} ${
+                  ? 'gap-1.5 rounded-lg border border-(--fnx-hairline-hover) bg-(--fnx-panel)/95 px-2 font-medium text-(--fnx-fg) shadow-[inset_0_1px_0_color-mix(in_srgb,var(--fnx-fg)_10%,transparent)]'
+                  : isMultiSelected
+                    ? 'gap-1.5 rounded-lg border border-(--fnx-accent)/55 bg-(--fnx-accent-bg)/55 px-2 font-medium text-(--fnx-fg)'
+                    : 'gap-1.5 rounded-lg border border-transparent bg-transparent px-2 text-(--fnx-muted) hover:bg-(--fnx-hover)/55 hover:text-(--fnx-fg)'
+            } ${isActive && isMultiSelected ? 'ring-1 ring-(--fnx-accent)/65' : ''} ${tab.pinned && !vertical ? 'justify-center px-0' : ''} ${
                isDragging ? 'opacity-40' : tab.suspended ? 'opacity-75' : ''
             }`}
          >
@@ -872,23 +912,23 @@ export const TabStrip: React.FC<{
          return (
             <div
                data-fnx="tab-strip-root"
-               className="flex flex-1 flex-col items-center overflow-hidden py-2"
+               className="flex flex-1 flex-col items-center overflow-hidden"
                onWheel={handleWheel}
             >
-               <button
-                  type="button"
+               <IconButton
                   onClick={() => hudIpc({ type: 'NEW_TAB' })}
                   title={translate(zh, 'hud.tab.new_tab_ctrl_t')}
-                  className="mb-1.5 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-(--r-md) bg-(--fnx-surface)/80 text-(--fnx-secondary) transition-colors hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
                >
-                  <Plus className="size-4" />
-               </button>
+                  <Plus className={ICON_CLASS} />
+               </IconButton>
+
+               <div className="my-2 h-px w-4 shrink-0 bg-(--fnx-hairline-hover)" />
 
                <div
                   ref={listContainerRef}
                   onDragOver={handleStripExternalDragOver}
                   onDrop={handleStripExternalDrop}
-                  className="flex w-full flex-1 flex-col items-center gap-1 overflow-y-auto px-1.5 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                  className="flex w-full flex-1 flex-col items-center gap-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                >
                   {tabs.map((tab) => {
                      const isActive =
@@ -929,10 +969,10 @@ export const TabStrip: React.FC<{
                            }
                            onMouseLeave={clearHoverCard}
                            aria-label={tab.title || formatHost(tab.url)}
-                           className={`relative flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-(--r-md) border select-none touch-none transition-colors ${
+                           className={`relative flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-lg select-none touch-none transition-colors ${
                               isActive
-                                 ? 'border-(--fnx-hairline) bg-(--fnx-panel) shadow-xs'
-                                 : 'border-transparent bg-transparent hover:bg-(--fnx-hover)'
+                                 ? BTN_ACTIVE
+                                 : 'bg-transparent text-(--fnx-secondary) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)'
                            } ${
                               isDragging
                                  ? 'opacity-40'
@@ -949,7 +989,7 @@ export const TabStrip: React.FC<{
                               />
                            )}
                            {isActive && (
-                              <span className="absolute top-2 bottom-2 left-[3px] w-[3px] rounded-full bg-(--fnx-accent)" />
+                              <span className="absolute top-1.5 bottom-1.5 left-[2px] w-[2px] rounded-full bg-(--fnx-accent)" />
                            )}
                            <SiteEmblem
                               url={tab.url}
@@ -963,12 +1003,12 @@ export const TabStrip: React.FC<{
                            {(tab.playing_audio || tab.muted) && (
                               <span
                                  aria-hidden="true"
-                                 className="pointer-events-none absolute right-0.5 bottom-0.5 flex size-3.5 items-center justify-center rounded-full bg-(--fnx-bg) text-(--fnx-accent) shadow-xs"
+                                 className="pointer-events-none absolute right-0 bottom-0 flex size-3 items-center justify-center rounded-full bg-(--fnx-bg) text-(--fnx-accent) shadow-xs"
                               >
                                  {tab.muted ? (
-                                    <VolumeX className="size-2.5 text-(--fnx-muted)" />
+                                    <VolumeX className="size-2 text-(--fnx-muted)" />
                                  ) : (
-                                    <Volume2 className="size-2.5" />
+                                    <Volume2 className="size-2" />
                                  )}
                               </span>
                            )}
@@ -977,9 +1017,8 @@ export const TabStrip: React.FC<{
                   })}
                </div>
 
-               <div className="flex flex-col items-center gap-1.5 border-t border-(--fnx-hairline) pt-2">
-                  <button
-                     type="button"
+               <div className="mt-auto flex shrink-0 flex-col items-center gap-1 pt-2">
+                  <IconButton
                      onClick={() =>
                         hudIpc({
                            type: 'PATCH_HUD_PREFS',
@@ -987,23 +1026,9 @@ export const TabStrip: React.FC<{
                         })
                      }
                      title={translate(zh, 'hud.tab.keep_sidebar_expanded')}
-                     className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-(--r-md) text-(--fnx-muted) transition-colors hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
                   >
-                     <ChevronsRight className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                     type="button"
-                     onClick={() =>
-                        hudIpc({
-                           type: 'PATCH_HUD_PREFS',
-                           topbar_layout: 'deck',
-                        })
-                     }
-                     title={translate(zh, 'hud.tab.switch_to_top_tabs')}
-                     className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-(--r-md) text-(--fnx-muted) transition-colors hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
-                  >
-                     <PanelTop className="h-3.5 w-3.5" />
-                  </button>
+                     <ChevronsRight className={ICON_CLASS} />
+                  </IconButton>
                </div>
             </div>
          );
@@ -1036,7 +1061,7 @@ export const TabStrip: React.FC<{
                <button
                   type="button"
                   onClick={() => hudIpc({ type: 'NEW_TAB' })}
-                  className="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-[7px] border border-(--fnx-hairline) bg-transparent px-2.5 text-[12px] font-medium text-(--fnx-secondary) transition-colors hover:border-(--fnx-hairline-hover) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
+                  className="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg border border-(--fnx-hairline) bg-transparent px-2.5 text-[12px] font-medium text-(--fnx-secondary) transition-colors hover:border-(--fnx-hairline-hover) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
                >
                   <Plus className="size-3.5 shrink-0" />
                   <span className="truncate">
@@ -1164,29 +1189,21 @@ export const TabStrip: React.FC<{
                {regularNodes}
             </div>
 
-            {/* Quiet bottom rail: 1-click toggle back to Top Tabs + Preferences */}
+            {/* Quiet bottom rail: Preferences */}
             <div className="flex items-center justify-between border-t border-(--fnx-hairline) px-2 py-1.5">
                <button
                   type="button"
                   onClick={() =>
-                     hudIpc({ type: 'PATCH_HUD_PREFS', topbar_layout: 'deck' })
-                  }
-                  title={translate(zh, 'hud.tab.switch_to_top_tabs')}
-                  className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-(--r-md) px-2 text-[11.5px] text-(--fnx-muted) transition-colors hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
-               >
-                  <PanelTop className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">
-                     {translate(zh, 'hud.tab.top_tabs')}
-                  </span>
-               </button>
-               <IconButton
-                  onClick={() =>
                      hudIpc({ type: 'NEW_TAB', url: 'fynexo://settings' })
                   }
                   title={translate(zh, 'hud.tab.preferences')}
+                  className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-(--r-md) px-2 text-[11.5px] text-(--fnx-muted) transition-colors hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
                >
-                  <Settings className={ICON_CLASS} />
-               </IconButton>
+                  <Settings className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">
+                     {translate(zh, 'hud.tab.preferences')}
+                  </span>
+               </button>
             </div>
          </div>
       );

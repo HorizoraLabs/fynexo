@@ -572,6 +572,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         format!("Cloud {} failed: {}", action, detail)
                     },
                     pulled_bundle: None,
+                    decrypted_vault: None,
                 });
             } else if is_pull {
                 match super::super::sync::parse_pulled_bundle_response(&provider, body) {
@@ -586,6 +587,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                                 format!("Pulled & merged {} bookmarks & settings from cloud", bundle.bookmarks.len())
                             },
                             pulled_bundle: Some(Box::new(bundle)),
+                            decrypted_vault: None,
                         });
                     }
                     Err(e) => {
@@ -599,6 +601,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                                 format!("Cloud pull parse failed: {}", e)
                             },
                             pulled_bundle: None,
+                            decrypted_vault: None,
                         });
                     }
                 }
@@ -625,6 +628,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         "Cloud sync upload complete".to_string()
                     },
                     pulled_bundle: None,
+                    decrypted_vault: None,
                 });
             }
         }
@@ -1008,10 +1012,16 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
 
                         let next_zh = {
                             let mut locked = app_state.lock_safe();
+                            locked.config = bundle.config;
+                            adblock::sync_policy_from_config(&locked.config);
+                            locked.styles = bundle.styles;
+                            locked.themes = crate::config::load_all_themes();
+                            locked.themes_stamp = crate::config::themes_stamp();
+                            locked.keybinds = bundle.keybinds;
+                            locked.site_rules = bundle.site_rules;
+                            locked.adblock = bundle.adblock;
                             locked.userdata.bookmarks = bundle.shortcuts;
                             locked.userdata.save_shortcuts();
-                            crate::util::flush_pending_writes();
-                            locked.force_reload();
                             is_zh_lang(&locked.config.language)
                         };
                         tab_manager.lock_safe().set_incognito(incog);
@@ -1409,7 +1419,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         username: st.config.sync_username.clone(),
                         token: st.config.sync_token.clone(),
                     };
-                    let b = super::super::sync::CloudSyncBundle::build(
+                    let b = super::super::sync::CloudSyncBundle::build_plain(
                         &st.config,
                         &st.userdata.bookmarks,
                         &st.userdata.history,
@@ -1419,14 +1429,23 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         &st.site_rules,
                         &st.themes,
                         &st.adblock,
-                        &st.vault,
                     );
-                    Ok((sc, b, zh))
+                    let vault_enc =
+                        super::super::sync::vault_encryption_snapshot(&st.config, &st.vault);
+                    Ok((sc, b, vault_enc, zh))
                 }
             };
             match push_job {
-                Ok((sync_cfg, bundle, zh)) => {
-                    super::super::sync::spawn_cloud_sync_push(sync_cfg, bundle, proxy.clone(), zh);
+                Ok((sync_cfg, bundle, vault_enc, zh)) => {
+                    super::super::sync::spawn_cloud_sync_push_with_vault(
+                        sync_cfg,
+                        bundle,
+                        vault_enc,
+                        proxy.clone(),
+                        zh,
+                        false,
+                        "push",
+                    );
                 }
                 Err(zh) => {
                     let _ = proxy.send_event(UserEvent::Toast(if zh {
@@ -1452,13 +1471,21 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         username: st.config.sync_username.clone(),
                         token: st.config.sync_token.clone(),
                     };
-                    Ok((sc, zh))
+                    let vault_pass = super::super::sync::vault_decryption_passphrase(&st.config);
+                    Ok((sc, vault_pass, zh))
                 }
             };
             match pull_job {
-                Ok((sync_cfg, zh)) => {
+                Ok((sync_cfg, vault_pass, zh)) => {
                     let tag = if is_two_way { "two_way_pull" } else { "pull" };
-                    super::super::sync::spawn_cloud_sync_pull_ex(sync_cfg, proxy.clone(), zh, false, tag);
+                    super::super::sync::spawn_cloud_sync_pull_ex(
+                        sync_cfg,
+                        vault_pass,
+                        proxy.clone(),
+                        zh,
+                        false,
+                        tag,
+                    );
                 }
                 Err(zh) => {
                     let _ = proxy.send_event(UserEvent::Toast(if zh {
@@ -1497,7 +1524,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         username: st.config.sync_username.clone(),
                         token: st.config.sync_token.clone(),
                     };
-                    let b = super::super::sync::CloudSyncBundle::build(
+                    let b = super::super::sync::CloudSyncBundle::build_plain(
                         &st.config,
                         &st.userdata.bookmarks,
                         &st.userdata.history,
@@ -1507,9 +1534,10 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         &st.site_rules,
                         &st.themes,
                         &st.adblock,
-                        &st.vault,
                     );
-                    Some((sc, b))
+                    let vault_enc =
+                        super::super::sync::vault_encryption_snapshot(&st.config, &st.vault);
+                    Some((sc, b, vault_enc))
                 } else {
                     None
                 };
@@ -1523,10 +1551,11 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 }));
             } else {
                 let _ = proxy.send_event(UserEvent::SyncConfig);
-                if let Some((sc, b)) = sync_opt {
-                    super::super::sync::spawn_cloud_sync_push_ex(
+                if let Some((sc, b, vault_enc)) = sync_opt {
+                    super::super::sync::spawn_cloud_sync_push_with_vault(
                         sc,
                         b,
+                        vault_enc,
                         proxy.clone(),
                         zh,
                         false,
@@ -2071,131 +2100,140 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             }
         }
         "DETECT_BROWSER_PROFILES" => {
-            let profiles = super::super::importer::detect_installed_profiles();
-            let json = serde_json::to_string(&profiles).unwrap_or_else(|_| "[]".to_string());
-            let _ = proxy.send_event(UserEvent::EvalInternalScript {
-                win_id: ctx.source_win_id,
-                script: format!(
-                    "window.__fynexo_on_detected_browsers__ && window.__fynexo_on_detected_browsers__({});",
-                    json
-                ),
+            let proxy_bg = proxy.clone();
+            let win_id = ctx.source_win_id;
+            std::thread::spawn(move || {
+                let profiles = super::super::importer::detect_installed_profiles();
+                let json = serde_json::to_string(&profiles).unwrap_or_else(|_| "[]".to_string());
+                let _ = proxy_bg.send_event(UserEvent::EvalInternalScript {
+                    win_id,
+                    script: format!(
+                        "window.__fynexo_on_detected_browsers__ && window.__fynexo_on_detected_browsers__({});",
+                        json
+                    ),
+                });
             });
         }
         "IMPORT_BROWSER_PROFILE" => {
-            let profile_id = val["profile_id"].as_str().unwrap_or("").trim();
+            let profile_id = val["profile_id"].as_str().unwrap_or("").trim().to_string();
             let imp_bm = val["bookmarks"].as_bool().unwrap_or(true);
             let imp_hist = val["history"].as_bool().unwrap_or(true);
             let imp_eng = val["search_engines"].as_bool().unwrap_or(true);
-            let detected = super::super::importer::detect_installed_profiles();
             let zh = is_zh_cfg(app_state);
-            let targets: Vec<&super::super::importer::DetectedBrowserProfile> =
-                if profile_id == "__all__" {
-                    detected.iter().collect()
-                } else {
-                    detected.iter().filter(|p| p.id == profile_id).collect()
-                };
-            if !targets.is_empty() {
-                let mut total_bm = 0usize;
-                let mut total_hist = 0usize;
-                let mut total_eng = 0usize;
-                for prof in &targets {
-                    let data = super::super::importer::load_browser_profile_data(
-                        prof, imp_bm, imp_hist, imp_eng,
-                    );
-                    let mut st = app_state.lock_safe();
-                    if imp_bm && !data.bookmarks.is_empty() {
-                        total_bm += st.userdata.merge_bookmarks(&data.bookmarks);
-                        st.shortcuts_mtime = UserData::shortcuts_mtime();
-                    }
-                    if imp_hist && !data.history.is_empty() {
-                        let cfg_snap = st.config.clone();
-                        let safe_hist: Vec<_> = data
-                            .history
-                            .iter()
-                            .filter(|h| {
-                                !crate::config::privacy_filter::should_skip_history_url(
-                                    &h.url, &cfg_snap,
-                                )
-                            })
-                            .cloned()
-                            .collect();
-                        if !safe_hist.is_empty() {
-                            total_hist += st.userdata.merge_history(&safe_hist);
+            let app_state_bg = std::sync::Arc::clone(app_state);
+            let proxy_bg = proxy.clone();
+            let win_id = ctx.source_win_id;
+            std::thread::spawn(move || {
+                let detected = super::super::importer::detect_installed_profiles();
+                let targets: Vec<&super::super::importer::DetectedBrowserProfile> =
+                    if profile_id == "__all__" {
+                        detected.iter().collect()
+                    } else {
+                        detected.iter().filter(|p| p.id == profile_id).collect()
+                    };
+                if !targets.is_empty() {
+                    let mut total_bm = 0usize;
+                    let mut total_hist = 0usize;
+                    let mut total_eng = 0usize;
+                    for prof in &targets {
+                        let data = super::super::importer::load_browser_profile_data(
+                            prof, imp_bm, imp_hist, imp_eng,
+                        );
+                        let mut st = app_state_bg.lock_safe();
+                        if imp_bm && !data.bookmarks.is_empty() {
+                            total_bm += st.userdata.merge_bookmarks(&data.bookmarks);
+                            st.shortcuts_mtime = UserData::shortcuts_mtime();
                         }
-                    }
-                    if imp_eng && !data.search_engines.is_empty() {
-                        let mut added_here = 0usize;
-                        for eng in data.search_engines {
-                            if !st
-                                .config
-                                .search_engines
+                        if imp_hist && !data.history.is_empty() {
+                            let cfg_snap = st.config.clone();
+                            let safe_hist: Vec<_> = data
+                                .history
                                 .iter()
-                                .any(|e| e.id == eng.id || e.url == eng.url)
-                            {
-                                st.config.search_engines.push(eng);
-                                added_here += 1;
+                                .filter(|h| {
+                                    !crate::config::privacy_filter::should_skip_history_url(
+                                        &h.url, &cfg_snap,
+                                    )
+                                })
+                                .cloned()
+                                .collect();
+                            if !safe_hist.is_empty() {
+                                total_hist += st.userdata.merge_history(&safe_hist);
                             }
                         }
-                        if added_here > 0 {
-                            total_eng += added_here;
-                            st.config.save();
-                            st.config_mtime = AppConfig::mtime();
+                        if imp_eng && !data.search_engines.is_empty() {
+                            let mut added_here = 0usize;
+                            for eng in data.search_engines {
+                                if !st
+                                    .config
+                                    .search_engines
+                                    .iter()
+                                    .any(|e| e.id == eng.id || e.url == eng.url)
+                                {
+                                    st.config.search_engines.push(eng);
+                                    added_here += 1;
+                                }
+                            }
+                            if added_here > 0 {
+                                total_eng += added_here;
+                                st.config.save();
+                                st.config_mtime = AppConfig::mtime();
+                            }
                         }
                     }
-                }
-                if total_bm > 0 || total_hist > 0 || total_eng > 0 {
-                    app_state.lock_safe().sync_dirty_since = Some(std::time::Instant::now());
-                }
-                let browser_label = if profile_id == "__all__" {
-                    if zh {
-                        format!("全部 {} 个浏览器", targets.len())
-                    } else {
-                        format!("all {} browsers", targets.len())
+                    if total_bm > 0 || total_hist > 0 || total_eng > 0 {
+                        app_state_bg.lock_safe().sync_dirty_since = Some(std::time::Instant::now());
                     }
+                    let browser_label = if profile_id == "__all__" {
+                        if zh {
+                            format!("全部 {} 个浏览器", targets.len())
+                        } else {
+                            format!("all {} browsers", targets.len())
+                        }
+                    } else {
+                        targets[0].display_name.clone()
+                    };
+                    let summary = super::super::importer::BrowserImportSummary {
+                        browser: browser_label,
+                        bookmarks_imported: total_bm,
+                        history_imported: total_hist,
+                        search_engines_imported: total_eng,
+                    };
+                    let sum_json =
+                        serde_json::to_string(&summary).unwrap_or_else(|_| "{}".to_string());
+                    let _ = proxy_bg.send_event(UserEvent::SyncConfig);
+                    let _ = proxy_bg.send_event(UserEvent::EvalInternalScript {
+                        win_id,
+                        script: format!(
+                            "window.__fynexo_on_browser_import_done__ && window.__fynexo_on_browser_import_done__({});",
+                            sum_json
+                        ),
+                    });
+                    let msg = if zh {
+                        format!(
+                            "已从 {} 导入：{} 条书签、{} 条历史、{} 个搜索引擎",
+                            summary.browser,
+                            summary.bookmarks_imported,
+                            summary.history_imported,
+                            summary.search_engines_imported
+                        )
+                    } else {
+                        format!(
+                            "Imported from {}: {} bookmarks, {} history, {} search engines",
+                            summary.browser,
+                            summary.bookmarks_imported,
+                            summary.history_imported,
+                            summary.search_engines_imported
+                        )
+                    };
+                    let _ = proxy_bg.send_event(UserEvent::Toast(msg));
                 } else {
-                    targets[0].display_name.clone()
-                };
-                let summary = super::super::importer::BrowserImportSummary {
-                    browser: browser_label,
-                    bookmarks_imported: total_bm,
-                    history_imported: total_hist,
-                    search_engines_imported: total_eng,
-                };
-                let sum_json =
-                    serde_json::to_string(&summary).unwrap_or_else(|_| "{}".to_string());
-                let _ = proxy.send_event(UserEvent::SyncConfig);
-                let _ = proxy.send_event(UserEvent::EvalInternalScript {
-                    win_id: ctx.source_win_id,
-                    script: format!(
-                        "window.__fynexo_on_browser_import_done__ && window.__fynexo_on_browser_import_done__({});",
-                        sum_json
-                    ),
-                });
-                let msg = if zh {
-                    format!(
-                        "已从 {} 导入：{} 条书签、{} 条历史、{} 个搜索引擎",
-                        summary.browser,
-                        summary.bookmarks_imported,
-                        summary.history_imported,
-                        summary.search_engines_imported
-                    )
-                } else {
-                    format!(
-                        "Imported from {}: {} bookmarks, {} history, {} search engines",
-                        summary.browser,
-                        summary.bookmarks_imported,
-                        summary.history_imported,
-                        summary.search_engines_imported
-                    )
-                };
-                let _ = proxy.send_event(UserEvent::Toast(msg));
-            } else {
-                let _ = proxy.send_event(UserEvent::Toast(if zh {
-                    "未找到所选浏览器配置文件".to_string()
-                } else {
-                    "Selected browser profile not found".to_string()
-                }));
-            }
+                    let _ = proxy_bg.send_event(UserEvent::Toast(if zh {
+                        "未找到所选浏览器配置文件".to_string()
+                    } else {
+                        "Selected browser profile not found".to_string()
+                    }));
+                }
+            });
         }
         "ADBLOCK_TOGGLE_SUBSCRIPTION" => {
             if let (Some(id), Some(enabled)) = (val["id"].as_str(), val["enabled"].as_bool()) {
@@ -2771,10 +2809,8 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
         }
         "SHIELD_SET_PIN" => {
             let zh = is_zh_cfg(app_state);
-            let pin = val["pin"].as_str().unwrap_or("").trim();
-            let mut st = app_state.lock_safe();
-            if st.is_shield_pin_locked() {
-                drop(st);
+            let pin = val["pin"].as_str().unwrap_or("").trim().to_string();
+            if app_state.lock_safe().is_shield_pin_locked() {
                 let _ = proxy.send_event(UserEvent::Toast(if zh {
                     "请先输入当前 PIN 解锁后再修改密码".to_string()
                 } else {
@@ -2782,29 +2818,53 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 }));
                 return true;
             }
-            match crate::config::hash_shield_pin(pin) {
-                Some(hashed) => {
-                    st.config.shield_pin_hash = hashed;
-                    st.config.save();
-                    st.config_mtime = AppConfig::mtime();
-                    st.lock_shield_pin_now();
-                    drop(st);
-                    let _ = proxy.send_event(UserEvent::SyncConfig);
-                    let _ = proxy.send_event(UserEvent::Toast(if zh {
-                        "安全过滤 PIN 锁已启用并立即锁定".to_string()
-                    } else {
-                        "Shield PIN lock enabled and locked".to_string()
-                    }));
-                }
-                None => {
-                    drop(st);
-                    let _ = proxy.send_event(UserEvent::Toast(if zh {
-                        "PIN 需为 4–12 位数字或字母".to_string()
-                    } else {
-                        "PIN must be 4–12 alphanumeric characters".to_string()
-                    }));
-                }
+            if pin.len() < 4
+                || pin.len() > 12
+                || !pin.bytes().all(|b| b.is_ascii_alphanumeric())
+            {
+                let _ = proxy.send_event(UserEvent::Toast(if zh {
+                    "PIN 需为 4–12 位数字或字母".to_string()
+                } else {
+                    "PIN must be 4–12 alphanumeric characters".to_string()
+                }));
+                return true;
             }
+            let app_state_bg = std::sync::Arc::clone(app_state);
+            let proxy_bg = proxy.clone();
+            std::thread::spawn(move || {
+                match crate::config::hash_shield_pin(&pin) {
+                    Some(hashed) => {
+                        let mut st = app_state_bg.lock_safe();
+                        if st.is_shield_pin_locked() {
+                            drop(st);
+                            let _ = proxy_bg.send_event(UserEvent::Toast(if zh {
+                                "请先输入当前 PIN 解锁后再修改密码".to_string()
+                            } else {
+                                "Unlock your current Shield PIN first".to_string()
+                            }));
+                            return;
+                        }
+                        st.config.shield_pin_hash = hashed;
+                        st.config.save();
+                        st.config_mtime = AppConfig::mtime();
+                        st.lock_shield_pin_now();
+                        drop(st);
+                        let _ = proxy_bg.send_event(UserEvent::SyncConfig);
+                        let _ = proxy_bg.send_event(UserEvent::Toast(if zh {
+                            "安全过滤 PIN 锁已启用并立即锁定".to_string()
+                        } else {
+                            "Shield PIN lock enabled and locked".to_string()
+                        }));
+                    }
+                    None => {
+                        let _ = proxy_bg.send_event(UserEvent::Toast(if zh {
+                            "PIN 需为 4–12 位数字或字母".to_string()
+                        } else {
+                            "PIN must be 4–12 alphanumeric characters".to_string()
+                        }));
+                    }
+                }
+            });
         }
         "SHIELD_VERIFY_PIN" => {
             use std::sync::{Mutex, OnceLock};
@@ -2825,42 +2885,44 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 }));
                 return true;
             }
-            let pin = val["pin"].as_str().unwrap_or("").trim();
-            let ok = {
-                let mut st = app_state.lock_safe();
-                if crate::config::verify_shield_pin(pin, &st.config.shield_pin_hash) {
-                    st.unlock_shield_pin_for(Duration::from_secs(300));
-                    true
-                } else {
-                    false
-                }
-            };
-            {
-                let mut g = guard.lock().unwrap_or_else(|e| e.into_inner());
+            let pin = val["pin"].as_str().unwrap_or("").trim().to_string();
+            let stored_hash = app_state.lock_safe().config.shield_pin_hash.clone();
+            let app_state_bg = std::sync::Arc::clone(app_state);
+            let proxy_bg = proxy.clone();
+            std::thread::spawn(move || {
+                let ok = crate::config::verify_shield_pin(&pin, &stored_hash);
                 if ok {
-                    g.0 = 0;
-                    g.1 = None;
-                } else {
-                    g.0 = g.0.saturating_add(1);
-                    if g.0 >= 5 {
-                        let shift = (g.0 - 5).min(4);
-                        let cooldown = (15u64 << shift).min(300);
-                        g.1 = Some(Instant::now() + Duration::from_secs(cooldown));
+                    app_state_bg
+                        .lock_safe()
+                        .unlock_shield_pin_for(Duration::from_secs(300));
+                }
+                {
+                    let mut g = guard.lock().unwrap_or_else(|e| e.into_inner());
+                    if ok {
+                        g.0 = 0;
+                        g.1 = None;
+                    } else {
+                        g.0 = g.0.saturating_add(1);
+                        if g.0 >= 5 {
+                            let shift = (g.0 - 5).min(4);
+                            let cooldown = (15u64 << shift).min(300);
+                            g.1 = Some(Instant::now() + Duration::from_secs(cooldown));
+                        }
                     }
                 }
-            }
-            let _ = proxy.send_event(UserEvent::SyncConfig);
-            let _ = proxy.send_event(UserEvent::Toast(if ok {
-                if zh {
-                    "PIN 验证通过，已临时解锁 5 分钟".to_string()
+                let _ = proxy_bg.send_event(UserEvent::SyncConfig);
+                let _ = proxy_bg.send_event(UserEvent::Toast(if ok {
+                    if zh {
+                        "PIN 验证通过，已临时解锁 5 分钟".to_string()
+                    } else {
+                        "PIN verified — unlocked for 5 minutes".to_string()
+                    }
+                } else if zh {
+                    "PIN 不正确，请重试".to_string()
                 } else {
-                    "PIN verified — unlocked for 5 minutes".to_string()
-                }
-            } else if zh {
-                "PIN 不正确，请重试".to_string()
-            } else {
-                "Incorrect Shield PIN".to_string()
-            }));
+                    "Incorrect Shield PIN".to_string()
+                }));
+            });
         }
         "SHIELD_LOCK_PIN" => {
             let zh = is_zh_cfg(app_state);

@@ -2,9 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
    AppWindow,
    ArrowDownToLine,
+   CheckCircle2,
    ChevronLeft,
    ChevronRight,
    ExternalLink,
+   FolderOpen,
    Pin,
    RotateCw,
    X,
@@ -13,12 +15,13 @@ import { SiteEmblem } from '@/components/SiteEmblem';
 import UI_DEFAULTS from '@/lib/defaults.json';
 import { formatHost } from '@/lib/ipc';
 import { translate } from '@/lib/i18n';
-import { BookmarksBar } from './components/BookmarksBar';
-import { BrandLogoButton, NavBar } from './components/NavBar';
-import { Overlays } from './components/Overlays';
-import { Popovers } from './components/Popovers';
-import { SidePanel } from './components/SidePanel';
-import { TabStrip, WindowControls } from './components/TabStrip';
+import { BookmarksBar } from './components/bars/BookmarksBar';
+import { FindBar } from './components/bars/FindBar';
+import { BrandLogoButton, NavBar } from './components/bars/NavBar';
+import { SidePanel } from './components/bars/SidePanel';
+import { TabStrip, WindowControls } from './components/bars/TabStrip';
+import { Overlays } from './components/overlays/Overlays';
+import { Popovers } from './components/popovers';
 import { HudProvider, hudIpc, useHud } from './HudContext';
 import { HUD_Z, SHELL_METRICS } from './ui/shellMetrics';
 
@@ -40,7 +43,12 @@ const HudShellInner: React.FC = () => {
       setFullscreenPeek,
       progress,
       toast,
+      hoverLinkUrl,
+      openFindBar,
+      completedDownloadToast,
+      dismissCompletedDownload,
       activePopover,
+      setActivePopover,
       activeModal,
       tabCtxMenu,
       pageCtxMenu,
@@ -67,7 +75,7 @@ const HudShellInner: React.FC = () => {
    const vertRef = useRef<HTMLElement | null>(null);
    const [topbarHeight, setTopbarHeight] = useState(104);
    const [navAnchorTop, setNavAnchorTop] = useState(80);
-   const [vertInsetWidth, setVertInsetWidth] = useState(0);
+   const [spWidth, setSpWidth] = useState(0);
    const [viewportWidth, setViewportWidth] = useState(
       () => window.innerWidth || 1280,
    );
@@ -100,7 +108,10 @@ const HudShellInner: React.FC = () => {
       topbar.vertical_width || UI_DEFAULTS.topbar.vertical_width,
    );
    const titlebarHeight = String(
-      topbar.titlebar_height || (!isVertical && !isSingleRow ? '34px' : UI_DEFAULTS.topbar.titlebar_height),
+      topbar.titlebar_height ||
+         (!isVertical && !isSingleRow
+            ? '34px'
+            : UI_DEFAULTS.topbar.titlebar_height),
    );
    const winControlsLeft =
       String(
@@ -161,13 +172,10 @@ const HudShellInner: React.FC = () => {
    useEffect(() => {
       const el = vertRef.current;
       if (!el || chromeHidden || !isVertical || vertHidden) {
-         setVertInsetWidth(0);
          requestLayoutSync();
          return;
       }
       const syncVert = () => {
-         const w = Math.round(el.getBoundingClientRect().width) || 0;
-         setVertInsetWidth(vertAutoExpand ? Math.min(52, w) : w);
          requestLayoutSync();
       };
       syncVert();
@@ -181,6 +189,7 @@ const HudShellInner: React.FC = () => {
       vertAutoExpand,
       vertHover,
       vertWidth,
+      spWidth,
       requestLayoutSync,
    ]);
 
@@ -207,7 +216,11 @@ const HudShellInner: React.FC = () => {
          }
          if (!keyToken) return false;
          const hasCtrl = e.ctrlKey || e.metaKey;
-         if (hasCtrl !== needCtrl || e.altKey !== needAlt || e.shiftKey !== needShift)
+         if (
+            hasCtrl !== needCtrl ||
+            e.altKey !== needAlt ||
+            e.shiftKey !== needShift
+         )
             return false;
          const evKey = e.key.toLowerCase();
          const evCode = (e.code || '').toLowerCase();
@@ -235,40 +248,72 @@ const HudShellInner: React.FC = () => {
             });
             return;
          }
+         const kb = boot.keybinds ?? {};
+         if (matchesCombo(e, kb.omnibox || 'Ctrl+L')) {
+            e.preventDefault();
+            focusOmnibox();
+            return;
+         }
+         if (matchesCombo(e, kb.new_tab || 'Ctrl+T')) {
+            e.preventDefault();
+            hudIpc({ type: 'NEW_TAB' });
+            return;
+         }
+         if (matchesCombo(e, kb.reopen_closed_tab || 'Ctrl+Shift+T')) {
+            e.preventDefault();
+            hudIpc({ type: 'REOPEN_CLOSED_TAB' });
+            return;
+         }
+         if (matchesCombo(e, kb.find_in_page || 'Ctrl+F')) {
+            e.preventDefault();
+            openFindBar();
+            return;
+         }
+         if (matchesCombo(e, kb.preferences || 'Ctrl+,')) {
+            e.preventDefault();
+            hudIpc({ type: 'NEW_TAB', url: 'fynexo://settings' });
+            return;
+         }
          if ((e.ctrlKey || e.metaKey) && !e.altKey) {
             const k = e.key.toLowerCase();
-            if (k === 'l') {
-               e.preventDefault();
-               focusOmnibox();
-            } else if (k === 'k') {
+            if (k === 'k') {
                e.preventDefault();
                setActiveModal('command_palette');
-            } else if (k === 't' && !e.shiftKey) {
-               e.preventDefault();
-               hudIpc({ type: 'NEW_TAB' });
-            } else if (k === 't' && e.shiftKey) {
-               e.preventDefault();
-               hudIpc({ type: 'REOPEN_CLOSED_TAB' });
             } else if (k === 'm' && e.shiftKey) {
                e.preventDefault();
                hudIpc({ type: 'TOGGLE_RESPONSIVE_MODE' });
             } else if (k === 'r' && e.shiftKey) {
                e.preventDefault();
                hudIpc({ type: 'HARD_RELOAD', clear_site_data: false });
-            } else if (k === ',') {
+            } else if (k === 'h' && !e.shiftKey) {
                e.preventDefault();
-               hudIpc({ type: 'NEW_TAB', url: 'fynexo://settings' });
+               setActivePopover(
+                  activePopover === 'history_hub' ? null : 'history_hub',
+               );
+            } else if (k === 'j' && !e.shiftKey) {
+               e.preventDefault();
+               setActivePopover(
+                  activePopover === 'downloads' ? null : 'downloads',
+               );
+            } else if (k === 'o' && e.shiftKey) {
+               e.preventDefault();
+               setActivePopover(
+                  activePopover === 'bookmarks_hub' ? null : 'bookmarks_hub',
+               );
             }
          }
       };
       window.addEventListener('keydown', onKeyDown);
       return () => window.removeEventListener('keydown', onKeyDown);
    }, [
-      boot.keybinds?.toggle_side_panel,
+      activePopover,
+      boot.keybinds,
       config.side_panel_mode,
       dismissAllOverlays,
       focusOmnibox,
+      openFindBar,
       setActiveModal,
+      setActivePopover,
       setSideRailOpen,
       setSidePanelOpen,
    ]);
@@ -712,11 +757,21 @@ const HudShellInner: React.FC = () => {
                         : 0
                      : topbarHeight,
                   height: `calc(100vh - ${topbarHeight + (frameActive ? SHELL_METRICS.frameInset : 0)}px)`,
-                  width: vertAutoExpand && !vertHover ? '52px' : vertWidth,
-                  [vertSide === 'right' ? 'right' : 'left']: 0,
+                  width:
+                     vertAutoExpand && !vertHover
+                        ? `${SHELL_METRICS.sidePanelRailWidth}px`
+                        : vertWidth,
+                  [vertSide === 'right' ? 'right' : 'left']:
+                     vertSide === spSide ? spWidth : 0,
                   zIndex: HUD_Z.shellRail,
                }}
-               className={`pointer-events-auto fixed flex flex-col bg-(--fnx-bg) text-(--fnx-fg) transition-[width] duration-150 ${
+               className={`pointer-events-auto fixed flex flex-col bg-(--fnx-bg) text-(--fnx-fg) transition-[width,left,right] duration-150 ${
+                  vertSide === spSide && spWidth > 0
+                     ? vertSide === 'right'
+                        ? 'border-r border-(--fnx-hairline)'
+                        : 'border-l border-(--fnx-hairline)'
+                     : ''
+               } ${
                   frameActive
                      ? ''
                      : vertSide === 'right'
@@ -749,11 +804,8 @@ const HudShellInner: React.FC = () => {
                          ? SHELL_METRICS.frameInset
                          : 0
                }
-               sideOffset={
-                  !chromeHidden && isVertical && vertSide === spSide
-                     ? vertInsetWidth
-                     : 0
-               }
+               sideOffset={0}
+               onWidthChange={setSpWidth}
                frameActive={frameActive}
                chromeHidden={chromeHidden || Boolean(appMode)}
             />
@@ -773,13 +825,101 @@ const HudShellInner: React.FC = () => {
             <Overlays />
          </div>
 
+         {/* Unified HUD Find-in-Page Bar (Ctrl+F) */}
+         <div className="pointer-events-auto">
+            <FindBar />
+         </div>
+
+         {/* Bottom-Left Link Hover URL Status Pill */}
+         {hoverLinkUrl && !overlayActive && (
+            <div
+               data-hud-region="passive"
+               style={{
+                  left: `calc(var(--fnx-frame-left, ${SHELL_METRICS.frameInset}px) + 6px)`,
+                  bottom: `calc(var(--fnx-frame-bottom, ${SHELL_METRICS.frameInset}px) + 6px)`,
+                  zIndex: HUD_Z.toast,
+               }}
+               className="pointer-events-none fixed max-w-[min(460px,62vw)] truncate rounded-md border border-(--fnx-hairline-hover) bg-(--fnx-panel) px-2 py-0.5 font-mono text-[11px] text-(--fnx-secondary)"
+            >
+               {hoverLinkUrl}
+            </div>
+         )}
+
+         {/* Download Completion Quick-Open Toast Card */}
+         {completedDownloadToast && (
+            <div
+               data-hud-region="overlay"
+               onMouseDown={(e) => e.stopPropagation()}
+               style={{
+                  top: 'calc(var(--fnx-frame-top, 40px) + 10px)',
+                  right: `calc(var(--fnx-frame-right, ${SHELL_METRICS.frameInset}px) + 14px)`,
+                  zIndex: HUD_Z.toast,
+               }}
+               className="fnx-anim-pop pointer-events-auto fixed flex w-[300px] flex-col gap-2 rounded-[10px] border border-(--fnx-hairline-hover) bg-(--fnx-panel) p-3 text-(--fnx-fg) shadow-[inset_0_1px_0_color-mix(in_srgb,var(--fnx-fg)_5%,transparent)]"
+            >
+               <div className="flex items-start gap-2">
+                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-(--fnx-success)" />
+                  <div className="min-w-0 flex-1">
+                     <div className="text-[11px] font-medium text-(--fnx-muted)">
+                        {zh ? '下载已完成' : 'Download complete'}
+                     </div>
+                     <div
+                        className="truncate text-[12.5px] font-semibold text-(--fnx-fg)"
+                        title={completedDownloadToast.name}
+                     >
+                        {completedDownloadToast.name}
+                     </div>
+                  </div>
+                  <button
+                     type="button"
+                     onClick={dismissCompletedDownload}
+                     className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
+                     title={zh ? '关闭' : 'Dismiss'}
+                  >
+                     <X className="size-3" />
+                  </button>
+               </div>
+               <div className="flex items-center gap-1.5">
+                  <button
+                     type="button"
+                     onClick={() => {
+                        hudIpc({
+                           type: 'OPEN_DOWNLOAD_FILE',
+                           id: completedDownloadToast.id,
+                           filename: completedDownloadToast.name,
+                        });
+                        dismissCompletedDownload();
+                     }}
+                     className="flex h-7 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-(--fnx-accent) px-2.5 text-[11.5px] font-semibold text-(--fnx-on-accent) transition-opacity hover:opacity-90"
+                  >
+                     <ExternalLink className="size-3" />
+                     <span>{zh ? '打开文件' : 'Open file'}</span>
+                  </button>
+                  <button
+                     type="button"
+                     onClick={() => {
+                        hudIpc({
+                           type: 'REVEAL_DOWNLOAD_FILE',
+                           id: completedDownloadToast.id,
+                           filename: completedDownloadToast.name,
+                        });
+                        dismissCompletedDownload();
+                     }}
+                     className="flex h-7 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-(--fnx-hairline) bg-(--fnx-surface) px-2.5 text-[11.5px] font-medium text-(--fnx-secondary) transition-colors hover:border-(--fnx-hairline-hover) hover:text-(--fnx-fg)"
+                  >
+                     <FolderOpen className="size-3" />
+                     <span>{zh ? '文件夹' : 'Folder'}</span>
+                  </button>
+               </div>
+            </div>
+         )}
+
          {/* Floating Toast Notification */}
          {toast.visible && (
             <div
                data-hud-region="passive"
-               data-hud-radius="10"
                style={{ zIndex: HUD_Z.toast }}
-               className="pointer-events-none fixed right-5 bottom-5 max-w-sm rounded-(--r-md) border border-[var(--fnx-border-hover)] bg-(--fnx-panel) px-3.5 py-2 text-[12.5px] font-medium text-(--fnx-fg) shadow-xl"
+               className="pointer-events-none fixed right-5 bottom-5 max-w-sm rounded-(--r-md) border border-[var(--fnx-border-hover)] bg-(--fnx-panel) px-3.5 py-2 text-[12.5px] font-medium text-(--fnx-fg)"
             >
                {toast.msg}
             </div>

@@ -1352,6 +1352,10 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     }
                 }
             }
+            let chrome_count = val["chrome_count"]
+                .as_u64()
+                .map(|n| n as usize)
+                .unwrap_or(regions.len());
             let has_overlay = val["has_overlay"].as_bool().unwrap_or(false);
             let frame_radius = val["frame_radius"]
                 .as_f64()
@@ -1362,8 +1366,100 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 win_id: source_win_id,
                 inset,
                 regions,
+                chrome_count,
                 has_overlay,
                 frame_radius,
+            });
+        }
+        "SYNC_SIDE_WEB_PANEL" => {
+            let open = val["open"].as_bool().unwrap_or(false);
+            let url = val["url"].as_str().unwrap_or("").trim().to_string();
+            let rect = &val["rect"];
+            let x = rect["x"].as_f64().filter(|v| v.is_finite()).unwrap_or(0.0).max(0.0);
+            let y = rect["y"].as_f64().filter(|v| v.is_finite()).unwrap_or(0.0).max(0.0);
+            let w = rect["w"].as_f64().filter(|v| v.is_finite()).unwrap_or(0.0).clamp(0.0, 2400.0);
+            let h = rect["h"].as_f64().filter(|v| v.is_finite()).unwrap_or(0.0).clamp(0.0, 2400.0);
+            let mobile_ua = val["mobile_ua"].as_bool().unwrap_or(true);
+            let reload = val["reload"].as_bool().unwrap_or(false);
+            let nav = val["nav"].as_str().unwrap_or("").trim().to_string();
+            let _ = proxy.send_event(UserEvent::SyncSideWebPanel {
+                win_id: source_win_id,
+                open,
+                url,
+                x,
+                y,
+                w,
+                h,
+                mobile_ua,
+                reload,
+                nav,
+            });
+        }
+        "HOVER_LINK_URL" => {
+            let raw = val["url"].as_str().unwrap_or("").trim();
+            let clean: String = raw
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(1024)
+                .collect();
+            let _ = proxy.send_event(UserEvent::HoverLinkUrl {
+                win_id: source_win_id,
+                url: clean,
+            });
+        }
+        "HUD_FIND_IN_PAGE" => {
+            let query = val["query"].as_str().unwrap_or("").chars().take(256).collect();
+            let step = val["step"].as_i64().unwrap_or(0).clamp(-1, 1) as i32;
+            let case_sensitive = val["case_sensitive"].as_bool().unwrap_or(false);
+            let close = val["close"].as_bool().unwrap_or(false);
+            let _ = proxy.send_event(UserEvent::FindInPage {
+                win_id: source_win_id,
+                query,
+                step,
+                case_sensitive,
+                close,
+            });
+        }
+        "HUD_FIND_RESULT" => {
+            let current = val["current"].as_u64().unwrap_or(0) as usize;
+            let total = val["total"].as_u64().unwrap_or(0) as usize;
+            let _ = proxy.send_event(UserEvent::FindInPageResult {
+                win_id: source_win_id,
+                current,
+                total,
+            });
+        }
+        "BATCH_TABS_ACTION" => {
+            let action = val["action"].as_str().unwrap_or("").trim().to_string();
+            let ids: Vec<usize> = val["ids"]
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_u64().map(|n| n as usize))
+                        .take(256)
+                        .collect()
+                })
+                .unwrap_or_default();
+            if !action.is_empty() {
+                let _ = proxy.send_event(UserEvent::BatchTabsAction {
+                    win_id: source_win_id,
+                    ids,
+                    action,
+                    group_name: val["group_name"].as_str().map(|s| s.to_string()),
+                    group_color: val["group_color"].as_str().map(|s| s.to_string()),
+                    group_id: val["group_id"].as_str().map(|s| s.to_string()),
+                    folder: val["folder"].as_str().map(|s| s.to_string()),
+                });
+            }
+        }
+        "MOVE_TAB_TO_OTHER_WINDOW" => {
+            let tab_id = val["id"]
+                .as_u64()
+                .map(|n| n as usize)
+                .unwrap_or_else(|| tab_manager.lock_safe().active_id);
+            let _ = proxy.send_event(UserEvent::MoveTabToOtherWindow {
+                from_win_id: source_win_id,
+                tab_id,
             });
         }
         "CONTENT_ACTION" => {

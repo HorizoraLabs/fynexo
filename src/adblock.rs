@@ -1078,8 +1078,11 @@ type SubscriptionCacheEntry = (Vec<(String, String, u64)>, Arc<CompiledSubscript
 
 static SUBSCRIPTION_CACHE: LazyLock<std::sync::Mutex<SubscriptionCacheEntry>> =
     LazyLock::new(|| std::sync::Mutex::new((Vec::new(), Arc::new(CompiledSubscriptions::default()))));
+#[cfg(not(test))]
+static SUBSCRIPTION_COMPILE_GEN: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
 
-fn load_or_reuse_subscriptions(cfg: &AdblockConfig) -> Arc<CompiledSubscriptions> {
+fn subscription_signature(cfg: &AdblockConfig) -> Vec<(String, String, u64)> {
     let mut sig: Vec<(String, String, u64)> = Vec::new();
     for sub in &cfg.subscriptions {
         if !sub.enabled {
@@ -1100,12 +1103,13 @@ fn load_or_reuse_subscriptions(cfg: &AdblockConfig) -> Arc<CompiledSubscriptions
             ));
         }
     }
-    if let Ok(guard) = SUBSCRIPTION_CACHE.lock() {
-        if guard.0 == sig {
-            return Arc::clone(&guard.1);
-        }
-    }
+    sig
+}
 
+fn compile_subscriptions_from_disk(
+    subs_meta: &[(String, String)],
+    sig: Vec<(String, String, u64)>,
+) -> Arc<CompiledSubscriptions> {
     let mut sub_blocked = HashSet::new();
     let mut sub_exceptions = HashSet::new();
     let mut sub_gambling = HashSet::new();
@@ -1113,14 +1117,11 @@ fn load_or_reuse_subscriptions(cfg: &AdblockConfig) -> Arc<CompiledSubscriptions
     let mut sub_domain_cosmetic: HashMap<String, Vec<String>> = HashMap::new();
     let mut sub_cosmetic_exceptions: HashMap<String, HashSet<String>> = HashMap::new();
 
-    for sub in &cfg.subscriptions {
-        if !sub.enabled {
-            continue;
-        }
-        let cache = AdblockConfig::subscription_cache_path(&sub.id);
+    for (id, kind) in subs_meta {
+        let cache = AdblockConfig::subscription_cache_path(id);
         if let Ok(raw) = fs::read_to_string(&cache) {
             let parsed = parse_filter_list_text(&raw);
-            match normalize_subscription_kind(&sub.kind) {
+            match normalize_subscription_kind(kind) {
                 "gambling" => {
                     sub_gambling.extend(parsed.blocked_domains);
                 }
@@ -1174,8 +1175,7 @@ fn load_or_reuse_subscriptions(cfg: &AdblockConfig) -> Arc<CompiledSubscriptions
     compiled
 }
 
-pub fn sync_dynamic_lists(cfg: &AdblockConfig) {
-    let subs = load_or_reuse_subscriptions(cfg);
+fn apply_dynamic_state(cfg: &AdblockConfig, subs: Arc<CompiledSubscriptions>) {
     let (user_domain_cosmetic, user_global_cosmetic) = compile_user_cosmetic(&cfg.cosmetic_rules);
 
     if let Ok(mut guard) = DYNAMIC_ADBLOCK.write() {
@@ -1227,6 +1227,91 @@ pub fn sync_dynamic_lists(cfg: &AdblockConfig) {
             user_global_cosmetic,
         });
         ADBLOCK_FILTER_GEN.fetch_add(1, Ordering::AcqRel);
+    }
+}
+
+pub fn sync_dynamic_lists_blocking(cfg: &AdblockConfig) {
+    let sig = subscription_signature(cfg);
+    let subs = if let Ok(guard) = SUBSCRIPTION_CACHE.lock() {
+        if guard.0 == sig {
+            Some(Arc::clone(&guard.1))
+        } else {
+            None
+        }
+    } else {
+        None
+    }
+    .unwrap_or_else(|| {
+        let meta: Vec<(String, String)> = cfg
+            .subscriptions
+            .iter()
+            .filter(|s| s.enabled)
+            .map(|s| (s.id.clone(), s.kind.clone()))
+            .collect();
+        compile_subscriptions_from_disk(&meta, sig)
+    });
+    apply_dynamic_state(cfg, subs);
+}
+
+pub fn sync_dynamic_lists(cfg: &AdblockConfig) {
+    #[cfg(test)]
+    {
+        sync_dynamic_lists_blocking(cfg);
+    }
+    #[cfg(not(test))]
+    {
+        let sig = subscription_signature(cfg);
+        let (cache_hit, current_subs) = if let Ok(guard) = SUBSCRIPTION_CACHE.lock() {
+            (guard.0 == sig, Arc::clone(&guard.1))
+        } else {
+            (false, Arc::new(CompiledSubscriptions::default()))
+        };
+
+        // Always apply fast user-owned rules immediately on the caller thread.
+        apply_dynamic_state(cfg, current_subs);
+        if cache_hit {
+            return;
+        }
+
+        // Subscription cache files changed — read & parse EasyList text off the UI thread.
+        let gen = SUBSCRIPTION_COMPILE_GEN.fetch_add(1, Ordering::AcqRel) + 1;
+        let meta: Vec<(String, String)> = cfg
+            .subscriptions
+            .iter()
+            .filter(|s| s.enabled)
+            .map(|s| (s.id.clone(), s.kind.clone()))
+            .collect();
+        std::thread::spawn(move || {
+            let compiled = compile_subscriptions_from_disk(&meta, sig);
+            if SUBSCRIPTION_COMPILE_GEN.load(Ordering::Acquire) != gen {
+                return;
+            }
+            if let Ok(mut guard) = DYNAMIC_ADBLOCK.write() {
+                let prev = Arc::clone(&*guard);
+                let has_subs = !compiled.sub_blocked.is_empty();
+                HAS_SUBSCRIPTION_DOMAINS.store(has_subs, Ordering::Relaxed);
+                HAS_DYNAMIC_RULES.store(
+                    !prev.custom_blocked.is_empty()
+                        || !prev.whitelisted.is_empty()
+                        || !prev.popup_allowed.is_empty()
+                        || !prev.site_blacklist.is_empty()
+                        || !prev.content_filter_allowlist.is_empty()
+                        || has_subs,
+                    Ordering::Relaxed,
+                );
+                *guard = Arc::new(DynamicAdblockState {
+                    custom_blocked: prev.custom_blocked.clone(),
+                    whitelisted: prev.whitelisted.clone(),
+                    popup_allowed: prev.popup_allowed.clone(),
+                    site_blacklist: prev.site_blacklist.clone(),
+                    content_filter_allowlist: prev.content_filter_allowlist.clone(),
+                    subs: compiled,
+                    user_domain_cosmetic: prev.user_domain_cosmetic.clone(),
+                    user_global_cosmetic: prev.user_global_cosmetic.clone(),
+                });
+                ADBLOCK_FILTER_GEN.fetch_add(1, Ordering::AcqRel);
+            }
+        });
     }
 }
 
@@ -1390,7 +1475,9 @@ pub fn spawn_update_subscriptions(
                 }
                 st.adblock.save();
                 st.adblock_mtime = AdblockConfig::mtime();
-                sync_dynamic_lists(&st.adblock);
+                let adb_snap = st.adblock.clone();
+                drop(st);
+                sync_dynamic_lists_blocking(&adb_snap);
             }
             let msg = if updated_count > 0 {
                 if zh {
@@ -2438,6 +2525,9 @@ fn resolve_windows_accelerator_action(
     if match_vk_combo(&kb.toggle_side_panel, vk, ctrl, shift, alt) {
         return Some("toggle_side_panel".to_string());
     }
+    if match_vk_combo(&kb.find_in_page, vk, ctrl, shift, alt) {
+        return Some("open_find".to_string());
+    }
     if ctrl && shift && !alt && vk == b'M' as u32 {
         return Some("responsive_mode".to_string());
     }
@@ -2625,18 +2715,21 @@ pub fn launch_external_scheme_windows(url: &str) -> bool {
         return false;
     }
 
-    let target = HSTRING::from(url);
-    unsafe {
-        let res = ShellExecuteW(
-            Some(HWND::default()),
-            w!("open"),
-            &target,
-            None,
-            None,
-            SW_SHOWNORMAL,
-        );
-        (res.0 as isize) > 32
-    }
+    let target_owned = url.to_string();
+    std::thread::spawn(move || {
+        let target = HSTRING::from(target_owned.as_str());
+        unsafe {
+            let _ = ShellExecuteW(
+                Some(HWND::default()),
+                w!("open"),
+                &target,
+                None,
+                None,
+                SW_SHOWNORMAL,
+            );
+        }
+    });
+    true
 }
 
 #[cfg(target_os = "windows")]
@@ -2646,18 +2739,21 @@ pub fn open_folder_in_explorer(path: &std::path::Path) {
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
-    let _ = std::fs::create_dir_all(path);
-    let target = HSTRING::from(path.as_os_str());
-    unsafe {
-        let _ = ShellExecuteW(
-            Some(HWND::default()),
-            w!("open"),
-            &target,
-            None,
-            None,
-            SW_SHOWNORMAL,
-        );
-    }
+    let path_owned = path.to_path_buf();
+    std::thread::spawn(move || {
+        let _ = std::fs::create_dir_all(&path_owned);
+        let target = HSTRING::from(path_owned.as_os_str());
+        unsafe {
+            let _ = ShellExecuteW(
+                Some(HWND::default()),
+                w!("open"),
+                &target,
+                None,
+                None,
+                SW_SHOWNORMAL,
+            );
+        }
+    });
 }
 
 /// Returns `true` when the filename lacks a safe extension or looks like an executable/script/shortcut.
@@ -2718,32 +2814,36 @@ pub fn open_download_path(full: &std::path::Path) -> bool {
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or("");
-    if is_dangerous_download_filename(fname) {
-        let select_arg = HSTRING::from(format!("/select,\"{}\"", full.display()));
-        unsafe {
-            let res = ShellExecuteW(
-                Some(HWND::default()),
-                w!("open"),
-                w!("explorer.exe"),
-                &select_arg,
-                None,
-                SW_SHOWNORMAL,
-            );
-            return (res.0 as isize) > 32;
+    let dangerous = is_dangerous_download_filename(fname);
+    let full_owned = full.to_path_buf();
+    std::thread::spawn(move || {
+        if dangerous {
+            let select_arg = HSTRING::from(format!("/select,\"{}\"", full_owned.display()));
+            unsafe {
+                let _ = ShellExecuteW(
+                    Some(HWND::default()),
+                    w!("open"),
+                    w!("explorer.exe"),
+                    &select_arg,
+                    None,
+                    SW_SHOWNORMAL,
+                );
+            }
+        } else {
+            let target = HSTRING::from(full_owned.as_os_str());
+            unsafe {
+                let _ = ShellExecuteW(
+                    Some(HWND::default()),
+                    w!("open"),
+                    &target,
+                    None,
+                    None,
+                    SW_SHOWNORMAL,
+                );
+            }
         }
-    }
-    let target = HSTRING::from(full.as_os_str());
-    unsafe {
-        let res = ShellExecuteW(
-            Some(HWND::default()),
-            w!("open"),
-            &target,
-            None,
-            None,
-            SW_SHOWNORMAL,
-        );
-        (res.0 as isize) > 32
-    }
+    });
+    true
 }
 
 #[cfg(target_os = "windows")]
@@ -2757,18 +2857,21 @@ pub fn reveal_download_path(full: &std::path::Path, fallback_root: &std::path::P
         open_folder_in_explorer(fallback_root);
         return false;
     }
-    let select_arg = HSTRING::from(format!("/select,\"{}\"", full.display()));
-    unsafe {
-        let res = ShellExecuteW(
-            Some(HWND::default()),
-            w!("open"),
-            w!("explorer.exe"),
-            &select_arg,
-            None,
-            SW_SHOWNORMAL,
-        );
-        (res.0 as isize) > 32
-    }
+    let full_owned = full.to_path_buf();
+    std::thread::spawn(move || {
+        let select_arg = HSTRING::from(format!("/select,\"{}\"", full_owned.display()));
+        unsafe {
+            let _ = ShellExecuteW(
+                Some(HWND::default()),
+                w!("open"),
+                w!("explorer.exe"),
+                &select_arg,
+                None,
+                SW_SHOWNORMAL,
+            );
+        }
+    });
+    true
 }
 
 #[cfg(target_os = "windows")]

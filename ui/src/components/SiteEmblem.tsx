@@ -201,65 +201,6 @@ function BrandSvg({
          </svg>
       );
    }
-   if (h === 'supabase.com' || h.endsWith('.supabase.com')) {
-      return (
-         <svg
-            width={size}
-            height={size}
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.35"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="text-(--fnx-secondary)"
-            aria-hidden="true"
-         >
-            <ellipse cx="8" cy="4.2" rx="4.6" ry="1.8" />
-            <path d="M3.4 4.2v7.6c0 1 2.06 1.8 4.6 1.8s4.6-.8 4.6-1.8V4.2" />
-            <path d="M3.4 8c0 1 2.06 1.8 4.6 1.8s4.6-.8 4.6-1.8" />
-         </svg>
-      );
-   }
-   if (h.includes('stackoverflow.com')) {
-      return (
-         <svg
-            width={size}
-            height={size}
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.35"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="text-(--fnx-secondary)"
-            aria-hidden="true"
-         >
-            <path d="M8 2.4L2.6 5.4 8 8.4l5.4-3L8 2.4Z" />
-            <path d="M2.6 8.2L8 11.2l5.4-3" />
-            <path d="M2.6 10.8L8 13.8l5.4-3" />
-         </svg>
-      );
-   }
-   if (h === 'chatgpt.com' || h.endsWith('.chatgpt.com') || h === 'openai.com' || h.endsWith('.openai.com')) {
-      return (
-         <svg
-            width={size}
-            height={size}
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.35"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="text-(--fnx-secondary)"
-            aria-hidden="true"
-         >
-            <path d="M8 2.1l1.25 3.65L12.9 7 9.25 8.25 8 11.9 6.75 8.25 3.1 7l3.65-1.25L8 2.1Z" />
-            <path d="M12.5 11.2l.55 1.45 1.45.55-1.45.55-.55 1.45-.55-1.45-1.45-.55 1.45-.55.55-1.45Z" />
-         </svg>
-      );
-   }
    if (h === 'figma.com' || h.endsWith('.figma.com')) {
       return (
          <svg
@@ -279,25 +220,6 @@ function BrandSvg({
             <path d="M6.2 5.8H8v3.6H6.2a1.8 1.8 0 0 1 0-3.6Z" />
             <circle cx="9.8" cy="7.6" r="1.8" />
             <path d="M6.2 9.4H8v1.8a1.8 1.8 0 1 1-1.8-1.8Z" />
-         </svg>
-      );
-   }
-   if (h === 'developer.mozilla.org') {
-      return (
-         <svg
-            width={size}
-            height={size}
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.35"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="text-(--fnx-secondary)"
-            aria-hidden="true"
-         >
-            <path d="M2.5 3.6h4.1a1.4 1.4 0 0 1 1.4 1.4v8.2a1.2 1.2 0 0 0-1.2-1.2H2.5V3.6Z" />
-            <path d="M13.5 3.6H9.4A1.4 1.4 0 0 0 8 5v8.2A1.2 1.2 0 0 1 9.2 12h4.3V3.6Z" />
          </svg>
       );
    }
@@ -350,11 +272,7 @@ function BrandSvg({
          </svg>
       );
    }
-   if (
-      h === 'google.com' ||
-      h.startsWith('google.') ||
-      h.includes('.google.')
-   ) {
+   if (h === 'google.com' || h.startsWith('google.')) {
       return (
          <svg
             width={size}
@@ -450,16 +368,8 @@ function hasBuiltinBrand(host: string, url: string): boolean {
       h.endsWith('.localhost') ||
       h === 'vercel.com' ||
       h.endsWith('.vercel.com') ||
-      h === 'supabase.com' ||
-      h.endsWith('.supabase.com') ||
-      h.includes('stackoverflow.com') ||
-      h === 'chatgpt.com' ||
-      h.endsWith('.chatgpt.com') ||
-      h === 'openai.com' ||
-      h.endsWith('.openai.com') ||
       h === 'figma.com' ||
       h.endsWith('.figma.com') ||
-      h === 'developer.mozilla.org' ||
       h.includes('youtube.com') ||
       h === 'youtu.be' ||
       h.includes('github.com') ||
@@ -468,7 +378,6 @@ function hasBuiltinBrand(host: string, url: string): boolean {
       h.includes('twitter.com') ||
       h === 'google.com' ||
       h.startsWith('google.') ||
-      h.includes('.google.') ||
       h.includes('wikipedia.org') ||
       h.includes('bilibili.com')
    );

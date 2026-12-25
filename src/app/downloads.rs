@@ -15,8 +15,8 @@ use std::time::Instant;
 use tao::event_loop::EventLoopProxy;
 #[cfg(target_os = "windows")]
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    ICoreWebView2Deferral, ICoreWebView2DownloadOperation, ICoreWebView2DownloadStartingEventArgs,
-    ICoreWebView2_2, ICoreWebView2_4, ICoreWebView2_9,
+    ICoreWebView2CookieManager, ICoreWebView2Deferral, ICoreWebView2DownloadOperation,
+    ICoreWebView2DownloadStartingEventArgs, ICoreWebView2_2, ICoreWebView2_4, ICoreWebView2_9,
     COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED,
     COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED, COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED,
     COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS, COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED,
@@ -57,6 +57,18 @@ pub fn next_download_id() -> u64 {
 static NEXT_PROBE_ID: AtomicU64 = AtomicU64::new(1);
 
 #[cfg(target_os = "windows")]
+static NEXT_SAVE_DIALOG_ID: AtomicU64 = AtomicU64::new(1);
+
+#[cfg(target_os = "windows")]
+struct PendingSaveDialog {
+    args: ICoreWebView2DownloadStartingEventArgs,
+    deferral: ICoreWebView2Deferral,
+    cookie_mgr_opt: Option<ICoreWebView2CookieManager>,
+    parallel_on: bool,
+    dl_threads: u8,
+}
+
+#[cfg(target_os = "windows")]
 struct PendingDownloadProbe {
     args: ICoreWebView2DownloadStartingEventArgs,
     deferral: ICoreWebView2Deferral,
@@ -75,6 +87,8 @@ thread_local! {
         RefCell::new(HashMap::new());
     static PENDING_PROBES: RefCell<HashMap<u64, PendingDownloadProbe>> =
         RefCell::new(HashMap::new());
+    static PENDING_SAVE_DIALOGS: RefCell<HashMap<u64, PendingSaveDialog>> =
+        RefCell::new(HashMap::new());
 }
 
 /// Cancel an active download (multi-threaded or WebView2 native) by ID.
@@ -83,13 +97,12 @@ pub fn cancel_download(id: u64) -> bool {
     if super::dl_accel::cancel_accel(id) {
         return true;
     }
-    ACTIVE_DOWNLOADS.with(|map| {
-        if let Some(op) = map.borrow().get(&id) {
-            unsafe { op.Cancel().is_ok() }
-        } else {
-            false
-        }
-    })
+    let op = ACTIVE_DOWNLOADS.with(|map| map.borrow().get(&id).cloned());
+    if let Some(op) = op {
+        unsafe { op.Cancel().is_ok() }
+    } else {
+        false
+    }
 }
 
 /// Pause an active download (multi-threaded or WebView2 native) by ID.
@@ -98,13 +111,12 @@ pub fn pause_download(id: u64) -> bool {
     if super::dl_accel::pause_accel(id) {
         return true;
     }
-    ACTIVE_DOWNLOADS.with(|map| {
-        if let Some(op) = map.borrow().get(&id) {
-            unsafe { op.Pause().is_ok() }
-        } else {
-            false
-        }
-    })
+    let op = ACTIVE_DOWNLOADS.with(|map| map.borrow().get(&id).cloned());
+    if let Some(op) = op {
+        unsafe { op.Pause().is_ok() }
+    } else {
+        false
+    }
 }
 
 /// Resume a paused download (multi-threaded or WebView2 native) by ID.
@@ -113,13 +125,12 @@ pub fn resume_download(id: u64) -> bool {
     if super::dl_accel::resume_accel(id) {
         return true;
     }
-    ACTIVE_DOWNLOADS.with(|map| {
-        if let Some(op) = map.borrow().get(&id) {
-            unsafe { op.Resume().is_ok() }
-        } else {
-            false
-        }
-    })
+    let op = ACTIVE_DOWNLOADS.with(|map| map.borrow().get(&id).cloned());
+    if let Some(op) = op {
+        unsafe { op.Resume().is_ok() }
+    } else {
+        false
+    }
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -405,6 +416,199 @@ fn attach_webview_op_handlers(
     }
 }
 
+/// Complete a deferred `DownloadStarting` Save As dialog on the Windows UI thread.
+#[cfg(target_os = "windows")]
+pub fn handle_download_save_dialog_finished(
+    dialog_id: u64,
+    chosen_path: Option<PathBuf>,
+    proxy: EventLoopProxy<UserEvent>,
+) {
+    let Some(p) = PENDING_SAVE_DIALOGS.with(|map| map.borrow_mut().remove(&dialog_id)) else {
+        return;
+    };
+    let Some(final_path) = chosen_path else {
+        unsafe {
+            let _ = p.args.SetCancel(true);
+            let _ = p.deferral.Complete();
+        }
+        return;
+    };
+    finalize_download_starting(
+        p.args,
+        Some(p.deferral),
+        final_path,
+        p.cookie_mgr_opt,
+        p.parallel_on,
+        p.dl_threads,
+        proxy,
+    );
+}
+
+#[cfg(target_os = "windows")]
+fn finalize_download_starting(
+    args: ICoreWebView2DownloadStartingEventArgs,
+    existing_deferral: Option<ICoreWebView2Deferral>,
+    final_path: PathBuf,
+    cookie_mgr_opt: Option<ICoreWebView2CookieManager>,
+    parallel_on: bool,
+    dl_threads: u8,
+    proxy: EventLoopProxy<UserEvent>,
+) {
+    unsafe {
+        let display_name = final_path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("file")
+            .to_string();
+
+        let saved_path_str = final_path.to_string_lossy().to_string();
+        let path_h = HSTRING::from(saved_path_str.as_str());
+        let _ = args.SetResultFilePath(&path_h);
+
+        let Ok(op) = args.DownloadOperation() else {
+            if let Some(def) = existing_deferral {
+                let _ = def.Complete();
+            }
+            return;
+        };
+
+        let mut init_total: i64 = 0;
+        let _ = op.TotalBytesToReceive(&mut init_total);
+        let total_u64 = if init_total > 0 { init_total as u64 } else { 0 };
+        let mut uri_pwstr = PWSTR::null();
+        let source_url = if op.Uri(&mut uri_pwstr).is_ok() {
+            take_pwstr(uri_pwstr)
+        } else {
+            String::new()
+        };
+
+        let can_try_accel = parallel_on
+            && dl_threads >= 2
+            && (source_url.starts_with("http://") || source_url.starts_with("https://"))
+            && (total_u64 == 0 || total_u64 >= super::dl_accel::MIN_ACCEL_BYTES);
+
+        if can_try_accel {
+            let deferral_opt = existing_deferral.or_else(|| args.GetDeferral().ok());
+            if let Some(deferral) = deferral_opt {
+                let probe_id = NEXT_PROBE_ID.fetch_add(1, Ordering::Relaxed);
+                let url_for_probe = source_url.clone();
+                PENDING_PROBES.with(|map| {
+                    map.borrow_mut().insert(
+                        probe_id,
+                        PendingDownloadProbe {
+                            args: args.clone(),
+                            deferral,
+                            op,
+                            dest_path: final_path,
+                            display_name,
+                            saved_path_str,
+                            source_url,
+                            total_u64,
+                            threads: dl_threads,
+                        },
+                    );
+                });
+                let proxy_for_probe = proxy.clone();
+                if let Some(ref mgr) = cookie_mgr_opt {
+                    let uri_hs = HSTRING::from(url_for_probe.as_str());
+                    let u_fallback = url_for_probe.clone();
+                    let pr_fallback = proxy_for_probe.clone();
+                    let handler =
+                        GetCookiesCompletedHandler::create(Box::new(move |hr, list_opt| {
+                            let mut pairs: Vec<String> = Vec::new();
+                            if hr.is_ok() {
+                                if let Some(list) = list_opt {
+                                    let mut count: u32 = 0;
+                                    if list.Count(&mut count).is_ok() {
+                                        for i in 0..count.min(64) {
+                                            if let Ok(c) = list.GetValueAtIndex(i) {
+                                                let mut np = PWSTR::null();
+                                                let mut vp = PWSTR::null();
+                                                let n = if c.Name(&mut np).is_ok() {
+                                                    take_pwstr(np)
+                                                } else {
+                                                    String::new()
+                                                };
+                                                let v = if c.Value(&mut vp).is_ok() {
+                                                    take_pwstr(vp)
+                                                } else {
+                                                    String::new()
+                                                };
+                                                if !n.is_empty() {
+                                                    pairs.push(format!("{}={}", n, v));
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            let ck_hdr = pairs.join("; ");
+                            let u = url_for_probe.clone();
+                            let pr = proxy_for_probe.clone();
+                            std::thread::spawn(move || {
+                                let total_opt = super::dl_accel::probe_range_support(&u, &ck_hdr);
+                                let _ = pr.send_event(UserEvent::DownloadProbeFinished {
+                                    probe_id,
+                                    supports_range: total_opt.is_some(),
+                                    total_bytes: total_opt.unwrap_or(0),
+                                    cookie_header: ck_hdr,
+                                });
+                            });
+                            Ok(())
+                        }));
+                    if mgr.GetCookies(&uri_hs, &handler).is_err() {
+                        std::thread::spawn(move || {
+                            let total_opt = super::dl_accel::probe_range_support(&u_fallback, "");
+                            let _ = pr_fallback.send_event(UserEvent::DownloadProbeFinished {
+                                probe_id,
+                                supports_range: total_opt.is_some(),
+                                total_bytes: total_opt.unwrap_or(0),
+                                cookie_header: String::new(),
+                            });
+                        });
+                    }
+                } else {
+                    std::thread::spawn(move || {
+                        let total_opt = super::dl_accel::probe_range_support(&url_for_probe, "");
+                        let _ = proxy_for_probe.send_event(UserEvent::DownloadProbeFinished {
+                            probe_id,
+                            supports_range: total_opt.is_some(),
+                            total_bytes: total_opt.unwrap_or(0),
+                            cookie_header: String::new(),
+                        });
+                    });
+                }
+                return;
+            }
+            let dl_id = next_download_id();
+            attach_webview_op_handlers(
+                op,
+                dl_id,
+                display_name,
+                saved_path_str,
+                source_url,
+                total_u64,
+                proxy,
+            );
+            return;
+        }
+
+        let dl_id = next_download_id();
+        attach_webview_op_handlers(
+            op,
+            dl_id,
+            display_name,
+            saved_path_str,
+            source_url,
+            total_u64,
+            proxy,
+        );
+        if let Some(def) = existing_deferral {
+            let _ = def.Complete();
+        }
+    }
+}
+
 /// Complete a deferred `DownloadStarting` Range probe on the Windows UI thread.
 #[cfg(target_os = "windows")]
 pub fn handle_download_probe_finished(
@@ -468,16 +672,6 @@ pub fn attach_windows_downloads(
         .cast::<ICoreWebView2_2>()
         .ok()
         .and_then(|wv2| unsafe { wv2.CookieManager().ok() });
-    let owner_hwnd: isize = {
-        use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GA_ROOT};
-        let raw = webview.hwnd();
-        let root = unsafe { GetAncestor(raw, GA_ROOT) };
-        if !root.is_invalid() {
-            root.0 as isize
-        } else {
-            raw.0 as isize
-        }
-    };
 
     let wv9_opt = core_wv.cast::<ICoreWebView2_9>().ok();
     if let Some(ref wv9) = wv9_opt {
@@ -542,156 +736,52 @@ pub fn attach_windows_downloads(
                 };
                 let base_dir = resolved_downloads_dir(&custom_dir);
 
-                let final_path = if ask_location {
-                    match show_windows_save_dialog(owner_hwnd, &base_dir, &suggested) {
-                        Some(p) => p,
-                        None => {
-                            let _ = args.SetCancel(true);
-                            return Ok(());
-                        }
-                    }
-                } else {
-                    unique_download_path_in(&base_dir, &suggested)
-                };
-
-                let display_name = final_path
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("file")
-                    .to_string();
-
-                let saved_path_str = final_path.to_string_lossy().to_string();
-                let path_h = HSTRING::from(saved_path_str.as_str());
-                let _ = args.SetResultFilePath(&path_h);
-
-                let Ok(op) = args.DownloadOperation() else {
-                    return Ok(());
-                };
-
-                let mut init_total: i64 = 0;
-                let _ = op.TotalBytesToReceive(&mut init_total);
-                let total_u64 = if init_total > 0 { init_total as u64 } else { 0 };
-                let mut uri_pwstr = PWSTR::null();
-                let source_url = if op.Uri(&mut uri_pwstr).is_ok() {
-                    take_pwstr(uri_pwstr)
-                } else {
-                    String::new()
-                };
-
-                let can_try_accel = parallel_on
-                    && dl_threads >= 2
-                    && (source_url.starts_with("http://") || source_url.starts_with("https://"))
-                    && (total_u64 == 0 || total_u64 >= super::dl_accel::MIN_ACCEL_BYTES);
-
-                if can_try_accel {
+                if ask_location {
                     if let Ok(deferral) = args.GetDeferral() {
-                        let probe_id = NEXT_PROBE_ID.fetch_add(1, Ordering::Relaxed);
-                        let url_for_probe = source_url.clone();
-                        PENDING_PROBES.with(|map| {
+                        let dialog_id = NEXT_SAVE_DIALOG_ID.fetch_add(1, Ordering::Relaxed);
+                        PENDING_SAVE_DIALOGS.with(|map| {
                             map.borrow_mut().insert(
-                                probe_id,
-                                PendingDownloadProbe {
+                                dialog_id,
+                                PendingSaveDialog {
                                     args: args.clone(),
                                     deferral,
-                                    op,
-                                    dest_path: final_path,
-                                    display_name,
-                                    saved_path_str,
-                                    source_url,
-                                    total_u64,
-                                    threads: dl_threads,
+                                    cookie_mgr_opt: cookie_mgr_opt.clone(),
+                                    parallel_on,
+                                    dl_threads,
                                 },
                             );
                         });
-                        let proxy_for_probe = proxy.clone();
-                        if let Some(ref mgr) = cookie_mgr_opt {
-                            let uri_hs = HSTRING::from(url_for_probe.as_str());
-                            let u_fallback = url_for_probe.clone();
-                            let pr_fallback = proxy_for_probe.clone();
-                            let handler =
-                                GetCookiesCompletedHandler::create(Box::new(move |hr, list_opt| {
-                                    let mut pairs: Vec<String> = Vec::new();
-                                    if hr.is_ok() {
-                                        if let Some(list) = list_opt {
-                                            let mut count: u32 = 0;
-                                            if list.Count(&mut count).is_ok() {
-                                                for i in 0..count.min(64) {
-                                                    if let Ok(c) = list.GetValueAtIndex(i) {
-                                                        let mut np = PWSTR::null();
-                                                        let mut vp = PWSTR::null();
-                                                        let n = if c.Name(&mut np).is_ok() {
-                                                            take_pwstr(np)
-                                                        } else {
-                                                            String::new()
-                                                        };
-                                                        let v = if c.Value(&mut vp).is_ok() {
-                                                            take_pwstr(vp)
-                                                        } else {
-                                                            String::new()
-                                                        };
-                                                        if !n.is_empty() {
-                                                            pairs.push(format!("{}={}", n, v));
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    let ck_hdr = pairs.join("; ");
-                                    let u = url_for_probe.clone();
-                                    let pr = proxy_for_probe.clone();
-                                    std::thread::spawn(move || {
-                                        let total_opt =
-                                            super::dl_accel::probe_range_support(&u, &ck_hdr);
-                                        let _ = pr.send_event(UserEvent::DownloadProbeFinished {
-                                            probe_id,
-                                            supports_range: total_opt.is_some(),
-                                            total_bytes: total_opt.unwrap_or(0),
-                                            cookie_header: ck_hdr,
-                                        });
-                                    });
-                                    Ok(())
-                                }));
-                            if mgr.GetCookies(&uri_hs, &handler).is_err() {
-                                std::thread::spawn(move || {
-                                    let total_opt =
-                                        super::dl_accel::probe_range_support(&u_fallback, "");
-                                    let _ = pr_fallback.send_event(
-                                        UserEvent::DownloadProbeFinished {
-                                            probe_id,
-                                            supports_range: total_opt.is_some(),
-                                            total_bytes: total_opt.unwrap_or(0),
-                                            cookie_header: String::new(),
-                                        },
-                                    );
-                                });
+                        let proxy_for_dlg = proxy.clone();
+                        std::thread::spawn(move || {
+                            use windows::Win32::System::Com::{
+                                CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED,
+                            };
+                            let com_ok = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+                            let chosen_path = show_windows_save_dialog(0, &base_dir, &suggested);
+                            if com_ok {
+                                CoUninitialize();
                             }
-                        } else {
-                            std::thread::spawn(move || {
-                                let total_opt =
-                                    super::dl_accel::probe_range_support(&url_for_probe, "");
-                                let _ = proxy_for_probe.send_event(
-                                    UserEvent::DownloadProbeFinished {
-                                        probe_id,
-                                        supports_range: total_opt.is_some(),
-                                        total_bytes: total_opt.unwrap_or(0),
-                                        cookie_header: String::new(),
-                                    },
-                                );
-                            });
-                        }
+                            let _ = proxy_for_dlg.send_event(
+                                UserEvent::DownloadSaveDialogFinished {
+                                    dialog_id,
+                                    chosen_path,
+                                },
+                            );
+                        });
                         return Ok(());
                     }
+                    let _ = args.SetCancel(true);
+                    return Ok(());
                 }
 
-                let dl_id = next_download_id();
-                attach_webview_op_handlers(
-                    op,
-                    dl_id,
-                    display_name,
-                    saved_path_str,
-                    source_url,
-                    total_u64,
+                let final_path = unique_download_path_in(&base_dir, &suggested);
+                finalize_download_starting(
+                    args,
+                    None,
+                    final_path,
+                    cookie_mgr_opt.clone(),
+                    parallel_on,
+                    dl_threads,
                     proxy.clone(),
                 );
                 Ok(())
@@ -735,6 +825,14 @@ pub fn attach_windows_permissions(webview: &wry::WebView, app_state: Arc<Mutex<A
                     return Ok(());
                 }
                 let uri = take_pwstr(uri_pwstr);
+                // Always grant clipboard read to Fynexo's own trusted internal HUD / internal pages
+                // so omnibox Paste & Go / custom context menu never triggers WebView2's Chromium prompt.
+                if kind == COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ
+                    && uri.starts_with("http://fynexo.localhost/")
+                {
+                    let _ = args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW);
+                    return Ok(());
+                }
                 let decision = {
                     let st = app_state.lock_safe();
                     st.site_permissions.get(&uri, kind_str).map(|s| s.to_string())

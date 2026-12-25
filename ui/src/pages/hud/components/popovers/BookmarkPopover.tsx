@@ -29,9 +29,7 @@ export const BookmarkPopover: React.FC<{
    const existing = useMemo(() => {
       if (!curUrl) return undefined;
       const key = normalizeUrlKey(curUrl);
-      return (boot.bookmarks ?? []).find(
-         (b) => normalizeUrlKey(b.url) === key,
-      );
+      return (boot.bookmarks ?? []).find((b) => normalizeUrlKey(b.url) === key);
    }, [boot.bookmarks, curUrl]);
 
    const folders = useMemo(() => {
@@ -68,10 +66,7 @@ export const BookmarkPopover: React.FC<{
       if (initUrlRef.current === curUrl) return;
       initUrlRef.current = curUrl;
       setTitle(
-         existing?.title ||
-            activeTab?.title ||
-            formatHost(curUrl) ||
-            curUrl,
+         existing?.title || activeTab?.title || formatHost(curUrl) || curUrl,
       );
       setFolder((existing?.folder || '').trim());
       setTags(Array.isArray(existing?.tags) ? [...existing.tags] : []);
@@ -168,7 +163,11 @@ export const BookmarkPopover: React.FC<{
             <PopoverHeader
                icon={<Bookmark className="size-4 text-(--fnx-fg)" />}
                title={translate(zh, 'hud.bookmark_pop.saved_title')}
-               right={<PopoverKbd>Ctrl+D</PopoverKbd>}
+               right={
+                  <PopoverKbd>
+                     {boot.keybinds?.bookmark_page || 'Ctrl+D'}
+                  </PopoverKbd>
+               }
             />
 
             {/* Name */}
@@ -189,7 +188,7 @@ export const BookmarkPopover: React.FC<{
                      }
                   }}
                   placeholder={formatHost(curUrl) || curUrl}
-                  className="h-9 w-full rounded-[8px] border border-(--fnx-hairline) bg-(--fnx-bg) px-3 text-[12.5px] font-medium text-(--fnx-fg) placeholder:text-(--fnx-muted) outline-none transition-colors focus:border-(--fnx-accent)/80"
+                  className="h-9 w-full rounded-lg border border-(--fnx-hairline) bg-(--fnx-bg) px-3 text-[12.5px] font-medium text-(--fnx-fg) placeholder:text-(--fnx-muted) outline-none transition-colors focus:border-(--fnx-accent)/80"
                />
             </div>
 
@@ -222,7 +221,7 @@ export const BookmarkPopover: React.FC<{
                            zh,
                            'hud.bookmark_pop.new_folder_placeholder',
                         )}
-                        className="h-9 min-w-0 flex-1 rounded-[8px] border border-(--fnx-accent)/75 bg-(--fnx-bg) px-3 text-[12.5px] font-medium text-(--fnx-fg) placeholder:text-(--fnx-muted) outline-none"
+                        className="h-9 min-w-0 flex-1 rounded-lg border border-(--fnx-accent)/75 bg-(--fnx-bg) px-3 text-[12.5px] font-medium text-(--fnx-fg) placeholder:text-(--fnx-muted) outline-none"
                      />
                      <button
                         type="button"
@@ -231,7 +230,7 @@ export const BookmarkPopover: React.FC<{
                            if (clean) setFolder(clean);
                            setCreatingFolder(false);
                         }}
-                        className="h-9 shrink-0 cursor-pointer rounded-[8px] border border-(--fnx-hairline) bg-(--fnx-surface) px-2.5 text-[11.5px] font-medium text-(--fnx-fg) hover:bg-(--fnx-hover)"
+                        className="h-9 shrink-0 cursor-pointer rounded-lg border border-(--fnx-hairline) bg-(--fnx-surface) px-2.5 text-[11.5px] font-medium text-(--fnx-fg) hover:bg-(--fnx-hover)"
                      >
                         {translate(zh, 'hud.bookmark_pop.apply')}
                      </button>
@@ -250,7 +249,7 @@ export const BookmarkPopover: React.FC<{
                               setFolder(v);
                            }
                         }}
-                        className="h-9 w-full cursor-pointer appearance-none rounded-[8px] border border-(--fnx-hairline) bg-(--fnx-bg) pr-8 pl-3 text-[12.5px] font-medium text-(--fnx-fg) outline-none transition-colors hover:border-(--fnx-hairline-hover) focus:border-(--fnx-accent)/80"
+                        className="h-9 w-full cursor-pointer appearance-none rounded-lg border border-(--fnx-hairline) bg-(--fnx-bg) pr-8 pl-3 text-[12.5px] font-medium text-(--fnx-fg) outline-none transition-colors hover:border-(--fnx-hairline-hover) focus:border-(--fnx-accent)/80"
                      >
                         <option value="">
                            {translate(zh, 'hud.bookmark_pop.unsorted_folder')}
@@ -281,7 +280,7 @@ export const BookmarkPopover: React.FC<{
                   {tags.map((tag, idx) => (
                      <span
                         key={tag}
-                        className={`group/tag inline-flex h-[24px] items-center gap-1 rounded-[6px] px-2 font-mono text-[11.5px] font-medium transition-colors ${
+                        className={`group/tag inline-flex h-[24px] items-center gap-1 rounded-md px-2 font-mono text-[11.5px] font-medium transition-colors ${
                            idx === 0
                               ? 'bg-(--fnx-accent) text-(--fnx-on-accent)'
                               : 'border border-(--fnx-hairline) bg-(--fnx-bg) text-(--fnx-secondary)'
@@ -340,17 +339,19 @@ export const BookmarkPopover: React.FC<{
                            zh,
                            'hud.bookmark_pop.tag_placeholder',
                         )}
-                        className="h-[24px] w-[96px] rounded-[6px] border border-(--fnx-accent)/80 bg-(--fnx-bg) px-2 font-mono text-[11.5px] text-(--fnx-fg) placeholder:text-(--fnx-muted) outline-none"
+                        className="h-[24px] w-[96px] rounded-md border border-(--fnx-accent)/80 bg-(--fnx-bg) px-2 font-mono text-[11.5px] text-(--fnx-fg) placeholder:text-(--fnx-muted) outline-none"
                      />
                   ) : (
                      tags.length < 12 && (
                         <button
                            type="button"
                            onClick={() => setAddingTag(true)}
-                           className="inline-flex h-[24px] cursor-pointer items-center gap-1 rounded-[6px] border border-dashed border-(--fnx-hairline-hover) px-2 font-mono text-[11.5px] font-medium text-(--fnx-muted) transition-colors hover:border-(--fnx-accent)/70 hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
+                           className="inline-flex h-[24px] cursor-pointer items-center gap-1 rounded-md border border-dashed border-(--fnx-hairline-hover) px-2 font-mono text-[11.5px] font-medium text-(--fnx-muted) transition-colors hover:border-(--fnx-accent)/70 hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
                         >
                            <Plus className="size-3" />
-                           <span>{translate(zh, 'hud.bookmark_pop.add_tag')}</span>
+                           <span>
+                              {translate(zh, 'hud.bookmark_pop.add_tag')}
+                           </span>
                         </button>
                      )
                   )}
@@ -362,7 +363,7 @@ export const BookmarkPopover: React.FC<{
                <button
                   type="button"
                   onClick={handleRemove}
-                  className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[8px] px-2 text-[12.5px] font-medium text-[#f87171] transition-colors hover:bg-[#ef4444]/12"
+                  className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[12.5px] font-medium text-[#f87171] transition-colors hover:bg-[#ef4444]/12"
                >
                   <Trash2 className="size-3.5" />
                   <span>{translate(zh, 'hud.bookmark_pop.remove')}</span>
@@ -370,7 +371,7 @@ export const BookmarkPopover: React.FC<{
                <button
                   type="button"
                   onClick={handleDone}
-                  className="inline-flex h-8 cursor-pointer items-center justify-center rounded-[8px] bg-(--fnx-accent) px-4 text-[12.5px] font-semibold text-(--fnx-on-accent) transition-opacity hover:opacity-90"
+                  className="inline-flex h-8 cursor-pointer items-center justify-center rounded-lg bg-(--fnx-accent) px-4 text-[12.5px] font-semibold text-(--fnx-on-accent) transition-opacity hover:opacity-90"
                >
                   {translate(zh, 'hud.bookmark_pop.done')}
                </button>

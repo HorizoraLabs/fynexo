@@ -159,7 +159,19 @@ pub fn delete_profile(id: &str) -> Result<bool, String> {
     save_profiles(&list);
     let pdir = root_data_dir().join("profiles").join(&clean);
     if pdir.is_dir() {
-        let _ = fs::remove_dir_all(&pdir);
+        // Rename out of the way synchronously (O(1) on same volume) so recreating the same
+        // profile ID never collides, then remove the WebView2 cache directory off the UI thread.
+        let staged = root_data_dir()
+            .join("profiles")
+            .join(format!(".deleting-{}-{}", clean, now_unix_secs()));
+        let dir_to_delete = if fs::rename(&pdir, &staged).is_ok() {
+            staged
+        } else {
+            pdir
+        };
+        std::thread::spawn(move || {
+            let _ = fs::remove_dir_all(&dir_to_delete);
+        });
     }
     Ok(true)
 }

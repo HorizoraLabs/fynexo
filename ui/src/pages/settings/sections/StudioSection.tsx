@@ -4,7 +4,6 @@ import {
    ArrowUp,
    Columns2,
    Copy,
-   Download,
    FolderOpen,
    KeyRound,
    Puzzle,
@@ -39,7 +38,6 @@ const DEFAULT_TOOLBAR_ITEMS = UI_DEFAULTS.topbar.toolbar_items;
 
 const TOOLBAR_LABELS: Record<string, { zh: string; en: string }> = {
    vault: { zh: '密码库', en: 'Passwords' },
-   downloads: { zh: '下载', en: 'Downloads' },
    extensions: { zh: '扩展', en: 'Extensions' },
    shield: { zh: '广告护盾', en: 'Shield' },
    split: { zh: '分屏视图', en: 'Split View' },
@@ -69,9 +67,11 @@ export const StudioSection: React.FC = () => {
    const reader = (styles.reader ?? {}) as Record<string, unknown>;
    const sp = styles.settings_page ?? {};
 
-   const toolbarItems: string[] = Array.isArray(topbar.toolbar_items)
-      ? (topbar.toolbar_items as string[])
-      : DEFAULT_TOOLBAR_ITEMS;
+   const toolbarItems: string[] = (
+      Array.isArray(topbar.toolbar_items)
+         ? (topbar.toolbar_items as string[])
+         : DEFAULT_TOOLBAR_ITEMS
+   ).filter((k) => k !== 'sidepanel' && k !== 'downloads');
 
    const patchTopbar = (patch: Record<string, unknown>, msg?: string) =>
       updateStyles(
@@ -210,24 +210,6 @@ export const StudioSection: React.FC = () => {
                                  : toolbarItems.filter((x) => x !== 'shield');
                               patchTopbar({
                                  show_shield_btn: v,
-                                 toolbar_items: next,
-                              });
-                           },
-                        },
-                        {
-                           id: 'show_downloads_btn',
-                           zh: '下载',
-                           en: 'Downloads',
-                           icon: Download,
-                           checked: topbar.show_downloads_btn !== false,
-                           toggle: (v: boolean) => {
-                              const next = v
-                                 ? toolbarItems.includes('downloads')
-                                    ? toolbarItems
-                                    : [...toolbarItems, 'downloads']
-                                 : toolbarItems.filter((x) => x !== 'downloads');
-                              patchTopbar({
-                                 show_downloads_btn: v,
                                  toolbar_items: next,
                               });
                            },
@@ -631,7 +613,7 @@ export const StudioSection: React.FC = () => {
                               patchTopbar({
                                  toolbar_items: DEFAULT_TOOLBAR_ITEMS,
                                  show_shield_btn: true,
-                                 show_downloads_btn: true,
+                                 show_downloads_btn: false,
                               })
                            }
                         >

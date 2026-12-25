@@ -1448,6 +1448,106 @@
       }
    }
 
+   let lastFindCase = false;
+
+   function reportFindResult(current, total) {
+      sendIpc({ type: 'HUD_FIND_RESULT', current: current || 0, total: total || 0 });
+   }
+
+   function runHudFind(query, step, caseSensitive, close) {
+      if (close) {
+         clearFindHighlights();
+         reportFindResult(0, 0);
+         return;
+      }
+      const q = String(query || '');
+      const cs = !!caseSensitive;
+      if (!q || !document.body) {
+         clearFindHighlights();
+         reportFindResult(0, 0);
+         return;
+      }
+      if (step && q === lastFindQuery && cs === lastFindCase && findRanges.length > 0) {
+         const nextIdx = ((findIdx < 0 ? 0 : findIdx) + step + findRanges.length) % findRanges.length;
+         const candidate = findRanges[nextIdx];
+         if (candidate && candidate.startContainer && candidate.startContainer.isConnected) {
+            findIdx = nextIdx;
+            applyFindActiveRange(candidate);
+            reportFindResult(findIdx + 1, findRanges.length);
+            return;
+         }
+      }
+      const prevIdx = findIdx;
+      clearFindHighlights();
+      lastFindQuery = q;
+      lastFindCase = cs;
+      const needle = cs ? q : q.toLowerCase();
+      try {
+         const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+         let node;
+         while ((node = walker.nextNode())) {
+            if (!node.nodeValue) continue;
+            const parent = node.parentElement;
+            if (!parent || /^(SCRIPT|STYLE|NOSCRIPT|TEXTAREA)$/i.test(parent.tagName)) continue;
+            if (parent.closest && parent.closest('#__fynexo_host__')) continue;
+            const hay = cs ? node.nodeValue : node.nodeValue.toLowerCase();
+            let pos = 0;
+            while ((pos = hay.indexOf(needle, pos)) !== -1) {
+               const r = document.createRange();
+               r.setStart(node, pos);
+               r.setEnd(node, pos + q.length);
+               findRanges.push(r);
+               pos += q.length;
+               if (findRanges.length >= 600) break;
+            }
+            if (findRanges.length >= 600) break;
+         }
+      } catch (_) {}
+      if (!findRanges.length) {
+         reportFindResult(0, 0);
+         return;
+      }
+      findIdx = step ? ((prevIdx < 0 ? 0 : prevIdx) + step + findRanges.length) % findRanges.length : 0;
+      const cur = findRanges[findIdx];
+      try {
+         if (typeof Highlight === 'function' && typeof CSS !== 'undefined' && CSS.highlights) {
+            CSS.highlights.set('fynexo-find', new Highlight(...findRanges));
+         }
+      } catch (_) {}
+      applyFindActiveRange(cur);
+      reportFindResult(findIdx + 1, findRanges.length);
+   }
+
+   // Debounced link-hover URL reporter for HUD bottom-left status pill
+   let lastHoverUrl = '';
+   let hoverTimer = null;
+   function scheduleHoverUrl(url) {
+      const next = String(url || '').trim();
+      if (next === lastHoverUrl) return;
+      if (hoverTimer) clearTimeout(hoverTimer);
+      hoverTimer = setTimeout(() => {
+         hoverTimer = null;
+         if (next === lastHoverUrl) return;
+         lastHoverUrl = next;
+         sendIpc({ type: 'HOVER_LINK_URL', url: next });
+      }, next ? 28 : 48);
+   }
+   document.addEventListener('pointerover', (ev) => {
+      const a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
+      if (!a || (a.closest && a.closest('#__fynexo_host__'))) {
+         if (lastHoverUrl) scheduleHoverUrl('');
+         return;
+      }
+      const href = a.href || '';
+      scheduleHoverUrl(/^(https?:|mailto:|tel:|fynexo:)/i.test(href) ? href : '');
+   }, true);
+   document.addEventListener('pointerout', (ev) => {
+      if (!ev.relatedTarget) scheduleHoverUrl('');
+   }, true);
+   window.addEventListener('blur', () => {
+      if (lastHoverUrl) scheduleHoverUrl('');
+   });
+
    function clearFindHighlights() {
       findRanges = [];
       findIdx = -1;
@@ -4784,6 +4884,14 @@
             break;
          case 'open_find':
             openFindBar();
+            break;
+         case 'hud_find':
+            runHudFind(
+               data && data.query,
+               data && data.step,
+               data && data.case_sensitive,
+               data && data.close,
+            );
             break;
          case 'find_step':
             if (findBarEl && findBarEl.style.display === 'flex') {

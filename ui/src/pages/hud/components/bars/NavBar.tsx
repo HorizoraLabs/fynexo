@@ -1,22 +1,32 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+   useEffect,
+   useLayoutEffect,
+   useMemo,
+   useRef,
+   useState,
+} from 'react';
 import {
    AppWindow,
    Bookmark,
    ChevronDown,
    ChevronLeft,
    ChevronRight,
+   ClipboardPaste,
    Copy,
    Download,
    Globe,
+   History,
    KeyRound,
    Lock,
    MonitorSmartphone,
    MoreHorizontal,
    Music2,
+   NotebookPen,
    PanelLeft,
    Plus,
    Puzzle,
    RotateCw,
+   Scissors,
    Search,
    Shield,
    Smartphone,
@@ -38,16 +48,17 @@ import {
    resolveQuery,
 } from '@/lib/ipc';
 import UI_DEFAULTS from '@/lib/defaults.json';
-import { hudIpc, resolveEffectiveZoom, useHud } from '../HudContext';
-import { HUD_Z } from '../ui/shellMetrics';
+import { hudIpc, resolveEffectiveZoom, useHud } from '../../HudContext';
+import { HUD_Z } from '../../ui/shellMetrics';
 import {
    hitTestViewportSplit4Way,
    syncViewportSplitPreview,
    type ViewportSplitHit,
-} from '../splitLayout';
+} from '../../splitLayout';
 import { translate } from '@/lib/i18n';
-import { DropIndicator } from '../ui/HudPrimitives';
-import { BTN_ACTIVE, ICON_CLASS, ICON_NAV, IconButton } from './Button';
+import { DropIndicator } from '../../ui/HudPrimitives';
+import { MenuDivider, MenuRow, PopoverShell } from '../popovers/PopoverShared';
+import { BTN_ACTIVE, ICON_CLASS, ICON_NAV, IconButton } from '../../ui/Button';
 import { TabStrip } from './TabStrip';
 import { TabTitleMarquee } from './TabTitleMarquee';
 
@@ -194,6 +205,7 @@ export const NavBar: React.FC<{
       setOmniboxFocused,
       omniboxTriggerSeq,
       showToast,
+      requestLayoutSync,
       patchTopbarOptimistic,
    } = useHud();
 
@@ -203,12 +215,19 @@ export const NavBar: React.FC<{
       name: string;
       urlTemplate: string;
    } | null>(null);
+   const [omniboxCtx, setOmniboxCtx] = useState<{
+      x: number;
+      y: number;
+      clipText: string;
+   } | null>(null);
    const [dragToolKey, setDragToolKey] = useState<string | null>(null);
    const [toolDropTarget, setToolDropTarget] = useState<{
       key: string;
       edge: 'before' | 'after';
    } | null>(null);
    const inputRef = useRef<HTMLInputElement | null>(null);
+   const tabDraftsRef = useRef<Map<number, string>>(new Map());
+   const pasteAndGoPendingRef = useRef(false);
    const toolbarGroupRef = useRef<HTMLDivElement | null>(null);
    const toolDraggedRef = useRef(false);
    const toolDragCleanupRef = useRef<(() => void) | null>(null);
@@ -217,6 +236,30 @@ export const NavBar: React.FC<{
    const longPressFiredRef = useRef(false);
    const compactDragCleanupRef = useRef<(() => void) | null>(null);
    const compactViewportDropRef = useRef<ViewportSplitHit | null>(null);
+
+   // Prune saved omnibox drafts for closed tabs
+   useEffect(() => {
+      const liveIds = new Set(tabsState.tabs.map((t) => t.id));
+      for (const tid of tabDraftsRef.current.keys()) {
+         if (!liveIds.has(tid)) tabDraftsRef.current.delete(tid);
+      }
+   }, [tabsState.tabs]);
+
+   useEffect(() => {
+      if (!omniboxCtx) return;
+      requestLayoutSync();
+      const closeCtx = () => setOmniboxCtx(null);
+      const onKey = (e: KeyboardEvent) => {
+         if (e.key === 'Escape') closeCtx();
+      };
+      window.addEventListener('mousedown', closeCtx);
+      window.addEventListener('keydown', onKey);
+      return () => {
+         window.removeEventListener('mousedown', closeCtx);
+         window.removeEventListener('keydown', onKey);
+         requestLayoutSync();
+      };
+   }, [omniboxCtx, requestLayoutSync]);
 
    useEffect(() => {
       return () => {
@@ -408,7 +451,10 @@ export const NavBar: React.FC<{
    useEffect(() => {
       if (omniboxTriggerSeq > 0) {
          setActiveSiteSearch(null);
-         setDraft(isNewTab ? '' : curUrl);
+         const savedDraft = activeTab?.id
+            ? tabDraftsRef.current.get(activeTab.id)
+            : undefined;
+         setDraft(savedDraft !== undefined ? savedDraft : isNewTab ? '' : curUrl);
          setSelIdx(-1);
          requestAnimationFrame(() => {
             inputRef.current?.focus();
@@ -458,6 +504,7 @@ export const NavBar: React.FC<{
    const navigate = (rawText: string) => {
       const trimmed = rawText.trim();
       if (!trimmed) return;
+      if (activeTab?.id) tabDraftsRef.current.delete(activeTab.id);
       setOmniboxFocused(false);
       inputRef.current?.blur();
       if (trimmed.startsWith('fynexo://')) {
@@ -652,12 +699,11 @@ export const NavBar: React.FC<{
    const showCopyBtn = Boolean(topbarStyle.show_copy_btn);
    const showStarBtn = topbarStyle.show_star_btn !== false;
    const showShieldBtn = topbarStyle.show_shield_btn !== false;
-   const showDlBtn = topbarStyle.show_downloads_btn !== false;
    const rawToolbarItems: string[] = Array.isArray(topbarStyle.toolbar_items)
       ? (topbarStyle.toolbar_items as string[])
       : DEFAULT_TOOLBAR;
    const toolbarItems: string[] = rawToolbarItems.filter(
-      (k) => k !== 'sidepanel',
+      (k) => k !== 'sidepanel' && k !== 'downloads',
    );
 
    const startToolbarItemDrag = (
@@ -763,6 +809,52 @@ export const NavBar: React.FC<{
       dlKnownTotal > 0
          ? Math.max(0.04, Math.min(1, dlKnownRecv / dlKnownTotal))
          : null;
+   const showEphemeralDownloads =
+      activePopover === 'downloads' || activeDlCount > 0;
+   const ephemeralHub: null | {
+      kind: 'history_hub' | 'bookmarks_hub' | 'notes_hub';
+      label: string;
+      icon: React.ReactNode;
+   } =
+      activePopover === 'history_hub'
+         ? {
+              kind: 'history_hub',
+              label: translate(zh, 'hud.popovers.history'),
+              icon: <History className={ICON_CLASS} />,
+           }
+         : activePopover === 'bookmarks_hub'
+           ? {
+                kind: 'bookmarks_hub',
+                label: translate(zh, 'hud.popovers.bookmarks_reading'),
+                icon: <Bookmark className={ICON_CLASS} />,
+             }
+           : activePopover === 'notes_hub'
+             ? {
+                  kind: 'notes_hub',
+                  label: translate(zh, 'hud.side.notes'),
+                  icon: <NotebookPen className={ICON_CLASS} />,
+               }
+             : null;
+
+   // Synchronously anchor hub dropdowns to their newly-mounted (or pinned) toolbar icon before paint
+   useLayoutEffect(() => {
+      if (
+         activePopover !== 'downloads' &&
+         activePopover !== 'history_hub' &&
+         activePopover !== 'bookmarks_hub' &&
+         activePopover !== 'notes_hub'
+      ) {
+         return;
+      }
+      const selector =
+         activePopover === 'downloads'
+            ? '[data-fnx="downloads-btn"]'
+            : `[data-fnx="hub-btn-${activePopover}"]`;
+      const btn = document.querySelector<HTMLElement>(selector);
+      if (btn) {
+         setPopoverAnchorRight(Math.round(btn.getBoundingClientRect().right));
+      }
+   }, [activePopover, showEphemeralDownloads, setPopoverAnchorRight]);
    const zoomInfo = useMemo(
       () => resolveEffectiveZoom(config, curUrl),
       [config, curUrl],
@@ -1098,13 +1190,16 @@ export const NavBar: React.FC<{
                                     ).toLowerCase() !== 'single'
                                  ) {
                                     const outsideViewport =
-                                       ev.clientX < -16 ||
-                                       ev.clientY < -16 ||
+                                       ev.clientX < -8 ||
+                                       ev.clientY < -8 ||
                                        ev.clientX >
-                                          (window.innerWidth || 1280) + 16 ||
+                                          (window.innerWidth || 1280) + 8 ||
                                        ev.clientY >
-                                          (window.innerHeight || 720) + 16;
-                                    if (outsideViewport) {
+                                          (window.innerHeight || 720) + 8;
+                                    const pulledDown =
+                                       tabsState.tabs.length > 1 &&
+                                       Math.abs(ev.clientY - startY) >= 56;
+                                    if (outsideViewport || pulledDown) {
                                        hudIpc({
                                           type: 'DETACH_TAB',
                                           id: activeTab.id,
@@ -1495,23 +1590,94 @@ export const NavBar: React.FC<{
                <input
                   ref={inputRef}
                   type="text"
-                  value={omniboxFocused ? draft : displayAddress}
+                  value={
+                     omniboxFocused
+                        ? draft
+                        : (activeTab?.id &&
+                             tabDraftsRef.current.get(activeTab.id)) ||
+                          displayAddress
+                  }
                   onFocus={() => {
                      setOmniboxFocused(true);
                      setActiveSiteSearch(null);
-                     setDraft(isNewTab ? '' : curUrl);
+                     const savedDraft = activeTab?.id
+                        ? tabDraftsRef.current.get(activeTab.id)
+                        : undefined;
+                     setDraft(
+                        savedDraft !== undefined
+                           ? savedDraft
+                           : isNewTab
+                             ? ''
+                             : curUrl,
+                     );
                      setActivePopover(null);
-                     requestAnimationFrame(() => inputRef.current?.select());
+                     requestAnimationFrame(() => {
+                        if (savedDraft !== undefined) {
+                           const len = savedDraft.length;
+                           inputRef.current?.setSelectionRange(len, len);
+                        } else {
+                           inputRef.current?.select();
+                        }
+                     });
                   }}
                   onBlur={() => {
+                     if (activeTab?.id) {
+                        const clean = draft.trim();
+                        if (!clean || draft === curUrl) {
+                           tabDraftsRef.current.delete(activeTab.id);
+                        } else {
+                           tabDraftsRef.current.set(activeTab.id, draft);
+                        }
+                     }
                      setOmniboxFocused(false);
                      setActiveSiteSearch(null);
                   }}
                   onChange={(e) => {
-                     setDraft(e.target.value);
+                     const nextVal = e.target.value;
+                     setDraft(nextVal);
+                     if (activeTab?.id) {
+                        if (!nextVal.trim() || nextVal === curUrl) {
+                           tabDraftsRef.current.delete(activeTab.id);
+                        } else {
+                           tabDraftsRef.current.set(activeTab.id, nextVal);
+                        }
+                     }
                      setSelIdx(-1);
                   }}
+                  onPaste={(e) => {
+                     if (!pasteAndGoPendingRef.current) return;
+                     pasteAndGoPendingRef.current = false;
+                     const pasted = (
+                        e.clipboardData?.getData('text/plain') || ''
+                     ).trim();
+                     if (pasted) {
+                        e.preventDefault();
+                        navigate(pasted);
+                     }
+                  }}
                   onKeyDown={(e) => {
+                     if (
+                        (e.ctrlKey || e.metaKey) &&
+                        e.shiftKey &&
+                        !e.altKey &&
+                        (e.code === 'KeyV' || e.key.toLowerCase() === 'v')
+                     ) {
+                        pasteAndGoPendingRef.current = true;
+                        if (navigator.clipboard?.readText) {
+                           e.preventDefault();
+                           navigator.clipboard
+                              .readText()
+                              .then((txt) => {
+                                 pasteAndGoPendingRef.current = false;
+                                 const cleaned = (txt || '').trim();
+                                 if (cleaned) navigate(cleaned);
+                              })
+                              .catch(() => {
+                                 pasteAndGoPendingRef.current = false;
+                              });
+                        }
+                        return;
+                     }
                      if (
                         e.key === 'Tab' &&
                         matchedSiteSearch &&
@@ -1529,6 +1695,9 @@ export const NavBar: React.FC<{
                         e.preventDefault();
                         setActiveSiteSearch(null);
                      } else if (e.key === 'Escape') {
+                        if (activeTab?.id) {
+                           tabDraftsRef.current.delete(activeTab.id);
+                        }
                         setActiveSiteSearch(null);
                         setOmniboxFocused(false);
                         inputRef.current?.blur();
@@ -1560,6 +1729,23 @@ export const NavBar: React.FC<{
                            navigate(draft);
                         }
                      }
+                  }}
+                  onContextMenu={(e) => {
+                     e.preventDefault();
+                     e.stopPropagation();
+                     const x = e.clientX;
+                     const y = e.clientY;
+                     setOmniboxCtx({ x, y, clipText: '' });
+                     navigator.clipboard
+                        ?.readText()
+                        .then((txt) => {
+                           setOmniboxCtx((prev) =>
+                              prev
+                                 ? { ...prev, clipText: (txt || '').trim() }
+                                 : null,
+                           );
+                        })
+                        .catch(() => {});
                   }}
                   placeholder={
                      activeSiteSearch
@@ -1632,15 +1818,16 @@ export const NavBar: React.FC<{
                   </button>
                )}
 
-               {/* Subtle Ctrl+L shortcut badge on clean New Tab omnibox */}
+               {/* Subtle omnibox shortcut badge on clean New Tab omnibox */}
                {!omniboxFocused &&
                   isNewTab &&
+                  !(activeTab?.id && tabDraftsRef.current.get(activeTab.id)) &&
                   config.show_addr_hint !== false && (
                      <kbd
                         data-fnx="omnibox-kbd"
                         className="pointer-events-none hidden shrink-0 items-center rounded-md border border-(--fnx-hairline) bg-(--fnx-panel)/75 px-1.5 py-1 font-mono text-[10px] leading-none text-(--fnx-muted) md:inline-flex"
                      >
-                        Ctrl+L
+                        {boot.keybinds?.omnibox || 'Ctrl+L'}
                      </kbd>
                   )}
 
@@ -1762,16 +1949,16 @@ export const NavBar: React.FC<{
                                    )
                                  : translate(zh, 'hud.nav.bookmark_page_ctrl_d')
                            }
-                           className={`flex size-5.5 cursor-pointer items-center justify-center rounded-[6px] transition-colors ${
+                           className={`flex size-5.5 cursor-pointer items-center justify-center rounded-md transition-colors ${
                               activePopover === 'bookmark'
-                                 ? 'bg-(--fnx-accent) text-(--fnx-on-accent)'
+                                 ? 'bg-(--fnx-elevated) text-(--fnx-accent)'
                                  : isBookmarked
-                                   ? 'bg-(--fnx-accent-bg) text-(--fnx-accent-text) hover:bg-(--fnx-accent) hover:text-(--fnx-on-accent)'
+                                   ? 'text-(--fnx-accent) hover:bg-(--fnx-hover)'
                                    : 'text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)'
                            }`}
                         >
                            <Bookmark
-                              className={`size-3 ${isBookmarked && activePopover !== 'bookmark' ? 'fill-current' : ''}`}
+                              className={`size-3 ${isBookmarked ? 'fill-current' : ''}`}
                            />
                         </button>
                      )}
@@ -1780,7 +1967,7 @@ export const NavBar: React.FC<{
                            type="button"
                            onClick={() => setActiveModal('command_palette')}
                            title={translate(zh, 'hud.popovers.command_palette')}
-                           className="ml-0.5 inline-flex h-[20px] shrink-0 cursor-pointer items-center rounded-[5px] border border-(--fnx-hairline) bg-(--fnx-panel)/75 px-1.5 font-mono text-[10px] font-medium leading-none tracking-tight text-(--fnx-muted) transition-colors hover:border-(--fnx-hairline-hover) hover:text-(--fnx-fg)"
+                           className="ml-0.5 inline-flex h-[20px] shrink-0 cursor-pointer items-center rounded-md border border-(--fnx-hairline) bg-(--fnx-panel)/75 px-1.5 font-mono text-[10px] font-medium leading-none tracking-tight text-(--fnx-muted) transition-colors hover:border-(--fnx-hairline-hover) hover:text-(--fnx-fg)"
                         >
                            Ctrl+K
                         </button>
@@ -1793,7 +1980,7 @@ export const NavBar: React.FC<{
                   <div
                      data-hud-region="overlay"
                      style={{ zIndex: HUD_Z.popover }}
-                     className={`absolute max-h-[360px] overflow-y-auto rounded-(--r-lg) border border-[var(--fnx-border-hover)] bg-(--fnx-panel) p-1.5 shadow-2xl ${
+                     className={`absolute max-h-[360px] overflow-y-auto rounded-(--r-lg) border border-[var(--fnx-border-hover)] bg-(--fnx-panel) p-1.5 ${
                         inlineTabs
                            ? 'right-0 w-full min-w-[320px]'
                            : 'left-0 right-0'
@@ -1829,7 +2016,7 @@ export const NavBar: React.FC<{
                                  <Search className="h-3.5 w-3.5" />
                               </span>
                            )}
-                           <div className="min-w-0 flex-1">
+                           <div className="flex-1 min-w-0">
                               <div className="truncate text-[12.5px] font-medium text-(--fnx-fg)">
                                  {s.label}
                               </div>
@@ -1873,7 +2060,7 @@ export const NavBar: React.FC<{
 
             <div
                ref={toolbarGroupRef}
-               className="flex shrink-0 items-center gap-1"
+               className="flex items-center gap-1 shrink-0"
             >
                {toolbarItems
                   .filter((key) => !narrowToolbar || key === 'shield')
@@ -1917,51 +2104,6 @@ export const NavBar: React.FC<{
                               <KeyRound className={ICON_CLASS} />
                            </IconButton>
                         );
-                     } else if (key === 'downloads' && showDlBtn) {
-                        const dlPct =
-                           dlProgress !== null
-                              ? Math.round(dlProgress * 100)
-                              : null;
-                        const dlPctLabel = dlPct !== null ? ` (${dlPct}%)` : '';
-                        btnNode =
-                           activeDlCount > 0 ? (
-                              <button
-                                 type="button"
-                                 data-fnx="downloads-btn"
-                                 onClick={(e) => {
-                                    if (toolDraggedRef.current) return;
-                                    togglePopover('downloads', e.currentTarget);
-                                 }}
-                                 title={`${translate(zh, 'hud.nav.downloads_ctrl_j')}${dlPctLabel}`}
-                                 className={`inline-flex ${pillH} cursor-pointer items-center gap-1.5 rounded-lg border px-2 font-mono text-[11px] font-medium tabular-nums transition-colors ${
-                                    activePopover === 'downloads'
-                                       ? `border-(--fnx-hairline-hover) ${BTN_ACTIVE}`
-                                       : 'border-(--fnx-accent)/55 bg-(--fnx-accent-bg)/85 text-(--fnx-fg) hover:border-(--fnx-accent)'
-                                 }`}
-                              >
-                                 <Download
-                                    className={`${ICON_CLASS} shrink-0 text-(--fnx-accent)`}
-                                 />
-                                 <span>
-                                    {dlPct !== null ? `${dlPct}%` : '...'}
-                                 </span>
-                              </button>
-                           ) : (
-                              <IconButton
-                                 data-fnx="downloads-btn"
-                                 active={activePopover === 'downloads'}
-                                 onClick={(e) => {
-                                    if (toolDraggedRef.current) return;
-                                    togglePopover('downloads', e.currentTarget);
-                                 }}
-                                 title={translate(
-                                    zh,
-                                    'hud.nav.downloads_ctrl_j',
-                                 )}
-                              >
-                                 <Download className={ICON_CLASS} />
-                              </IconButton>
-                           );
                      } else if (key === 'extensions') {
                         btnNode = (
                            <IconButton
@@ -2018,6 +2160,58 @@ export const NavBar: React.FC<{
                   })}
             </div>
 
+            {/* Edge-style ephemeral Downloads icon (auto-appears when downloading or viewing Downloads if not pinned) */}
+            {showEphemeralDownloads &&
+               (activeDlCount > 0 ? (
+                  <button
+                     type="button"
+                     data-fnx="downloads-btn"
+                     onClick={(e) =>
+                        togglePopover('downloads', e.currentTarget)
+                     }
+                     title={`${translate(zh, 'hud.nav.downloads_ctrl_j')}${dlProgress !== null ? ` (${Math.round(dlProgress * 100)}%)` : ''}`}
+                     className={`inline-flex ${pillH} cursor-pointer items-center gap-1.5 rounded-lg border px-2 font-mono text-[11px] font-medium tabular-nums transition-colors ${
+                        activePopover === 'downloads'
+                           ? `border-(--fnx-hairline-hover) ${BTN_ACTIVE}`
+                           : 'border-(--fnx-accent)/55 bg-(--fnx-accent-bg)/85 text-(--fnx-fg) hover:border-(--fnx-accent)'
+                     }`}
+                  >
+                     <Download
+                        className={`${ICON_CLASS} shrink-0 text-(--fnx-accent)`}
+                     />
+                     <span>
+                        {dlProgress !== null
+                           ? `${Math.round(dlProgress * 100)}%`
+                           : '...'}
+                     </span>
+                  </button>
+               ) : (
+                  <IconButton
+                     data-fnx="downloads-btn"
+                     active={activePopover === 'downloads'}
+                     onClick={(e) =>
+                        togglePopover('downloads', e.currentTarget)
+                     }
+                     title={translate(zh, 'hud.nav.downloads_ctrl_j')}
+                  >
+                     <Download className={ICON_CLASS} />
+                  </IconButton>
+               ))}
+
+            {/* Edge-style ephemeral Hub icon (History / Bookmarks & Reading / Notes) */}
+            {ephemeralHub && (
+               <IconButton
+                  data-fnx={`hub-btn-${ephemeralHub.kind}`}
+                  active
+                  onClick={(e) =>
+                     togglePopover(ephemeralHub.kind, e.currentTarget)
+                  }
+                  title={ephemeralHub.label}
+               >
+                  {ephemeralHub.icon}
+               </IconButton>
+            )}
+
             {/* Global Media Control Button (shown whenever any tab has audio or PiP) */}
             {(mediaTabs.length > 0 || activePopover === 'media') && (
                <IconButton
@@ -2042,6 +2236,134 @@ export const NavBar: React.FC<{
                <MoreHorizontal className={ICON_CLASS} />
             </IconButton>
          </div>
+
+         {/* Omnibox Custom Context Menu (Cut / Copy / Paste / Paste & Go) */}
+         {omniboxCtx &&
+            (() => {
+               const el = inputRef.current;
+               const hasSel = Boolean(
+                  el &&
+                  el.selectionStart !== null &&
+                  el.selectionEnd !== null &&
+                  el.selectionEnd > el.selectionStart,
+               );
+               const clip = omniboxCtx.clipText;
+               const clipLooksUrl =
+                  /^https?:\/\//i.test(clip) ||
+                  (/^[^\s]+\.[a-z]{2,}/i.test(clip) && !clip.includes(' '));
+               const menuW = 228;
+               const left = Math.max(
+                  8,
+                  Math.min(
+                     (window.innerWidth || 1280) - menuW - 8,
+                     omniboxCtx.x,
+                  ),
+               );
+               const top = Math.max(
+                  8,
+                  Math.min((window.innerHeight || 720) - 240, omniboxCtx.y + 4),
+               );
+               return (
+                  <PopoverShell
+                     style={{ left, top, width: menuW }}
+                     className="p-1.5"
+                  >
+                     <MenuRow
+                        icon={<Scissors className="size-3.5" />}
+                        label={zh ? '剪切' : 'Cut'}
+                        shortcut="Ctrl+X"
+                        disabled={!hasSel}
+                        onClick={() => {
+                           setOmniboxCtx(null);
+                           el?.focus();
+                           document.execCommand('cut');
+                        }}
+                     />
+                     <MenuRow
+                        icon={<Copy className="size-3.5" />}
+                        label={zh ? '复制' : 'Copy'}
+                        shortcut="Ctrl+C"
+                        disabled={!curUrl && !draft}
+                        onClick={() => {
+                           setOmniboxCtx(null);
+                           const selText =
+                              hasSel && el
+                                 ? el.value.slice(
+                                      el.selectionStart || 0,
+                                      el.selectionEnd || 0,
+                                   )
+                                 : omniboxFocused
+                                   ? draft
+                                   : curUrl;
+                           if (selText) {
+                              navigator.clipboard
+                                 ?.writeText(selText)
+                                 .catch(() => {});
+                              showToast(zh ? '已复制到剪贴板' : 'Copied');
+                           }
+                        }}
+                     />
+                     <MenuRow
+                        icon={<ClipboardPaste className="size-3.5" />}
+                        label={zh ? '粘贴' : 'Paste'}
+                        shortcut="Ctrl+V"
+                        onClick={() => {
+                           setOmniboxCtx(null);
+                           navigator.clipboard
+                              ?.readText()
+                              .then((txt) => {
+                                 if (!txt) return;
+                                 setOmniboxFocused(true);
+                                 setDraft(txt);
+                                 requestAnimationFrame(() => el?.focus());
+                              })
+                              .catch(() => {});
+                        }}
+                     />
+                     <MenuRow
+                        icon={<Globe className="size-3.5" />}
+                        label={
+                           clipLooksUrl
+                              ? zh
+                                 ? '粘贴并访问'
+                                 : 'Paste and go'
+                              : zh
+                                ? '粘贴并搜索'
+                                : 'Paste and search'
+                        }
+                        shortcut="Ctrl+Shift+V"
+                        onClick={() => {
+                           setOmniboxCtx(null);
+                           if (clip) {
+                              navigate(clip);
+                           } else {
+                              navigator.clipboard
+                                 ?.readText()
+                                 .then((txt) => {
+                                    const cleaned = (txt || '').trim();
+                                    if (cleaned) navigate(cleaned);
+                                 })
+                                 .catch(() => {});
+                           }
+                        }}
+                     />
+                     <MenuDivider />
+                     <MenuRow
+                        icon={<Search className="size-3.5" />}
+                        label={zh ? '全选' : 'Select all'}
+                        shortcut="Ctrl+A"
+                        onClick={() => {
+                           setOmniboxCtx(null);
+                           setOmniboxFocused(true);
+                           requestAnimationFrame(() => {
+                              el?.focus();
+                              el?.select();
+                           });
+                        }}
+                     />
+                  </PopoverShell>
+               );
+            })()}
       </div>
    );
 };

@@ -251,6 +251,11 @@ export function hitTestViewportSplit4Way(
 
    const nx = Math.max(0, Math.min(1, (cx - hitPane.x) / Math.max(1, hitPane.w)));
    const ny = Math.max(0, Math.min(1, (cy - hitPane.y) / Math.max(1, hitPane.h)));
+   // Leave a clean center dead-zone so dropping a tab in the middle detaches it into a new window
+   // instead of forcing an unintended Split View.
+   if (nx > 0.3 && nx < 0.7 && ny > 0.28 && ny < 0.72) {
+      return null;
+   }
    const dLeft = nx * 0.85;
    const dRight = (1 - nx) * 0.85;
    const dTop = ny;

@@ -21,8 +21,8 @@ export const Kbd: React.FC<{
    }
    const sizing =
       size === 'xs'
-         ? 'h-[19px] rounded-[5px] px-1.5 text-[10px]'
-         : 'h-[21px] rounded-[6px] px-1.5 text-[10.5px]';
+         ? 'h-[19px] rounded-md px-1.5 text-[10px]'
+         : 'h-[21px] rounded-md px-1.5 text-[10.5px]';
    return (
       <kbd
          className={`inline-flex shrink-0 items-center border border-(--fnx-hairline) bg-(--fnx-bg)/75 font-mono font-medium leading-none tracking-tight text-(--fnx-muted) ${sizing} ${className}`}
@@ -44,7 +44,7 @@ export const TagChip: React.FC<{
 }> = ({ tag, size = 'sm', onClick, onRemove, className = '' }) => {
    const sizing =
       size === 'xs'
-         ? 'rounded-[4px] px-1 py-0.5 text-[9.5px] leading-none'
+         ? 'rounded-sm px-1 py-0.5 text-[9.5px] leading-none'
          : 'h-6 rounded-md px-2 text-[11px] font-medium';
    return (
       <span

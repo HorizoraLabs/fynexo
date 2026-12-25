@@ -1,8 +1,6 @@
 import React, { useEffect } from 'react';
 import {
    Activity,
-   AppWindow,
-   ArrowDownToLine,
    Bookmark,
    BookOpen,
    Camera,
@@ -19,23 +17,16 @@ import {
    MonitorSmartphone,
    Moon,
    NotebookPen,
-   PanelLeft,
-   PanelTop,
-   Pin,
-   Pipette,
    Plus,
    Puzzle,
    RotateCcw,
-   Ruler,
    Search,
    Settings,
    Shield,
    Sliders,
-   Sparkles,
    Trash2,
 } from 'lucide-react';
 import { SiteEmblem } from '@/components/SiteEmblem';
-import UI_DEFAULTS from '@/lib/defaults.json';
 import { formatHost } from '@/lib/ipc';
 import { translate } from '@/lib/i18n';
 import { CONTAINERS } from '../../containers';
@@ -55,7 +46,6 @@ export const MainMenuPopover: React.FC<{
    const {
       boot,
       config,
-      styles,
       tabsState,
       activeTab,
       zh,
@@ -64,9 +54,6 @@ export const MainMenuPopover: React.FC<{
       popoverAnchorRight,
       setActiveModal,
       responsiveState,
-      alwaysOnTop,
-      windowOpacity,
-      pickScreenColor,
    } = useHud();
 
    const flyout = useFlyoutGroup<'recently_closed' | 'more_tools'>();
@@ -87,9 +74,6 @@ export const MainMenuPopover: React.FC<{
       Number(config.default_zoom) > 0 ? Number(config.default_zoom) : 1.0;
    const closedTabs = tabsState.closed_tabs ?? [];
    const kb = boot.keybinds ?? {};
-   const isVerticalLayout =
-      String(styles.topbar?.layout || UI_DEFAULTS.topbar.layout).toLowerCase() ===
-      'vertical';
    const close = () => {
       flyout.closeAll();
       setActivePopover(null);
@@ -158,7 +142,7 @@ export const MainMenuPopover: React.FC<{
                      type="button"
                      aria-label="Zoom out"
                      onClick={() => hudIpc({ type: 'SET_ZOOM', delta: -0.1 })}
-                     className="flex size-6 cursor-pointer items-center justify-center rounded-[6px] border border-(--fnx-hairline) bg-(--fnx-surface) text-(--fnx-secondary) transition-colors hover:border-(--fnx-hairline-hover) hover:bg-(--fnx-elevated) hover:text-(--fnx-fg)"
+                     className="flex size-6 cursor-pointer items-center justify-center rounded-md border border-(--fnx-hairline) bg-(--fnx-surface) text-(--fnx-secondary) transition-colors hover:border-(--fnx-hairline-hover) hover:bg-(--fnx-elevated) hover:text-(--fnx-fg)"
                   >
                      <Minus className="size-3" />
                   </button>
@@ -168,7 +152,7 @@ export const MainMenuPopover: React.FC<{
                      onClick={() =>
                         hudIpc({ type: 'SET_ZOOM', zoom: defaultZoom })
                      }
-                     className="min-w-11 cursor-pointer rounded-[6px] px-1.5 py-1 font-mono text-[11px] font-medium tabular-nums text-(--fnx-fg) transition-colors hover:bg-(--fnx-elevated)"
+                     className="min-w-11 cursor-pointer rounded-md px-1.5 py-1 font-mono text-[11px] font-medium tabular-nums text-(--fnx-fg) transition-colors hover:bg-(--fnx-elevated)"
                   >
                      {zoomPct}%
                   </button>
@@ -176,7 +160,7 @@ export const MainMenuPopover: React.FC<{
                      type="button"
                      aria-label="Zoom in"
                      onClick={() => hudIpc({ type: 'SET_ZOOM', delta: 0.1 })}
-                     className="flex size-6 cursor-pointer items-center justify-center rounded-[6px] border border-(--fnx-hairline) bg-(--fnx-surface) text-(--fnx-secondary) transition-colors hover:border-(--fnx-hairline-hover) hover:bg-(--fnx-elevated) hover:text-(--fnx-fg)"
+                     className="flex size-6 cursor-pointer items-center justify-center rounded-md border border-(--fnx-hairline) bg-(--fnx-surface) text-(--fnx-secondary) transition-colors hover:border-(--fnx-hairline-hover) hover:bg-(--fnx-elevated) hover:text-(--fnx-fg)"
                   >
                      <Plus className="size-3" />
                   </button>
@@ -191,8 +175,8 @@ export const MainMenuPopover: React.FC<{
                shortcut="Ctrl+H"
                onMouseEnter={onMainItemHover}
                onClick={() => {
-                  hudIpc({ type: 'NEW_TAB', url: 'fynexo://history' });
-                  close();
+                  flyout.closeAll();
+                  setActivePopover('history_hub');
                }}
             />
             {closedTabs.length > 0 && (
@@ -223,8 +207,8 @@ export const MainMenuPopover: React.FC<{
                shortcut="Ctrl+Shift+O"
                onMouseEnter={onMainItemHover}
                onClick={() => {
-                  hudIpc({ type: 'NEW_TAB', url: 'fynexo://bookmarks' });
-                  close();
+                  flyout.closeAll();
+                  setActivePopover('bookmarks_hub');
                }}
             />
             <MenuRow
@@ -233,8 +217,8 @@ export const MainMenuPopover: React.FC<{
                shortcut="Ctrl+J"
                onMouseEnter={onMainItemHover}
                onClick={() => {
-                  hudIpc({ type: 'NEW_TAB', url: 'fynexo://downloads' });
-                  close();
+                  flyout.closeAll();
+                  setActivePopover('downloads');
                }}
             />
             <MenuRow
@@ -242,32 +226,8 @@ export const MainMenuPopover: React.FC<{
                label={translate(zh, 'hud.side.notes')}
                onMouseEnter={onMainItemHover}
                onClick={() => {
-                  hudIpc({ type: 'NEW_TAB', url: 'fynexo://notes' });
-                  close();
-               }}
-            />
-            <MenuRow
-               icon={<KeyRound className="size-3.5" />}
-               label={translate(zh, 'hud.popovers.passwords')}
-               onMouseEnter={onMainItemHover}
-               onClick={() => {
-                  hudIpc({
-                     type: 'NEW_TAB',
-                     url: 'fynexo://settings#sec-passwords',
-                  });
-                  close();
-               }}
-            />
-            <MenuRow
-               icon={<Puzzle className="size-3.5" />}
-               label={translate(zh, 'hud.popovers.extensions')}
-               onMouseEnter={onMainItemHover}
-               onClick={() => {
-                  hudIpc({
-                     type: 'NEW_TAB',
-                     url: 'fynexo://settings#sec-extensions',
-                  });
-                  close();
+                  flyout.closeAll();
+                  setActivePopover('notes_hub');
                }}
             />
 
@@ -284,39 +244,14 @@ export const MainMenuPopover: React.FC<{
                }}
             />
             <MenuRow
-               icon={<BookOpen className="size-3.5" />}
-               label={translate(zh, 'hud.popovers.toggle_reader_mode')}
-               shortcut={kb.reader_mode || 'Alt+R'}
+               icon={<Languages className="size-3.5" />}
+               label={translate(zh, 'hud.popovers.translate_page')}
                disabled={isInternal}
                onMouseEnter={onMainItemHover}
                onClick={() => {
                   hudIpc({
                      type: 'CONTENT_ACTION',
-                     action: 'toggle_reader',
-                  });
-                  close();
-               }}
-            />
-            <MenuRow
-               icon={
-                  isVerticalLayout ? (
-                     <PanelTop className="size-3.5" />
-                  ) : (
-                     <PanelLeft className="size-3.5" />
-                  )
-               }
-               label={
-                  isVerticalLayout
-                     ? translate(zh, 'hud.popovers.switch_to_top_tabs')
-                     : translate(zh, 'hud.popovers.switch_to_vertical_sidebar')
-               }
-               onMouseEnter={onMainItemHover}
-               onClick={() => {
-                  hudIpc({
-                     type: 'PATCH_HUD_PREFS',
-                     topbar_layout: isVerticalLayout
-                        ? UI_DEFAULTS.topbar.layout
-                        : 'vertical',
+                     action: 'toggle_translate',
                   });
                   close();
                }}
@@ -331,19 +266,6 @@ export const MainMenuPopover: React.FC<{
                   hudIpc({
                      type: 'PATCH_HUD_PREFS',
                      force_dark: !config.force_dark,
-                  });
-                  close();
-               }}
-            />
-            <MenuRow
-               icon={<Languages className="size-3.5" />}
-               label={translate(zh, 'hud.popovers.translate_page')}
-               disabled={isInternal}
-               onMouseEnter={onMainItemHover}
-               onClick={() => {
-                  hudIpc({
-                     type: 'CONTENT_ACTION',
-                     action: 'toggle_translate',
                   });
                   close();
                }}
@@ -401,7 +323,7 @@ export const MainMenuPopover: React.FC<{
                         close();
                      }}
                      title={ct.url}
-                     className="flex w-full cursor-pointer items-center gap-2 rounded-[7px] px-2.5 py-[7px] text-left text-[12.5px] font-medium text-(--fnx-fg) transition-colors hover:bg-(--fnx-elevated)"
+                     className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-[7px] text-left text-[12.5px] font-medium text-(--fnx-fg) transition-colors hover:bg-(--fnx-elevated)"
                   >
                      <span className="flex size-4 shrink-0 items-center justify-center">
                         <SiteEmblem
@@ -424,11 +346,11 @@ export const MainMenuPopover: React.FC<{
             </div>
          </FlyoutSubmenu>
 
-         {/* Flyout 2: More Tools */}
+         {/* Flyout 2: More Tools (compact, everyday & developer utilities) */}
          <FlyoutSubmenu
             open={flyout.openId === 'more_tools'}
             anchorEl={flyout.anchorEl}
-            width={276}
+            width={268}
             preferSide="left"
             onMouseEnter={flyout.cancelClose}
             onMouseLeave={flyout.scheduleClose}
@@ -439,6 +361,19 @@ export const MainMenuPopover: React.FC<{
                shortcut="Ctrl+\\"
                onClick={() => {
                   hudIpc({ type: 'TOGGLE_SPLIT_VIEW' });
+                  close();
+               }}
+            />
+            <MenuRow
+               icon={<BookOpen className="size-3.5" />}
+               label={translate(zh, 'hud.popovers.toggle_reader_mode')}
+               shortcut={kb.reader_mode || 'Alt+R'}
+               disabled={isInternal}
+               onClick={() => {
+                  hudIpc({
+                     type: 'CONTENT_ACTION',
+                     action: 'toggle_reader',
+                  });
                   close();
                }}
             />
@@ -462,103 +397,11 @@ export const MainMenuPopover: React.FC<{
                }}
             />
             <MenuRow
-               icon={<FileText className="size-3.5" />}
-               label={translate(zh, 'hud.popovers.export_page_as_markdown')}
-               disabled={isInternal}
-               onClick={() => {
-                  hudIpc({
-                     type: 'CONTENT_ACTION',
-                     action: 'export_markdown',
-                  });
-                  close();
-               }}
-            />
-            <MenuRow
-               icon={<Download className="size-3.5" />}
-               label={translate(zh, 'hud.popovers.save_offline_html')}
-               disabled={isInternal}
-               onClick={() => {
-                  hudIpc({
-                     type: 'CONTENT_ACTION',
-                     action: 'save_offline_archive',
-                  });
-                  close();
-               }}
-            />
-            <MenuRow
                icon={<ExternalLink className="size-3.5" />}
                label={translate(zh, 'hud.popovers.share_copy_link_card')}
                onClick={() => {
                   close();
                   setActiveModal('qr_code');
-               }}
-            />
-            {!isInternal && /^https?:\/\//i.test(curUrl) && (
-               <MenuRow
-                  icon={<AppWindow className="size-3.5" />}
-                  label={translate(zh, 'hud.webapp.install_site_as_app')}
-                  onClick={() => {
-                     close();
-                     setActiveModal('install_app');
-                  }}
-               />
-            )}
-            <MenuRow
-               icon={<AppWindow className="size-3.5" />}
-               label={
-                  (boot.web_apps ?? []).length > 0
-                     ? `${translate(zh, 'hud.webapp.installed_apps')} (${(boot.web_apps ?? []).length})`
-                     : translate(zh, 'hud.webapp.installed_apps')
-               }
-               onClick={() => {
-                  close();
-                  setActiveModal('web_apps');
-               }}
-            />
-            <MenuRow
-               icon={<Pin className="size-3.5" />}
-               label={translate(zh, 'hud.window.always_on_top')}
-               active={alwaysOnTop}
-               onClick={() => {
-                  hudIpc({
-                     type: 'SET_WINDOW_ALWAYS_ON_TOP',
-                     enabled: !alwaysOnTop,
-                  });
-                  close();
-               }}
-            />
-            {alwaysOnTop && (
-               <div className="flex items-center justify-between gap-1 px-2.5 py-1 text-[11px] text-(--fnx-muted)">
-                  <span>{translate(zh, 'hud.window.opacity_label')}</span>
-                  <div className="flex items-center gap-1">
-                     {[1.0, 0.85, 0.7].map((op) => (
-                        <button
-                           key={op}
-                           type="button"
-                           onClick={() =>
-                              hudIpc({
-                                 type: 'SET_WINDOW_OPACITY',
-                                 opacity: op,
-                              })
-                           }
-                           className={`cursor-pointer rounded px-1.5 py-0.5 font-mono text-[10px] ${
-                              Math.abs(windowOpacity - op) < 0.06
-                                 ? 'bg-(--fnx-accent-bg) text-(--fnx-accent-text)'
-                                 : 'bg-(--fnx-surface) text-(--fnx-secondary) hover:text-(--fnx-fg)'
-                           }`}
-                        >
-                           {Math.round(op * 100)}%
-                        </button>
-                     ))}
-                  </div>
-               </div>
-            )}
-            <MenuRow
-               icon={<ArrowDownToLine className="size-3.5" />}
-               label={translate(zh, 'hud.window.minimize_to_tray')}
-               onClick={() => {
-                  close();
-                  hudIpc({ type: 'MINIMIZE_TO_TRAY' });
                }}
             />
 
@@ -580,7 +423,7 @@ export const MainMenuPopover: React.FC<{
                            });
                            close();
                         }}
-                        className="flex cursor-pointer items-center gap-1.5 rounded-[6px] border border-(--fnx-hairline) bg-(--fnx-surface) px-2 py-1 text-[11px] text-(--fnx-secondary) transition-colors hover:border-(--fnx-accent)/50 hover:text-(--fnx-fg)"
+                        className="flex cursor-pointer items-center gap-1.5 rounded-md border border-(--fnx-hairline) bg-(--fnx-surface) px-2 py-1 text-[11px] text-(--fnx-secondary) transition-colors hover:border-(--fnx-accent)/50 hover:text-(--fnx-fg)"
                      >
                         <span
                            className="inline-block size-2 shrink-0 rounded-full"
@@ -597,12 +440,25 @@ export const MainMenuPopover: React.FC<{
             <MenuDivider />
 
             <MenuRow
-               icon={<Sparkles className="size-3.5" />}
-               label={translate(zh, 'hud.popovers.command_palette')}
-               shortcut="Ctrl+K"
+               icon={<KeyRound className="size-3.5" />}
+               label={translate(zh, 'hud.popovers.passwords')}
                onClick={() => {
+                  hudIpc({
+                     type: 'NEW_TAB',
+                     url: 'fynexo://settings#sec-passwords',
+                  });
                   close();
-                  setActiveModal('command_palette');
+               }}
+            />
+            <MenuRow
+               icon={<Puzzle className="size-3.5" />}
+               label={translate(zh, 'hud.popovers.extensions')}
+               onClick={() => {
+                  hudIpc({
+                     type: 'NEW_TAB',
+                     url: 'fynexo://settings#sec-extensions',
+                  });
+                  close();
                }}
             />
             <MenuRow
@@ -638,27 +494,6 @@ export const MainMenuPopover: React.FC<{
                active={responsiveState.active}
                onClick={() => {
                   hudIpc({ type: 'TOGGLE_RESPONSIVE_MODE' });
-                  close();
-               }}
-            />
-            <MenuRow
-               icon={<Pipette className="size-3.5" />}
-               label={translate(zh, 'hud.dev.eyedropper')}
-               onClick={() => {
-                  close();
-                  pickScreenColor();
-               }}
-            />
-            <MenuRow
-               icon={<Ruler className="size-3.5" />}
-               label={translate(zh, 'hud.dev.element_ruler')}
-               disabled={isInternal}
-               onClick={() => {
-                  hudIpc({
-                     type: 'CONTENT_ACTION',
-                     action: 'toggle_dev_ruler',
-                     payload: {},
-                  });
                   close();
                }}
             />

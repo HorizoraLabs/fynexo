@@ -1,12 +1,13 @@
 import React from 'react';
-import { BookmarkContextMenus } from './popovers/BookmarkContextMenus';
-import { BookmarkPopover } from './popovers/BookmarkPopover';
-import { ContextMenus } from './popovers/ContextMenus';
-import { FloatingPrompts } from './popovers/FloatingPrompts';
-import { MainMenuPopover } from './popovers/MainMenuPopover';
-import { QuickPopovers } from './popovers/QuickPopovers';
-import { SitePopovers } from './popovers/SitePopovers';
-import { ToolPopovers } from './popovers/ToolPopovers';
+import { BookmarkContextMenus } from './BookmarkContextMenus';
+import { BookmarkPopover } from './BookmarkPopover';
+import { ContextMenus } from './ContextMenus';
+import { FloatingPrompts } from './FloatingPrompts';
+import { HubPopovers } from './HubPopovers';
+import { MainMenuPopover } from './MainMenuPopover';
+import { QuickPopovers } from './QuickPopovers';
+import { SitePopovers } from './SitePopovers';
+import { ToolPopovers } from './ToolPopovers';
 
 export const Popovers: React.FC<{
    anchorTop: number;
@@ -25,6 +26,7 @@ export const Popovers: React.FC<{
    return (
       <>
          <MainMenuPopover vAnchor={vAnchor} />
+         <HubPopovers vAnchor={vAnchor} />
          <BookmarkPopover vAnchor={vAnchor} />
          <QuickPopovers vAnchor={vAnchor} />
          <SitePopovers vAnchor={vAnchor} />

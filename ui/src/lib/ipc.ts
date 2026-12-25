@@ -99,10 +99,87 @@ export function isLocalDevHost(rawHost?: string): boolean {
   );
 }
 
+function decodePunycodeLabel(input: string): string {
+  const base = 36;
+  const tMin = 1;
+  const tMax = 26;
+  const skew = 38;
+  const damp = 700;
+  let n = 128;
+  let i = 0;
+  let bias = 72;
+  const out: number[] = [];
+  const delim = input.lastIndexOf('-');
+  let pos = 0;
+  if (delim > 0) {
+    for (let j = 0; j < delim; j++) {
+      const c = input.charCodeAt(j);
+      if (c >= 0x80) return input;
+      out.push(c);
+    }
+    pos = delim + 1;
+  }
+  const adapt = (delta: number, numPoints: number, first: boolean) => {
+    let d = first ? Math.floor(delta / damp) : delta >> 1;
+    d += Math.floor(d / numPoints);
+    let k = 0;
+    while (d > ((base - tMin) * tMax) >> 1) {
+      d = Math.floor(d / (base - tMin));
+      k += base;
+    }
+    return Math.floor(k + ((base - tMin + 1) * d) / (d + skew));
+  };
+  const len = input.length;
+  while (pos < len) {
+    const oldi = i;
+    let w = 1;
+    for (let k = base; ; k += base) {
+      if (pos >= len) return input;
+      const cp = input.charCodeAt(pos++);
+      const digit =
+        cp - 48 < 10
+          ? cp - 22
+          : cp - 65 < 26
+            ? cp - 65
+            : cp - 97 < 26
+              ? cp - 97
+              : base;
+      if (digit >= base) return input;
+      i += digit * w;
+      const t = k <= bias ? tMin : k >= bias + tMax ? tMax : k - bias;
+      if (digit < t) break;
+      w *= base - t;
+    }
+    const nextLen = out.length + 1;
+    bias = adapt(i - oldi, nextLen, oldi === 0);
+    n += Math.floor(i / nextLen);
+    i %= nextLen;
+    if (n > 0x10ffff) return input;
+    out.splice(i++, 0, n);
+  }
+  try {
+    return String.fromCodePoint(...out);
+  } catch {
+    return input;
+  }
+}
+
+export function decodeIdnHostname(host: string): string {
+  if (!host || !host.toLowerCase().includes('xn--')) return host;
+  return host
+    .split('.')
+    .map((label) =>
+      label.toLowerCase().startsWith('xn--')
+        ? decodePunycodeLabel(label.slice(4))
+        : label,
+    )
+    .join('.');
+}
+
 export function formatHost(u?: string): string {
   if (!u) return '';
   try {
-    return new URL(u).hostname.replace(/^www\./, '') || u;
+    return decodeIdnHostname(new URL(u).hostname.replace(/^www\./, '')) || u;
   } catch {
     return u;
   }
@@ -142,7 +219,7 @@ export function formatDisplayAddress(u?: string): string {
           : `${parsed.pathname}${parsed.search}${parsed.hash}`;
       return `${prefix}${hostPort}${tail}`;
     }
-    return host.replace(/^www\./, '') || u;
+    return decodeIdnHostname(host.replace(/^www\./, '')) || u;
   } catch {
     return u;
   }

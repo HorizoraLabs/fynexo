@@ -3,8 +3,8 @@ import { Bookmark, Folder, FolderPlus } from 'lucide-react';
 import { SiteEmblem } from '@/components/SiteEmblem';
 import UI_DEFAULTS from '@/lib/defaults.json';
 import { translate } from '@/lib/i18n';
-import { hudIpc, useHud } from '../HudContext';
-import { DropIndicator } from '../ui/HudPrimitives';
+import { hudIpc, useHud } from '../../HudContext';
+import { DropIndicator } from '../../ui/HudPrimitives';
 
 const BM_DRAG_MIME = 'application/x-fynexo-bookmark';
 

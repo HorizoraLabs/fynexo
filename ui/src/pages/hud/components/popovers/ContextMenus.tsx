@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import {
    ArrowLeft,
    ArrowRight,
+   Bookmark,
    BookOpen,
    Camera,
    CheckSquare,
@@ -66,6 +67,8 @@ export const ContextMenus: React.FC = () => {
       splitGroupTabs,
       autoReloadMap,
       otherWindows,
+      selectedTabIds,
+      clearTabSelection,
       showToast,
    } = useHud();
 
@@ -90,6 +93,16 @@ export const ContextMenus: React.FC = () => {
             (() => {
                const tab = tabCtxMenu.tab;
                const closeTabMenu = () => setTabCtxMenu(null);
+               const isBatch =
+                  selectedTabIds.length > 1 && selectedTabIds.includes(tab.id);
+               const batchIds = isBatch ? selectedTabIds : [];
+               const batchTabs = isBatch
+                  ? tabsState.tabs.filter((t) => batchIds.includes(t.id))
+                  : [];
+               const allBatchPinned =
+                  batchTabs.length > 0 && batchTabs.every((t) => t.pinned);
+               const allBatchMuted =
+                  batchTabs.length > 0 && batchTabs.every((t) => t.muted);
                const canSleep =
                   tab.id !== tabsState.active_id &&
                   !tab.suspended &&
@@ -101,7 +114,7 @@ export const ContextMenus: React.FC = () => {
                   tabsState.tabs.length - 1;
                const canReopen = closedTabs.length > 0;
                const menuW = 248;
-               const estH = 350;
+               const estH = 380;
                const cappedH = Math.min(
                   estH,
                   Math.max(200, window.innerHeight - 16),
@@ -125,6 +138,127 @@ export const ContextMenus: React.FC = () => {
                      }}
                      className="overflow-y-auto p-1.5"
                   >
+                     {isBatch && (
+                        <>
+                           <div className="flex items-center justify-between px-2.5 py-1 text-[10.5px] font-semibold tracking-wider text-(--fnx-accent-text) uppercase">
+                              <span>
+                                 {zh
+                                    ? `已选中 ${batchIds.length} 个标签页`
+                                    : `${batchIds.length} Tabs Selected`}
+                              </span>
+                              <button
+                                 type="button"
+                                 onClick={() => clearTabSelection()}
+                                 className="cursor-pointer font-normal normal-case text-(--fnx-muted) hover:text-(--fnx-fg)"
+                              >
+                                 {zh ? '取消' : 'Clear'}
+                              </button>
+                           </div>
+                           <MenuRow
+                              icon={<Pin className="size-3.5" />}
+                              label={
+                                 allBatchPinned
+                                    ? zh
+                                       ? `取消固定 ${batchIds.length} 个标签`
+                                       : `Unpin ${batchIds.length} tabs`
+                                    : zh
+                                      ? `固定 ${batchIds.length} 个标签`
+                                      : `Pin ${batchIds.length} tabs`
+                              }
+                              onClick={() => {
+                                 hudIpc({
+                                    type: 'BATCH_TABS_ACTION',
+                                    ids: batchIds,
+                                    action: allBatchPinned ? 'unpin' : 'pin',
+                                 });
+                                 clearTabSelection();
+                                 closeTabMenu();
+                              }}
+                           />
+                           <MenuRow
+                              icon={
+                                 allBatchMuted ? (
+                                    <Volume2 className="size-3.5" />
+                                 ) : (
+                                    <VolumeX className="size-3.5" />
+                                 )
+                              }
+                              label={
+                                 allBatchMuted
+                                    ? zh
+                                       ? `取消静音 ${batchIds.length} 个标签`
+                                       : `Unmute ${batchIds.length} tabs`
+                                    : zh
+                                      ? `静音 ${batchIds.length} 个标签`
+                                      : `Mute ${batchIds.length} tabs`
+                              }
+                              onClick={() => {
+                                 hudIpc({
+                                    type: 'BATCH_TABS_ACTION',
+                                    ids: batchIds,
+                                    action: allBatchMuted ? 'unmute' : 'mute',
+                                 });
+                                 clearTabSelection();
+                                 closeTabMenu();
+                              }}
+                           />
+                           <MenuRow
+                              icon={<Layers className="size-3.5" />}
+                              label={
+                                 zh
+                                    ? `将 ${batchIds.length} 个标签加入新分组`
+                                    : `Group ${batchIds.length} tabs`
+                              }
+                              onClick={() => {
+                                 hudIpc({
+                                    type: 'BATCH_TABS_ACTION',
+                                    ids: batchIds,
+                                    action: 'group',
+                                    group_name: zh ? '分组' : 'Group',
+                                    group_color: 'blue',
+                                 });
+                                 clearTabSelection();
+                                 closeTabMenu();
+                              }}
+                           />
+                           <MenuRow
+                              icon={<Bookmark className="size-3.5" />}
+                              label={
+                                 zh
+                                    ? `收藏选中的 ${batchIds.length} 个标签`
+                                    : `Bookmark ${batchIds.length} tabs`
+                              }
+                              onClick={() => {
+                                 hudIpc({
+                                    type: 'BATCH_TABS_ACTION',
+                                    ids: batchIds,
+                                    action: 'bookmark',
+                                 });
+                                 clearTabSelection();
+                                 closeTabMenu();
+                              }}
+                           />
+                           <MenuRow
+                              icon={<X className="size-3.5" />}
+                              label={
+                                 zh
+                                    ? `关闭选中的 ${batchIds.length} 个标签`
+                                    : `Close ${batchIds.length} tabs`
+                              }
+                              danger
+                              onClick={() => {
+                                 hudIpc({
+                                    type: 'BATCH_TABS_ACTION',
+                                    ids: batchIds,
+                                    action: 'close',
+                                 });
+                                 clearTabSelection();
+                                 closeTabMenu();
+                              }}
+                           />
+                           <MenuDivider />
+                        </>
+                     )}
                      <MenuRow
                         icon={<Plus className="size-3.5" />}
                         label={translate(zh, 'hud.ctx.new_tab_to_right')}
@@ -284,6 +418,36 @@ export const ContextMenus: React.FC = () => {
                               />
                            )}
                            <MenuRow
+                              icon={<RotateCw className="size-3.5" />}
+                              label={
+                                 zh ? '刷新全部标签页' : 'Reload all tabs'
+                              }
+                              onClick={() => {
+                                 hudIpc({
+                                    type: 'BATCH_TABS_ACTION',
+                                    ids: [],
+                                    action: 'reload_all',
+                                 });
+                                 closeTabMenu();
+                              }}
+                           />
+                           <MenuRow
+                              icon={<Bookmark className="size-3.5" />}
+                              label={
+                                 zh
+                                    ? '收藏全部标签页到文件夹'
+                                    : 'Bookmark all tabs'
+                              }
+                              onClick={() => {
+                                 hudIpc({
+                                    type: 'BATCH_TABS_ACTION',
+                                    ids: [],
+                                    action: 'bookmark_all',
+                                 });
+                                 closeTabMenu();
+                              }}
+                           />
+                           <MenuRow
                               icon={<ExternalLink className="size-3.5" />}
                               label={translate(
                                  zh,
@@ -291,6 +455,21 @@ export const ContextMenus: React.FC = () => {
                               )}
                               onClick={() => {
                                  hudIpc({ type: 'DETACH_TAB', id: tab.id });
+                                 closeTabMenu();
+                              }}
+                           />
+                           <MenuRow
+                              icon={<Layers className="size-3.5" />}
+                              label={
+                                 zh
+                                    ? '合并移至其他窗口'
+                                    : 'Merge into other window'
+                              }
+                              onClick={() => {
+                                 hudIpc({
+                                    type: 'MOVE_TAB_TO_OTHER_WINDOW',
+                                    id: tab.id,
+                                 });
                                  closeTabMenu();
                               }}
                            />

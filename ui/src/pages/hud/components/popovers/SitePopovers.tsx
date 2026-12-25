@@ -112,7 +112,7 @@ export const SitePopovers: React.FC<{
                />
 
                {!isInternal && curHost && (
-                  <div className="flex items-center justify-between gap-2 rounded-[8px] border border-(--fnx-hairline) bg-(--fnx-bg)/85 px-2.5 py-2 text-xs">
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-(--fnx-hairline) bg-(--fnx-bg)/85 px-2.5 py-2 text-xs">
                      <span className="truncate font-mono text-(--fnx-fg)">
                         {curHost}
                      </span>
@@ -124,9 +124,13 @@ export const SitePopovers: React.FC<{
                               host: curHost,
                            });
                            showToast(
-                              translate(zh, 'hud.popovers.toggled_whitelist_for', {
-                                 v0: curHost,
-                              }),
+                              translate(
+                                 zh,
+                                 'hud.popovers.toggled_whitelist_for',
+                                 {
+                                    v0: curHost,
+                                 },
+                              ),
                            );
                         }}
                      >
@@ -145,7 +149,7 @@ export const SitePopovers: React.FC<{
                      <span className="font-mono">{blockedItems.length}</span>
                   </div>
                   {blockedItems.length === 0 ? (
-                     <div className="rounded-[8px] border border-(--fnx-hairline) bg-(--fnx-bg)/75 px-2.5 py-2 text-[11.5px] text-(--fnx-muted)">
+                     <div className="rounded-lg border border-(--fnx-hairline) bg-(--fnx-bg)/75 px-2.5 py-2 text-[11.5px] text-(--fnx-muted)">
                         {translate(
                            zh,
                            'hud.popovers.no_trackers_blocked_on_this_page_yet',
@@ -156,7 +160,7 @@ export const SitePopovers: React.FC<{
                         {blockedItems.map((it) => (
                            <div
                               key={it.host}
-                              className="flex items-center justify-between gap-2 rounded-[7px] border border-(--fnx-hairline) bg-(--fnx-bg)/85 px-2.5 py-1.5 font-mono text-[11px]"
+                              className="flex items-center justify-between gap-2 rounded-lg border border-(--fnx-hairline) bg-(--fnx-bg)/85 px-2.5 py-1.5 font-mono text-[11px]"
                            >
                               <span className="truncate text-(--fnx-secondary)">
                                  {it.host}
@@ -266,13 +270,15 @@ export const SitePopovers: React.FC<{
                                  <Lock className="size-3 text-(--fnx-success)" />
                                  {translate(zh, 'hud.popovers.tls_certificate')}
                               </span>
-                              {tlsCert && tlsCert.url === curUrl && tlsCert.ok && (
-                                 <span className="rounded bg-(--fnx-success)/15 px-1.5 py-0.5 font-mono text-[10px] text-(--fnx-success)">
-                                    {tlsCert.key_bits > 0
-                                       ? `${tlsCert.key_bits}-bit`
-                                       : 'TLS'}
-                                 </span>
-                              )}
+                              {tlsCert &&
+                                 tlsCert.url === curUrl &&
+                                 tlsCert.ok && (
+                                    <span className="rounded bg-(--fnx-success)/15 px-1.5 py-0.5 font-mono text-[10px] text-(--fnx-success)">
+                                       {tlsCert.key_bits > 0
+                                          ? `${tlsCert.key_bits}-bit`
+                                          : 'TLS'}
+                                    </span>
+                                 )}
                            </div>
                            {!tlsCert || tlsCert.url !== curUrl ? (
                               <div className="text-[11px] text-(--fnx-muted)">
@@ -286,10 +292,13 @@ export const SitePopovers: React.FC<{
                                  {tlsCert.error}
                               </div>
                            ) : (
-                              <div className="space-y-1 rounded-[8px] border border-(--fnx-hairline) bg-(--fnx-bg)/85 p-2.5 text-[11px]">
+                              <div className="space-y-1 rounded-lg border border-(--fnx-hairline) bg-(--fnx-bg)/85 p-2.5 text-[11px]">
                                  <div className="flex justify-between gap-2">
                                     <span className="shrink-0 text-(--fnx-muted)">
-                                       {translate(zh, 'hud.popovers.cert_subject')}
+                                       {translate(
+                                          zh,
+                                          'hud.popovers.cert_subject',
+                                       )}
                                     </span>
                                     <span
                                        className="truncate text-right font-mono text-(--fnx-fg)"
@@ -390,7 +399,8 @@ export const SitePopovers: React.FC<{
                                     : 'ghost'
                               }
                               onClick={() => {
-                                 const nextVal = !config.allow_insecure_localhost;
+                                 const nextVal =
+                                    !config.allow_insecure_localhost;
                                  hudIpc({
                                     type: 'PATCH_HUD_PREFS',
                                     allow_insecure_localhost: nextVal,
@@ -673,7 +683,7 @@ export const SitePopovers: React.FC<{
                         right={<PopoverKbd>{listToShow.length}</PopoverKbd>}
                      />
                      {listToShow.length === 0 ? (
-                        <div className="rounded-[8px] border border-(--fnx-hairline) bg-(--fnx-bg)/75 py-5 text-center text-[12px] text-(--fnx-muted)">
+                        <div className="rounded-lg border border-(--fnx-hairline) bg-(--fnx-bg)/75 py-5 text-center text-[12px] text-(--fnx-muted)">
                            {translate(zh, 'hud.popovers.no_active_media')}
                         </div>
                      ) : (
@@ -681,7 +691,7 @@ export const SitePopovers: React.FC<{
                            {listToShow.map((t) => (
                               <div
                                  key={t.id}
-                                 className="space-y-2 rounded-[8px] border border-(--fnx-hairline) bg-(--fnx-bg)/85 p-2.5"
+                                 className="space-y-2 rounded-lg border border-(--fnx-hairline) bg-(--fnx-bg)/85 p-2.5"
                               >
                                  <div className="flex items-center gap-2">
                                     <SiteEmblem
@@ -701,7 +711,10 @@ export const SitePopovers: React.FC<{
                                     <button
                                        type="button"
                                        onClick={() => {
-                                          hudIpc({ type: 'SWITCH_TAB', id: t.id });
+                                          hudIpc({
+                                             type: 'SWITCH_TAB',
+                                             id: t.id,
+                                          });
                                           close();
                                        }}
                                        title={translate(
@@ -802,7 +815,9 @@ export const SitePopovers: React.FC<{
                            }}
                         >
                            <Camera className="size-3" />
-                           <span>{translate(zh, 'hud.media.capture_frame')}</span>
+                           <span>
+                              {translate(zh, 'hud.media.capture_frame')}
+                           </span>
                         </Button>
                         <Button
                            size="sm"
@@ -835,7 +850,9 @@ export const SitePopovers: React.FC<{
                className="w-[248px] space-y-3 p-3.5"
             >
                <PopoverHeader
-                  title={zoomInfo.host || translate(zh, 'hud.zoom.default_zoom')}
+                  title={
+                     zoomInfo.host || translate(zh, 'hud.zoom.default_zoom')
+                  }
                   subtitle={
                      zoomInfo.host
                         ? translate(zh, 'hud.zoom.saved_per_site')
@@ -843,12 +860,14 @@ export const SitePopovers: React.FC<{
                   }
                   right={<PopoverKbd>Ctrl±</PopoverKbd>}
                />
-               <div className="flex items-center justify-between gap-2 rounded-[8px] border border-(--fnx-hairline) bg-(--fnx-bg)/85 px-2.5 py-2">
+               <div className="flex items-center justify-between gap-2 rounded-lg border border-(--fnx-hairline) bg-(--fnx-bg)/85 px-2.5 py-2">
                   <div className="flex items-center gap-1.5">
                      <Button
                         size="sm"
                         className="aspect-square size-6!"
-                        onClick={() => hudIpc({ type: 'SET_ZOOM', delta: -0.1 })}
+                        onClick={() =>
+                           hudIpc({ type: 'SET_ZOOM', delta: -0.1 })
+                        }
                      >
                         −
                      </Button>

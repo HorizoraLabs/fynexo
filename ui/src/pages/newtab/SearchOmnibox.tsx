@@ -237,7 +237,10 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
             },
             {
                id: 'dark',
-               label: translate(zh, 'newtab.searchomnibox.toggle_smart_force_dark'),
+               label: translate(
+                  zh,
+                  'newtab.searchomnibox.toggle_smart_force_dark',
+               ),
                kw: 'dark theme 暗黑 夜间',
                run: () => {
                   const next = !config.force_dark;
@@ -247,7 +250,10 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
             },
             {
                id: 'adblock',
-               label: translate(zh, 'newtab.searchomnibox.toggle_adblock_shield'),
+               label: translate(
+                  zh,
+                  'newtab.searchomnibox.toggle_adblock_shield',
+               ),
                kw: 'adblock shield 广告 拦截',
                run: () => {
                   const next = config.adblock === false;
@@ -257,7 +263,10 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
             },
             {
                id: 'lang',
-               label: translate(zh, 'newtab.searchomnibox.switch_interface_language'),
+               label: translate(
+                  zh,
+                  'newtab.searchomnibox.switch_interface_language',
+               ),
                kw: 'language zh en 语言 中文 英文',
                run: () => {
                   const next = translate(zh, 'newtab.searchomnibox.zh');
@@ -267,7 +276,10 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
             },
             {
                id: 'clear-hist',
-               label: translate(zh, 'newtab.searchomnibox.clear_browsing_history'),
+               label: translate(
+                  zh,
+                  'newtab.searchomnibox.clear_browsing_history',
+               ),
                kw: 'clear history 清空 历史',
                run: () => sendIpc({ type: 'CLEAR_HISTORY' }),
             },
@@ -484,7 +496,7 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
                      { v0: activeEngine.name },
                   )}
                   onClick={() => setEngineOpen((o) => !o)}
-                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-[var(--nt-faint)] hover:bg-[var(--nt-hover)] hover:text-[var(--nt-fg)] cursor-pointer transition-colors"
+                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--nt-faint)] hover:bg-[var(--nt-hover)] hover:text-[var(--nt-fg)] cursor-pointer transition-colors"
                >
                   <Search className="h-[15px] w-[15px]" />
                </button>
@@ -532,7 +544,7 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
                   type="button"
                   onClick={() => navigateWithQuery(value)}
                   title={translate(zh, 'newtab.searchomnibox.go_enter')}
-                  className={`inline-flex h-7 shrink-0 items-center justify-center rounded-[5px] border px-2 text-[11px] font-medium cursor-pointer transition-colors sm:h-6 ${
+                  className={`inline-flex h-7 shrink-0 items-center justify-center rounded-md border px-2 text-[11px] font-medium cursor-pointer transition-colors sm:h-6 ${
                      value.trim()
                         ? 'border-[var(--nt-accent)]/55 bg-[var(--nt-accent-soft)] text-[var(--nt-accent)] hover:bg-[var(--nt-accent)] hover:text-[var(--nt-on-accent)]'
                         : 'border-[var(--nt-hairline)] bg-[var(--fnx-panel)]/75 text-[var(--nt-faint)] hover:border-[var(--nt-hairline-hover)] hover:text-[var(--nt-fg)]'
@@ -627,7 +639,7 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
                                     )}
                                  </span>
                               )}
-                              <div className="min-w-0 flex-1">
+                              <div className="flex-1 min-w-0">
                                  <div className="truncate text-[var(--t-sm)] font-medium text-[var(--nt-fg)]">
                                     {item.label}
                                  </div>
@@ -638,7 +650,7 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
                                  )}
                               </div>
                            </div>
-                           <div className="flex shrink-0 items-center gap-1">
+                           <div className="flex items-center gap-1 shrink-0">
                               {item.kind === 'bookmark' && (
                                  <Star className="h-3 w-3 text-[var(--fnx-warning)]" />
                               )}
@@ -652,7 +664,7 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
                                     }}
                                     className="rounded p-1 text-[var(--nt-faint)] hover:bg-[var(--nt-elevated)] hover:text-[var(--nt-fg)] cursor-pointer"
                                  >
-                                    <X className="h-3 w-3" />
+                                    <X className="w-3 h-3" />
                                  </button>
                               )}
                            </div>
@@ -664,7 +676,7 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
 
          {/* Quick Bangs Bar (opt-in from Start Page settings; typing "!" always works) */}
          {showBangs && bangs.length > 0 && (
-            <div className="mt-1 flex max-w-full flex-wrap items-center justify-center gap-1">
+            <div className="flex flex-wrap items-center justify-center max-w-full gap-1 mt-1">
                {bangs.slice(0, 6).map((b) => {
                   const trig = b.trigger.startsWith('!')
                      ? b.trigger

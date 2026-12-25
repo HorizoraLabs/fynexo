@@ -7,6 +7,7 @@ import React, {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Kbd } from '@/components/UiChips';
+import { useHud } from '../../HudContext';
 import { HUD_Z } from '../../ui/shellMetrics';
 
 export function clampPopoverLeft(anchorLeft: number, width: number): number {
@@ -132,6 +133,7 @@ export const FlyoutSubmenu: React.FC<{
    onMouseLeave,
    children,
 }) => {
+   const { requestLayoutSync } = useHud();
    const panelRef = useRef<HTMLDivElement | null>(null);
    const [pos, setPos] = useState<{
       left: number;
@@ -142,6 +144,7 @@ export const FlyoutSubmenu: React.FC<{
    useLayoutEffect(() => {
       if (!open || !anchorEl) {
          setPos(null);
+         requestLayoutSync();
          return;
       }
       const compute = () => {
@@ -177,6 +180,7 @@ export const FlyoutSubmenu: React.FC<{
          const desiredTop = Math.round(anchorRect.top - 6);
          const top = Math.max(8, Math.min(vh - measuredH - 8, desiredTop));
          setPos({ left, top, side });
+         requestLayoutSync();
       };
 
       compute();
@@ -185,10 +189,12 @@ export const FlyoutSubmenu: React.FC<{
       return () => {
          cancelAnimationFrame(raf);
          window.removeEventListener('resize', compute);
+         requestLayoutSync();
       };
-   }, [open, anchorEl, width, preferSide, children]);
+   }, [open, anchorEl, width, preferSide, children, requestLayoutSync]);
 
    if (!open || !anchorEl || typeof document === 'undefined') return null;
+   const portalHost = document.getElementById('root') || document.body;
 
    return createPortal(
       <div
@@ -204,7 +210,7 @@ export const FlyoutSubmenu: React.FC<{
             visibility: pos ? 'visible' : 'hidden',
             zIndex: HUD_Z.flyout,
          }}
-         className={`fnx-anim-pop fixed rounded-[12px] border border-(--fnx-hairline-hover) bg-(--fnx-panel) text-(--fnx-fg) shadow-[0_18px_46px_rgba(0,0,0,0.58),inset_0_1px_0_color-mix(in_srgb,var(--fnx-fg)_5%,transparent)] ${className}`}
+         className={`fnx-anim-pop fixed rounded-[12px] border border-(--fnx-hairline-hover) bg-(--fnx-panel) text-(--fnx-fg) shadow-[inset_0_1px_0_color-mix(in_srgb,var(--fnx-fg)_5%,transparent)] ${className}`}
       >
          {/* Invisible hover bridge across the 5px gap between parent menu and flyout */}
          {pos && (
@@ -215,11 +221,11 @@ export const FlyoutSubmenu: React.FC<{
                }`}
             />
          )}
-         <div className="max-h-[calc(100vh-16px)] overflow-y-auto p-1.5">
+         <div className="max-h-[calc(100vh-20px)] overflow-y-auto rounded-[11px] p-1.5">
             {children}
          </div>
       </div>,
-      document.body,
+      portalHost,
    );
 };
 
@@ -232,7 +238,7 @@ export const PopoverShell: React.FC<{
       data-hud-region="overlay"
       onMouseDown={(e) => e.stopPropagation()}
       style={{ zIndex: HUD_Z.popover, ...style }}
-      className={`fixed rounded-[12px] border border-(--fnx-hairline-hover) bg-(--fnx-panel) text-(--fnx-fg) shadow-[0_18px_46px_rgba(0,0,0,0.58),inset_0_1px_0_color-mix(in_srgb,var(--fnx-fg)_5%,transparent)] ${
+      className={`fixed rounded-[12px] border border-(--fnx-hairline-hover) bg-(--fnx-panel) text-(--fnx-fg) shadow-[inset_0_1px_0_color-mix(in_srgb,var(--fnx-fg)_5%,transparent)] ${
          style?.bottom !== undefined ? 'fnx-anim-pop-up' : 'fnx-anim-pop'
       } ${className}`}
    >
@@ -274,7 +280,9 @@ export const PopoverHeader: React.FC<{
             )}
          </div>
       </div>
-      {right && <div className="flex shrink-0 items-center gap-1.5">{right}</div>}
+      {right && (
+         <div className="flex shrink-0 items-center gap-1.5">{right}</div>
+      )}
    </div>
 );
 
@@ -292,7 +300,9 @@ export const PopoverFieldLabel: React.FC<{
 
 export const MenuDivider: React.FC<{ className?: string }> = ({
    className = '',
-}) => <div className={`my-1.5 border-t border-(--fnx-hairline) ${className}`} />;
+}) => (
+   <div className={`my-1.5 border-t border-(--fnx-hairline) ${className}`} />
+);
 
 export const MenuRow: React.FC<{
    icon?: React.ReactNode;
@@ -325,7 +335,7 @@ export const MenuRow: React.FC<{
       onClick={(e) => {
          if (!disabled) onClick(e);
       }}
-      className={`group/row flex w-full items-center gap-2.5 rounded-[7px] px-2.5 py-[7px] text-left text-[12.5px] font-medium transition-colors ${
+      className={`group/row flex w-full items-center gap-2.5 rounded-lg px-2.5 py-[7px] text-left text-[12.5px] font-medium transition-colors ${
          disabled
             ? 'cursor-default text-(--fnx-muted)/50'
             : danger

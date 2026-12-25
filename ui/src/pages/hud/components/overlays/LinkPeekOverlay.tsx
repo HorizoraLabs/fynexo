@@ -3,7 +3,7 @@ import { ExternalLink, X } from 'lucide-react';
 import { Button } from '@/components/Primitives';
 import { SiteEmblem } from '@/components/SiteEmblem';
 import { translate } from '@/lib/i18n';
-import { hudIpc } from '../HudContext';
+import { hudIpc } from '../../HudContext';
 
 export interface LinkPeekOverlayProps {
    areaLeft: number;

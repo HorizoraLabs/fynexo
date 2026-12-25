@@ -230,6 +230,16 @@ export interface HudContextValue {
   setBmModal: (m: BookmarkModalState | null) => void;
   hoverCard: HoverTabCardState | null;
   setHoverCard: (s: HoverTabCardState | null) => void;
+  hoverLinkUrl: string;
+  findOpen: boolean;
+  findResult: { current: number; total: number };
+  openFindBar: () => void;
+  closeFindBar: () => void;
+  selectedTabIds: number[];
+  setSelectedTabIds: React.Dispatch<React.SetStateAction<number[]>>;
+  clearTabSelection: () => void;
+  completedDownloadToast: DownloadItem | null;
+  dismissCompletedDownload: () => void;
   tabPreviews: Record<number, TabPreviewInfo>;
   toast: { msg: string; visible: boolean };
   showToast: (msg: string) => void;
@@ -306,8 +316,60 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [bmBarCtxMenu, setBmBarCtxMenuRaw] = useState<BookmarkBarContextMenuState | null>(null);
   const [bmModal, setBmModal] = useState<BookmarkModalState | null>(null);
   const [hoverCard, setHoverCard] = useState<HoverTabCardState | null>(null);
+  const [hoverLinkUrl, setHoverLinkUrl] = useState('');
+  const [findOpen, setFindOpen] = useState(false);
+  const [findResult, setFindResult] = useState<{ current: number; total: number }>({
+    current: 0,
+    total: 0,
+  });
+  const [selectedTabIds, setSelectedTabIds] = useState<number[]>([]);
+  const [completedDownloadToast, setCompletedDownloadToast] = useState<DownloadItem | null>(null);
+  const seenCompletedDlKeysRef = useRef<Set<string>>(
+    new Set(
+      (boot.downloads ?? [])
+        .filter((d) => String(d.status || '').toLowerCase() === 'completed')
+        .map((d) => `${d.id ?? 0}:${d.name}:${d.saved_path ?? ''}`),
+    ),
+  );
+  const dlToastTimerRef = useRef<number | null>(null);
   const [tabPreviews, setTabPreviews] = useState<Record<number, TabPreviewInfo>>({});
   const tabPreviewOrderRef = useRef<number[]>([]);
+
+  const clearTabSelection = useCallback(() => setSelectedTabIds([]), []);
+  const dismissCompletedDownload = useCallback(() => {
+    if (dlToastTimerRef.current) {
+      window.clearTimeout(dlToastTimerRef.current);
+      dlToastTimerRef.current = null;
+    }
+    setCompletedDownloadToast(null);
+  }, []);
+  const openFindBar = useCallback(() => {
+    setActivePopoverRaw(null);
+    setActiveModalRaw(null);
+    setTabCtxMenuRaw(null);
+    setPageCtxMenuRaw(null);
+    setFindOpen(true);
+  }, []);
+  const closeFindBar = useCallback(() => {
+    setFindOpen(false);
+    setFindResult({ current: 0, total: 0 });
+    hudIpc({ type: 'HUD_FIND_IN_PAGE', query: '', step: 0, case_sensitive: false, close: true });
+  }, []);
+
+  // Prune closed tabs from multi-selection & close Find bar on tab switch
+  useEffect(() => {
+    const live = new Set(tabsState.tabs.map((t) => t.id));
+    setSelectedTabIds((prev) => {
+      if (prev.length === 0) return prev;
+      const next = prev.filter((id) => live.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [tabsState.tabs]);
+
+  useEffect(() => {
+    setFindOpen(false);
+    setFindResult({ current: 0, total: 0 });
+  }, [tabsState.active_id]);
 
   useEffect(() => {
     try {
@@ -445,9 +507,18 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     return () => {
-      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
-      if (progressTimerRef.current !== null) window.clearTimeout(progressTimerRef.current);
-      if (layoutRafRef.current !== null) cancelAnimationFrame(layoutRafRef.current);
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+      if (progressTimerRef.current !== null) {
+        window.clearTimeout(progressTimerRef.current);
+        progressTimerRef.current = null;
+      }
+      if (layoutRafRef.current !== null) {
+        cancelAnimationFrame(layoutRafRef.current);
+        layoutRafRef.current = null;
+      }
     };
   }, []);
 
@@ -588,15 +659,14 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ? fallbackRadius
             : parseFloat(cs.borderTopLeftRadius || '0') || 0;
       const isFloating = fallbackRadius < 0;
-      const bleed = isFloating && rawR > 0 ? 2 : isFloating ? 1 : 0;
-      const left = Math.max(0, Math.floor(rect.left) - bleed);
-      const top = Math.max(0, Math.floor(rect.top) - bleed);
-      const right = Math.min(vw, Math.ceil(rect.right) + bleed);
-      const bottom = Math.min(vh, Math.ceil(rect.bottom) + bleed);
+      const left = Math.max(0, isFloating ? rect.left : Math.floor(rect.left));
+      const top = Math.max(0, isFloating ? rect.top : Math.floor(rect.top));
+      const right = Math.min(vw, isFloating ? rect.right : Math.ceil(rect.right));
+      const bottom = Math.min(vh, isFloating ? rect.bottom : Math.ceil(rect.bottom));
       const w = Math.max(0, right - left);
       const h = Math.max(0, bottom - top);
       if (w < 1 || h < 1) return null;
-      const r = rawR > 0 ? Math.round(rawR) + bleed : 0;
+      const r = rawR > 0 ? Math.min(rawR, Math.min(w, h) / 2) : 0;
       return { x: left, y: top, w, h, r };
     };
 
@@ -619,7 +689,11 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const frameInset = frameActive ? SHELL_METRICS.frameInset : 0;
     const frame_radius = frameActive ? SHELL_METRICS.frameRadius : 0;
 
-    const vertInsetW = vertRect ? (vertAutoExpand ? Math.min(52, vertRect.w) : vertRect.w) : 0;
+    const vertInsetW = vertRect
+      ? vertAutoExpand
+        ? Math.min(SHELL_METRICS.sidePanelRailWidth, vertRect.w)
+        : vertRect.w
+      : 0;
     const spLeftW = spRect && spSideLeft ? spRect.w : 0;
     const spRightW = spRect && !spSideLeft ? spRect.w : 0;
 
@@ -647,6 +721,7 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     if (vertRect) regions.push(vertRect);
     if (spRect) regions.push(spRect);
+    const chrome_count = regions.length;
 
     let has_overlay = false;
     const overlayEls = document.querySelectorAll('[data-hud-region="overlay"]');
@@ -673,7 +748,8 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       bmFolderCtxMenu !== null ||
       bmBarCtxMenu !== null ||
       bmModal !== null ||
-      omniboxFocused
+      omniboxFocused ||
+      findOpen
     ) {
       has_overlay = true;
     }
@@ -682,6 +758,7 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       type: 'SYNC_HUD_LAYOUT',
       content_inset,
       regions,
+      chrome_count,
       has_overlay,
       frame_radius,
     };
@@ -703,6 +780,7 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     bmBarCtxMenu,
     bmModal,
     omniboxFocused,
+    findOpen,
   ]);
 
   syncHudLayoutRef.current = syncHudLayoutNow;
@@ -908,7 +986,42 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     expose('__fynexo_set_downloads__', (list) => {
-      if (Array.isArray(list)) setDownloads(list as DownloadItem[]);
+      if (Array.isArray(list)) {
+        const items = list as DownloadItem[];
+        setDownloads(items);
+        let newestCompleted: DownloadItem | null = null;
+        for (const d of items) {
+          if (String(d.status || '').toLowerCase() === 'completed') {
+            const key = `${d.id ?? 0}:${d.name}:${d.saved_path ?? ''}`;
+            if (!seenCompletedDlKeysRef.current.has(key)) {
+              seenCompletedDlKeysRef.current.add(key);
+              if (!newestCompleted) newestCompleted = d;
+            }
+          }
+        }
+        if (newestCompleted) {
+          setCompletedDownloadToast(newestCompleted);
+          if (dlToastTimerRef.current) window.clearTimeout(dlToastTimerRef.current);
+          dlToastTimerRef.current = window.setTimeout(() => {
+            setCompletedDownloadToast(null);
+            dlToastTimerRef.current = null;
+          }, 6500);
+        }
+      }
+    });
+
+    expose('__fynexo_set_hover_link__', (url) => {
+      setHoverLinkUrl(typeof url === 'string' ? url : '');
+    });
+
+    expose('__fynexo_set_find_result__', (res) => {
+      if (res && typeof res === 'object') {
+        const r = res as { current?: number; total?: number };
+        setFindResult({
+          current: Math.max(0, Number(r.current) || 0),
+          total: Math.max(0, Number(r.total) || 0),
+        });
+      }
     });
 
     expose('__fynexo_set_split_state__', (sid, ratio, activeTabs, groupTabs, treeObj) => {
@@ -1190,24 +1303,26 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setActiveModal('clear_data');
           break;
         case 'open_history':
-          hudIpc({ type: 'NEW_TAB', url: 'fynexo://history' });
-          break;
-        case 'request_window_close':
-          handleRequestClose();
-          break;
-        case 'save_workspace_prompt':
-          setActivePopover(null);
-          setActiveModal('save_workspace');
-          break;
+        case 'open_bookmarks':
         case 'toggle_downloads':
         case 'open_downloads': {
-          const dlBtn = document.querySelector<HTMLElement>('[data-fnx="downloads-btn"]');
-          if (dlBtn) {
-            setPopoverAnchorRight(Math.round(dlBtn.getBoundingClientRect().right));
+          const targetPopover: ActivePopover =
+            action === 'open_history'
+              ? 'history_hub'
+              : action === 'open_bookmarks'
+                ? 'bookmarks_hub'
+                : 'downloads';
+          const selector =
+            targetPopover === 'downloads'
+              ? '[data-fnx="downloads-btn"]'
+              : `[data-fnx="hub-btn-${targetPopover}"]`;
+          const anchorEl = document.querySelector<HTMLElement>(selector);
+          if (anchorEl) {
+            setPopoverAnchorRight(Math.round(anchorEl.getBoundingClientRect().right));
           }
           setActiveModal(null);
           setActivePopoverRaw((p) => {
-            const next = p === 'downloads' ? null : 'downloads';
+            const next = p === targetPopover ? null : targetPopover;
             if (next !== null) {
               setTabCtxMenuRaw(null);
               setPageCtxMenuRaw(null);
@@ -1221,6 +1336,13 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           });
           break;
         }
+        case 'request_window_close':
+          handleRequestClose();
+          break;
+        case 'save_workspace_prompt':
+          setActivePopover(null);
+          setActiveModal('save_workspace');
+          break;
         case 'toggle_side_panel': {
           const spMode = String(config.side_panel_mode || 'on')
             .trim()
@@ -1305,6 +1427,10 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         case 'toggle_reader':
         case 'reader_mode':
           hudIpc({ type: 'CONTENT_ACTION', action: 'toggle_reader' });
+          break;
+        case 'open_find':
+        case 'find_in_page':
+          openFindBar();
           break;
         case 'toggle_translate':
           hudIpc({ type: 'CONTENT_ACTION', action: 'toggle_translate' });
@@ -1480,6 +1606,16 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setBmModal,
     hoverCard,
     setHoverCard,
+    hoverLinkUrl,
+    findOpen,
+    findResult,
+    openFindBar,
+    closeFindBar,
+    selectedTabIds,
+    setSelectedTabIds,
+    clearTabSelection,
+    completedDownloadToast,
+    dismissCompletedDownload,
     tabPreviews,
     toast,
     showToast,

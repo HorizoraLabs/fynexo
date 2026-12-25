@@ -227,7 +227,9 @@ export const ConfirmButton: React.FC<{
             }
          }}
       >
-         {armed ? confirmLabel || (translate(zh, 'settings.settingscontext.confirm')) : label}
+         {armed
+            ? confirmLabel || translate(zh, 'settings.settingscontext.confirm')
+            : label}
       </Button>
    );
 };
@@ -250,7 +252,7 @@ export function SegmentedControl<T extends string>({
                   key={opt.value}
                   type="button"
                   onClick={() => onChange(opt.value)}
-                  className={`cursor-pointer whitespace-nowrap rounded-[6px] px-3 py-1 text-[12px] font-medium transition-colors ${
+                  className={`cursor-pointer whitespace-nowrap rounded-md px-3 py-1 text-[12px] font-medium transition-colors ${
                      active
                         ? 'bg-(--fnx-elevated) text-(--fnx-fg) shadow-[inset_0_1px_0_color-mix(in_srgb,var(--fnx-fg)_8%,transparent)]'
                         : 'text-(--fnx-muted) hover:text-(--fnx-fg)'
@@ -308,10 +310,7 @@ export const DomainTagEditor: React.FC<{
                disabled={disabled}
                className="h-8 flex-1 font-mono text-[12px]"
             />
-            <Button
-               onClick={submit}
-               disabled={disabled || !draft.trim()}
-            >
+            <Button onClick={submit} disabled={disabled || !draft.trim()}>
                {addLabel}
             </Button>
          </div>

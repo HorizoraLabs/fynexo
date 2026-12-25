@@ -3,8 +3,8 @@ import { Smartphone, Terminal, X } from 'lucide-react';
 import { Button } from '@/components/Primitives';
 import { buildQrSvgPath } from '@/lib/qrcode';
 import { translate } from '@/lib/i18n';
-import { hudIpc, useHud } from '../HudContext';
-import { ModalShell } from '../ui/HudPrimitives';
+import { hudIpc, useHud } from '../../HudContext';
+import { ModalShell } from '../../ui/HudPrimitives';
 
 export const QrPreviewModal: React.FC = () => {
    const { activeTab, zh, lanIp, activeModal, setActiveModal, showToast } =

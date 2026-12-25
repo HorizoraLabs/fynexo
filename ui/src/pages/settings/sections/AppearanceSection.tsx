@@ -83,7 +83,9 @@ const LayoutPreviewCard: React.FC<{
       <div className="flex w-full items-center justify-between gap-2">
          <span
             className={`text-[13px] font-semibold tracking-[-0.01em] ${
-               active ? 'text-(--fnx-fg)' : 'text-(--fnx-secondary) group-hover:text-(--fnx-fg)'
+               active
+                  ? 'text-(--fnx-fg)'
+                  : 'text-(--fnx-secondary) group-hover:text-(--fnx-fg)'
             }`}
          >
             {label}
@@ -137,7 +139,9 @@ export const AppearanceSection: React.FC = () => {
       : '__custom__';
 
    const themes = payload.themes ?? [];
-   const customColors = styles.colors?.use_custom_colors ? styles.colors : undefined;
+   const customColors = styles.colors?.use_custom_colors
+      ? styles.colors
+      : undefined;
    const activeColors: ThemeColors = { ...(payload.active_theme ?? {}) };
    if (customColors) {
       for (const [k, v] of Object.entries(customColors)) {
@@ -158,11 +162,7 @@ export const AppearanceSection: React.FC = () => {
    const currentBg = String(activeColors.bg || '#111318');
    const currentIsLight = isLightHex(currentBg);
    const appearanceMode: 'system' | 'light' | 'dark' =
-      schedMode === 'system'
-         ? 'system'
-         : currentIsLight
-           ? 'light'
-           : 'dark';
+      schedMode === 'system' ? 'system' : currentIsLight ? 'light' : 'dark';
 
    const currentAccent = String(activeColors.accent || '#818cf8').toLowerCase();
    const topbar = styles.topbar ?? {};
@@ -274,8 +274,14 @@ export const AppearanceSection: React.FC = () => {
             : next === 'single'
               ? translate(zh, 'settings.appearance.switched_to_single_row')
               : next === 'vertical'
-                ? translate(zh, 'settings.appearance.switched_to_tabs_on_the_side')
-                : translate(zh, 'settings.appearance.switched_to_zen_auto_hide'),
+                ? translate(
+                     zh,
+                     'settings.appearance.switched_to_tabs_on_the_side',
+                  )
+                : translate(
+                     zh,
+                     'settings.appearance.switched_to_zen_auto_hide',
+                  ),
       );
    };
 
@@ -283,13 +289,17 @@ export const AppearanceSection: React.FC = () => {
       pickJsonFile((json, filename) => {
          sendIpc({ type: 'IMPORT_THEME_JSON', json, filename });
          showToast(
-            translate(zh, 'settings.appearance.imported_theme', { v0: filename }),
+            translate(zh, 'settings.appearance.imported_theme', {
+               v0: filename,
+            }),
          );
       });
    };
 
    const handleSaveCustomTheme = (includeStyles: boolean) => {
-      const rawName = newThemeName.trim() || (translate(zh, 'settings.appearance.custom_theme'));
+      const rawName =
+         newThemeName.trim() ||
+         translate(zh, 'settings.appearance.custom_theme');
       const slug =
          rawName
             .toLowerCase()
@@ -304,7 +314,10 @@ export const AppearanceSection: React.FC = () => {
          id: slug,
          name: rawName,
          author: 'User',
-         description: translate(zh, 'settings.appearance.custom_theme_exported_from_visual_color_de'),
+         description: translate(
+            zh,
+            'settings.appearance.custom_theme_exported_from_visual_color_de',
+         ),
          colors,
       };
       if (includeStyles) {
@@ -315,7 +328,9 @@ export const AppearanceSection: React.FC = () => {
          json: JSON.stringify(presetObj, null, 2),
          filename: `${slug}.json`,
       });
-      showToast(translate(zh, 'settings.appearance.saved_theme', { v0: rawName }));
+      showToast(
+         translate(zh, 'settings.appearance.saved_theme', { v0: rawName }),
+      );
       setNewThemeName('');
       setDesignerOpen(false);
    };
@@ -336,7 +351,10 @@ export const AppearanceSection: React.FC = () => {
       <div>
          <SectionHeader
             title={translate(zh, 'settings.appearance.appearance_shell_title')}
-            subtitle={translate(zh, 'settings.appearance.appearance_shell_subtitle')}
+            subtitle={translate(
+               zh,
+               'settings.appearance.appearance_shell_subtitle',
+            )}
          />
 
          {/* Toolbar Architecture Picker (Desktop — prominent top cards matching Obsidian spec) */}
@@ -348,7 +366,10 @@ export const AppearanceSection: React.FC = () => {
                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <LayoutPreviewCard
                      active={layoutKind === 'single'}
-                     label={translate(zh, 'settings.appearance.single_row_minimal')}
+                     label={translate(
+                        zh,
+                        'settings.appearance.single_row_minimal',
+                     )}
                      desc={translate(zh, 'settings.appearance.single_row_desc')}
                      onClick={() => applyLayout('single')}
                   />
@@ -360,7 +381,10 @@ export const AppearanceSection: React.FC = () => {
                   />
                   <LayoutPreviewCard
                      active={layoutKind === 'vertical'}
-                     label={translate(zh, 'settings.appearance.tabs_on_the_side')}
+                     label={translate(
+                        zh,
+                        'settings.appearance.tabs_on_the_side',
+                     )}
                      desc={translate(zh, 'settings.appearance.vertical_desc')}
                      onClick={() => applyLayout('vertical')}
                   />
@@ -384,9 +408,18 @@ export const AppearanceSection: React.FC = () => {
                   value={appearanceMode}
                   onChange={setAppearanceMode}
                   options={[
-                     { value: 'system', label: translate(zh, 'settings.appearance.system') },
-                     { value: 'light', label: translate(zh, 'settings.appearance.light') },
-                     { value: 'dark', label: translate(zh, 'settings.appearance.dark') },
+                     {
+                        value: 'system',
+                        label: translate(zh, 'settings.appearance.system'),
+                     },
+                     {
+                        value: 'light',
+                        label: translate(zh, 'settings.appearance.light'),
+                     },
+                     {
+                        value: 'dark',
+                        label: translate(zh, 'settings.appearance.dark'),
+                     },
                   ]}
                />
             </SettingRow>
@@ -394,18 +427,20 @@ export const AppearanceSection: React.FC = () => {
             {/* 2. Accent color swatches */}
             <SettingRow
                label={translate(zh, 'settings.appearance.accent_color')}
-               hint={
-                  translate(zh, 'settings.appearance.the_colors_of_tabs_toolbars_menus_and_high')
-               }
+               hint={translate(
+                  zh,
+                  'settings.appearance.the_colors_of_tabs_toolbars_menus_and_high',
+               )}
             >
                <div className="flex flex-wrap items-center gap-2">
                   {customEnabled && (
                      <button
                         type="button"
                         onClick={resetAccentToTheme}
-                        title={
-                           translate(zh, 'settings.appearance.reset_to_theme_default_accent')
-                        }
+                        title={translate(
+                           zh,
+                           'settings.appearance.reset_to_theme_default_accent',
+                        )}
                         className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-(--fnx-hairline-hover) bg-(--fnx-surface) text-(--fnx-muted) transition-colors hover:text-(--fnx-fg)"
                      >
                         <RotateCcw className="h-3 w-3" />
@@ -414,7 +449,10 @@ export const AppearanceSection: React.FC = () => {
                   <button
                      type="button"
                      onClick={() => customAccentInputRef.current?.click()}
-                     title={translate(zh, 'settings.appearance.custom_accent_color')}
+                     title={translate(
+                        zh,
+                        'settings.appearance.custom_accent_color',
+                     )}
                      className="relative flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-(--fnx-hairline-hover) p-[2px] transition-transform hover:scale-110"
                      style={{
                         background:
@@ -431,7 +469,10 @@ export const AppearanceSection: React.FC = () => {
                               : '#818cf8'
                         }
                         onChange={(e) => applyAccentColor(e.target.value)}
-                        aria-label={translate(zh, 'settings.appearance.custom_accent_color')}
+                        aria-label={translate(
+                           zh,
+                           'settings.appearance.custom_accent_color',
+                        )}
                         className="sr-only"
                      />
                   </button>
@@ -461,9 +502,10 @@ export const AppearanceSection: React.FC = () => {
             {/* 3. Force dark mode */}
             <SettingRow
                label={translate(zh, 'settings.appearance.force_dark_mode')}
-               hint={
-                  translate(zh, 'settings.appearance.darken_web_pages_that_don_t_provide_a_dark')
-               }
+               hint={translate(
+                  zh,
+                  'settings.appearance.darken_web_pages_that_don_t_provide_a_dark',
+               )}
             >
                <Switch
                   checked={Boolean(config.force_dark)}
@@ -471,8 +513,14 @@ export const AppearanceSection: React.FC = () => {
                      updateConfig(
                         { force_dark: next },
                         next
-                           ? translate(zh, 'settings.appearance.force_dark_mode_enabled')
-                           : translate(zh, 'settings.appearance.force_dark_mode_disabled'),
+                           ? translate(
+                                zh,
+                                'settings.appearance.force_dark_mode_enabled',
+                             )
+                           : translate(
+                                zh,
+                                'settings.appearance.force_dark_mode_disabled',
+                             ),
                      )
                   }
                />
@@ -480,7 +528,12 @@ export const AppearanceSection: React.FC = () => {
 
             {/* 5. Show bookmarks bar */}
             {!isMobile && (
-               <SettingRow label={translate(zh, 'settings.appearance.show_bookmarks_bar')}>
+               <SettingRow
+                  label={translate(
+                     zh,
+                     'settings.appearance.show_bookmarks_bar',
+                  )}
+               >
                   <Select
                      value={bmBarVal}
                      onChange={(e) =>
@@ -494,11 +547,15 @@ export const AppearanceSection: React.FC = () => {
                      }
                      className="w-44"
                   >
-                     <option value="always">{translate(zh, 'settings.appearance.always')}</option>
+                     <option value="always">
+                        {translate(zh, 'settings.appearance.always')}
+                     </option>
                      <option value="newtab">
                         {translate(zh, 'settings.appearance.new_tab_only')}
                      </option>
-                     <option value="hidden">{translate(zh, 'settings.appearance.hidden')}</option>
+                     <option value="hidden">
+                        {translate(zh, 'settings.appearance.hidden')}
+                     </option>
                   </Select>
                </SettingRow>
             )}
@@ -535,8 +592,9 @@ export const AppearanceSection: React.FC = () => {
                   >
                      <SegmentedControl
                         value={
-                           (String(config.side_panel_side || 'left').toLowerCase() ===
-                           'right'
+                           (String(
+                              config.side_panel_side || 'left',
+                           ).toLowerCase() === 'right'
                               ? 'right'
                               : 'left') as 'left' | 'right'
                         }
@@ -556,7 +614,9 @@ export const AppearanceSection: React.FC = () => {
                )}
 
             {/* 6. Default page zoom */}
-            <SettingRow label={translate(zh, 'settings.appearance.default_page_zoom')}>
+            <SettingRow
+               label={translate(zh, 'settings.appearance.default_page_zoom')}
+            >
                <Select
                   value={String(config.default_zoom ?? 1.0)}
                   onChange={(e) => {
@@ -680,7 +740,9 @@ export const AppearanceSection: React.FC = () => {
                   clearCustomSurfacesPreserveAccent();
                   updateConfig(
                      { theme: t.id, theme_schedule_mode: 'manual' },
-                     translate(zh, 'settings.appearance.switched_theme', { v0: t.name }),
+                     translate(zh, 'settings.appearance.switched_theme', {
+                        v0: t.name,
+                     }),
                   );
                };
                return (
@@ -729,7 +791,7 @@ export const AppearanceSection: React.FC = () => {
                            />
                         </div>
                         <div
-                           className="flex h-4 items-center rounded-[3px] px-1.5"
+                           className="flex h-4 items-center rounded-sm px-1.5"
                            style={{ background: c.surface || '#181b22' }}
                         >
                            <span
@@ -753,7 +815,11 @@ export const AppearanceSection: React.FC = () => {
                                  e.stopPropagation();
                                  sendIpc({ type: 'DELETE_THEME', id: t.id });
                                  showToast(
-                                    translate(zh, 'settings.appearance.deleted_theme', { v0: t.name }),
+                                    translate(
+                                       zh,
+                                       'settings.appearance.deleted_theme',
+                                       { v0: t.name },
+                                    ),
                                  );
                               }}
                               className={`cursor-pointer rounded p-0.5 text-(--fnx-muted) transition-opacity hover:text-(--fnx-danger) focus-visible:opacity-100 ${
@@ -761,7 +827,10 @@ export const AppearanceSection: React.FC = () => {
                                     ? 'opacity-100'
                                     : 'opacity-0 group-hover:opacity-100'
                               }`}
-                              title={translate(zh, 'settings.appearance.delete_theme')}
+                              title={translate(
+                                 zh,
+                                 'settings.appearance.delete_theme',
+                              )}
                            >
                               <Trash2 className="h-3.5 w-3.5" />
                            </button>
@@ -822,7 +891,10 @@ export const AppearanceSection: React.FC = () => {
                         </span>
                      </div>
                      <p className="mt-0.5 text-[12px] text-(--fnx-muted)">
-                        {translate(zh, 'settings.appearance.customize_theme_desc')}
+                        {translate(
+                           zh,
+                           'settings.appearance.customize_theme_desc',
+                        )}
                      </p>
                   </div>
                   <button
@@ -856,9 +928,7 @@ export const AppearanceSection: React.FC = () => {
                   >
                      {translate(zh, 'settings.appearance.save_theme')}
                   </Button>
-                  <Button
-                     onClick={() => handleSaveCustomTheme(true)}
-                  >
+                  <Button onClick={() => handleSaveCustomTheme(true)}>
                      {translate(zh, 'settings.appearance.save_full_pack')}
                   </Button>
                </div>
@@ -909,12 +979,18 @@ export const AppearanceSection: React.FC = () => {
          {/* 8. Schedule & Theme Packs (Collapsible) */}
          <DisclosureSection
             title={translate(zh, 'settings.appearance.schedule_theme_packs')}
-            desc={translate(zh, 'settings.appearance.schedule_theme_packs_desc')}
+            desc={translate(
+               zh,
+               'settings.appearance.schedule_theme_packs_desc',
+            )}
             defaultOpen={schedMode === 'schedule'}
          >
             <SettingCard flush>
                <SettingRow
-                  label={translate(zh, 'settings.appearance.auto_day_night_schedule')}
+                  label={translate(
+                     zh,
+                     'settings.appearance.auto_day_night_schedule',
+                  )}
                >
                   <Select
                      value={schedMode}
@@ -923,7 +999,9 @@ export const AppearanceSection: React.FC = () => {
                      }
                      className="w-40"
                   >
-                     <option value="manual">{translate(zh, 'settings.appearance.manual')}</option>
+                     <option value="manual">
+                        {translate(zh, 'settings.appearance.manual')}
+                     </option>
                      <option value="system">
                         {translate(zh, 'settings.appearance.follow_os')}
                      </option>
@@ -976,7 +1054,10 @@ export const AppearanceSection: React.FC = () => {
                         <>
                            <label className="flex flex-col gap-1">
                               <span className="text-[11.5px] font-medium text-(--fnx-muted)">
-                                 {translate(zh, 'settings.appearance.day_start_hour')}
+                                 {translate(
+                                    zh,
+                                    'settings.appearance.day_start_hour',
+                                 )}
                               </span>
                               <div className="flex items-center gap-1.5">
                                  <Input
@@ -1004,7 +1085,10 @@ export const AppearanceSection: React.FC = () => {
                            </label>
                            <label className="flex flex-col gap-1">
                               <span className="text-[11.5px] font-medium text-(--fnx-muted)">
-                                 {translate(zh, 'settings.appearance.night_start_hour')}
+                                 {translate(
+                                    zh,
+                                    'settings.appearance.night_start_hour',
+                                 )}
                               </span>
                               <div className="flex items-center gap-1.5">
                                  <Input
@@ -1085,7 +1169,10 @@ export const AppearanceSection: React.FC = () => {
                            ?.writeText(String(payload.themes_dir))
                            .catch(() => {});
                         showToast(
-                           translate(zh, 'settings.appearance.copied_themes_path'),
+                           translate(
+                              zh,
+                              'settings.appearance.copied_themes_path',
+                           ),
                         );
                      }}
                      className="inline-flex cursor-pointer items-center gap-1 rounded px-2 py-0.5 font-mono text-[11px] text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"

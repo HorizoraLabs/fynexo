@@ -32,10 +32,15 @@ import {
 import { SiteEmblem } from '@/components/SiteEmblem';
 import { formatHost } from '@/lib/ipc';
 import { translate } from '@/lib/i18n';
-import { hudIpc, useHud } from '../HudContext';
-import { HUD_Z } from '../ui/shellMetrics';
+import { hudIpc, useHud } from '../../HudContext';
+import { HUD_Z } from '../../ui/shellMetrics';
 
-export type PaletteScope = 'all' | 'tabs' | 'bookmarks' | 'history' | 'commands';
+export type PaletteScope =
+   | 'all'
+   | 'tabs'
+   | 'bookmarks'
+   | 'history'
+   | 'commands';
 
 const SCOPE_ORDER: PaletteScope[] = [
    'all',
@@ -282,7 +287,9 @@ export const CommandPaletteModal: React.FC<{
                   host: formatHost(h.url) || h.url,
                   meta: formatHistoryTime(h.visited_at, zh),
                   url: h.url,
-                  icon: <History className="size-4 shrink-0 text-(--fnx-muted)" />,
+                  icon: (
+                     <History className="size-4 shrink-0 text-(--fnx-muted)" />
+                  ),
                   run: (inNewTab) => {
                      if (inNewTab) {
                         hudIpc({ type: 'NEW_TAB', url: h.url });
@@ -314,7 +321,8 @@ export const CommandPaletteModal: React.FC<{
                en: 'Open Downloads',
                shortcut: 'Ctrl+J',
                icon: <Download className="size-4 shrink-0" />,
-               run: () => hudIpc({ type: 'NEW_TAB', url: 'fynexo://downloads' }),
+               run: () =>
+                  hudIpc({ type: 'NEW_TAB', url: 'fynexo://downloads' }),
             },
             {
                k: 'settings',
@@ -330,7 +338,8 @@ export const CommandPaletteModal: React.FC<{
                en: 'Open Bookmarks',
                shortcut: 'Ctrl+Shift+O',
                icon: <Bookmark className="size-4 shrink-0" />,
-               run: () => hudIpc({ type: 'NEW_TAB', url: 'fynexo://bookmarks' }),
+               run: () =>
+                  hudIpc({ type: 'NEW_TAB', url: 'fynexo://bookmarks' }),
             },
             {
                k: 'history',
@@ -358,17 +367,21 @@ export const CommandPaletteModal: React.FC<{
             {
                k: 'bookmarks_bar',
                zh:
-                  String(styles.topbar?.bookmarks_bar || 'hidden').toLowerCase() ===
-                     'hidden' ||
-                  String(styles.topbar?.bookmarks_bar || 'hidden').toLowerCase() ===
-                     'never'
+                  String(
+                     styles.topbar?.bookmarks_bar || 'hidden',
+                  ).toLowerCase() === 'hidden' ||
+                  String(
+                     styles.topbar?.bookmarks_bar || 'hidden',
+                  ).toLowerCase() === 'never'
                      ? '显示书签栏'
                      : '隐藏书签栏',
                en:
-                  String(styles.topbar?.bookmarks_bar || 'hidden').toLowerCase() ===
-                     'hidden' ||
-                  String(styles.topbar?.bookmarks_bar || 'hidden').toLowerCase() ===
-                     'never'
+                  String(
+                     styles.topbar?.bookmarks_bar || 'hidden',
+                  ).toLowerCase() === 'hidden' ||
+                  String(
+                     styles.topbar?.bookmarks_bar || 'hidden',
+                  ).toLowerCase() === 'never'
                      ? 'Show Bookmarks Bar'
                      : 'Hide Bookmarks Bar',
                shortcut: 'Ctrl+Shift+B',
@@ -421,14 +434,16 @@ export const CommandPaletteModal: React.FC<{
                en: 'Hard Reload / Bypass Cache',
                shortcut: 'Ctrl+Shift+R',
                icon: <RotateCw className="size-4 shrink-0" />,
-               run: () => hudIpc({ type: 'HARD_RELOAD', clear_site_data: false }),
+               run: () =>
+                  hudIpc({ type: 'HARD_RELOAD', clear_site_data: false }),
             },
             {
                k: 'emptycache',
                zh: '清空本站缓存与 Service Worker 并硬刷新',
                en: 'Empty Cache, Service Workers & Hard Reload',
                icon: <Trash2 className="size-4 shrink-0" />,
-               run: () => hudIpc({ type: 'HARD_RELOAD', clear_site_data: true }),
+               run: () =>
+                  hudIpc({ type: 'HARD_RELOAD', clear_site_data: true }),
             },
             {
                k: 'responsive',
@@ -553,7 +568,8 @@ export const CommandPaletteModal: React.FC<{
                zh: '新建「开发测试」多账号容器标签页',
                en: 'New Dev Container Tab (Isolated Session)',
                icon: <Layers className="size-4 shrink-0" />,
-               run: () => hudIpc({ type: 'NEW_CONTAINER_TAB', container: 'dev' }),
+               run: () =>
+                  hudIpc({ type: 'NEW_CONTAINER_TAB', container: 'dev' }),
             },
          ];
 
@@ -755,7 +771,7 @@ export const CommandPaletteModal: React.FC<{
                   <X className="size-3.5" />
                </button>
             )}
-            <kbd className="inline-flex h-6 shrink-0 items-center rounded-[6px] border border-(--fnx-hairline) bg-(--fnx-panel) px-2 font-mono text-[11px] text-(--fnx-muted)">
+            <kbd className="inline-flex h-6 shrink-0 items-center rounded-md border border-(--fnx-hairline) bg-(--fnx-panel) px-2 font-mono text-[11px] text-(--fnx-muted)">
                Ctrl+K
             </kbd>
          </div>
@@ -773,7 +789,7 @@ export const CommandPaletteModal: React.FC<{
                         setSelIdx(0);
                         inputRef.current?.focus();
                      }}
-                     className={`cursor-pointer rounded-[6px] px-2.5 py-1 text-[12px] font-medium transition-colors ${
+                     className={`cursor-pointer rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors ${
                         active
                            ? 'bg-(--fnx-accent) text-(--fnx-on-accent) shadow-[0_1px_2px_rgba(0,0,0,0.3)]'
                            : 'text-(--fnx-muted) hover:bg-(--fnx-panel) hover:text-(--fnx-fg)'
@@ -818,7 +834,7 @@ export const CommandPaletteModal: React.FC<{
                                        )
                                     }
                                     onMouseEnter={() => setSelIdx(flatIndex)}
-                                    className={`flex w-full cursor-pointer items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-left transition-colors ${
+                                    className={`flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors ${
                                        selected
                                           ? 'bg-(--fnx-elevated) text-(--fnx-fg) ring-1 ring-(--fnx-hairline-hover)'
                                           : 'text-(--fnx-secondary) hover:bg-(--fnx-elevated)/45'
@@ -827,8 +843,7 @@ export const CommandPaletteModal: React.FC<{
                                     {/* Left Icon */}
                                     <span
                                        className={`flex size-4 shrink-0 items-center justify-center ${
-                                          selected &&
-                                          item.group === 'commands'
+                                          selected && item.group === 'commands'
                                              ? 'text-(--fnx-accent)'
                                              : 'text-(--fnx-muted)'
                                        }`}
@@ -865,7 +880,7 @@ export const CommandPaletteModal: React.FC<{
 
                                     {/* Right Action / Metadata / Shortcut */}
                                     {item.group === 'tabs' && selected ? (
-                                       <span className="shrink-0 rounded-[5px] bg-(--fnx-accent) px-2 py-0.5 text-[11px] font-medium text-(--fnx-on-accent)">
+                                       <span className="shrink-0 rounded-md bg-(--fnx-accent) px-2 py-0.5 text-[11px] font-medium text-(--fnx-on-accent)">
                                           {item.isActiveTab
                                              ? translate(
                                                   zh,
@@ -877,7 +892,7 @@ export const CommandPaletteModal: React.FC<{
                                                )}
                                        </span>
                                     ) : item.shortcut ? (
-                                       <kbd className="inline-flex h-6 shrink-0 items-center rounded-[5px] border border-(--fnx-hairline) bg-(--fnx-surface) px-2 font-mono text-[11px] text-(--fnx-secondary)">
+                                       <kbd className="inline-flex h-6 shrink-0 items-center rounded-md border border-(--fnx-hairline) bg-(--fnx-surface) px-2 font-mono text-[11px] text-(--fnx-secondary)">
                                           {item.shortcut}
                                        </kbd>
                                     ) : item.meta ? (
@@ -885,7 +900,7 @@ export const CommandPaletteModal: React.FC<{
                                           className={`shrink-0 font-mono text-[11.5px] tabular-nums ${
                                              selected &&
                                              item.group === 'navigate'
-                                                ? 'rounded-[5px] bg-(--fnx-accent) px-2 py-0.5 font-sans text-[11px] font-medium text-(--fnx-on-accent)'
+                                                ? 'rounded-md bg-(--fnx-accent) px-2 py-0.5 font-sans text-[11px] font-medium text-(--fnx-on-accent)'
                                                 : 'text-(--fnx-muted)'
                                           }`}
                                        >

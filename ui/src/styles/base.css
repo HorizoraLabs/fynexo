@@ -165,6 +165,16 @@ html[data-theme-kind="light"] {
     outline: 2px solid color-mix(in srgb, var(--fnx-accent) 75%, transparent);
     outline-offset: 2px;
   }
+
+  ::highlight(fynexo-find) {
+    background-color: rgba(251, 191, 36, 0.32);
+    color: inherit;
+  }
+
+  ::highlight(fynexo-find-active) {
+    background-color: rgba(245, 158, 11, 0.78);
+    color: #09090b;
+  }
 }
 
 html.zero-fx *, html.zero-fx *::before, html.zero-fx *::after {

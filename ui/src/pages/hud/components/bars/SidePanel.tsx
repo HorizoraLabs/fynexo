@@ -1,6 +1,7 @@
 import React, {
    useCallback,
    useEffect,
+   useLayoutEffect,
    useMemo,
    useRef,
    useState,
@@ -12,6 +13,8 @@ import {
    Check,
    CheckSquare,
    ChevronDown,
+   ChevronLeft,
+   ChevronRight,
    Code2,
    Copy,
    ExternalLink,
@@ -20,6 +23,7 @@ import {
    Globe,
    History,
    Link2,
+   Monitor,
    NotebookPen,
    Pencil,
    Pin,
@@ -28,12 +32,13 @@ import {
    Quote,
    RotateCw,
    SlidersHorizontal,
+   Smartphone,
    Trash2,
    Unlink,
    X,
 } from 'lucide-react';
 import { SiteEmblem } from '@/components/SiteEmblem';
-import { Kbd, TagChip } from '@/components/UiChips';
+import { TagChip } from '@/components/UiChips';
 import { formatHost, formatTimeAgo } from '@/lib/ipc';
 import { translate } from '@/lib/i18n';
 import {
@@ -45,17 +50,17 @@ import {
    toggleChecklistLineInText,
 } from '@/lib/noteMarkdown';
 import type { NoteItem } from '@/lib/types';
-import { hudIpc, useHud } from '../HudContext';
-import { DropIndicator, HudSearchInput } from '../ui/HudPrimitives';
-import { HUD_Z, SHELL_METRICS } from '../ui/shellMetrics';
-import { ICON_CLASS, IconButton } from './Button';
+import { hudIpc, useHud } from '../../HudContext';
+import { DropIndicator, HudSearchInput } from '../../ui/HudPrimitives';
+import { HUD_Z, SHELL_METRICS } from '../../ui/shellMetrics';
+import { ICON_CLASS, IconButton } from '../../ui/Button';
 import {
    MenuDivider,
    MenuRow,
    PopoverFieldLabel,
    PopoverHeader,
    PopoverShell,
-} from './popovers/PopoverShared';
+} from '../popovers/PopoverShared';
 
 const LEGACY_GLOBAL_NOTES_KEY = 'fynexo_side_notes';
 const LEGACY_SITE_NOTES_PREFIX = 'fynexo_side_note_site:';
@@ -126,12 +131,14 @@ export const SidePanel: React.FC<{
    topOffset: number;
    bottomOffset?: number;
    sideOffset?: number;
+   onWidthChange?: (width: number) => void;
    frameActive?: boolean;
    chromeHidden?: boolean;
 }> = ({
    topOffset,
    bottomOffset = 0,
    sideOffset = 0,
+   onWidthChange,
    frameActive = false,
    chromeHidden = false,
 }) => {
@@ -216,7 +223,9 @@ export const SidePanel: React.FC<{
    const [addWebOpen, setAddWebOpen] = useState(false);
    const [addWebLabel, setAddWebLabel] = useState('');
    const [addWebUrl, setAddWebUrl] = useState('');
-   const [webReloadNonce, setWebReloadNonce] = useState(0);
+   const [webMobileUa, setWebMobileUa] = useState(true);
+   const webViewportRef = useRef<HTMLDivElement | null>(null);
+   const sideAsideRef = useRef<HTMLElement | null>(null);
 
    // Multi-notes editor state
    const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
@@ -881,9 +890,116 @@ export const SidePanel: React.FC<{
    // Mode gating:
    // - Off: completely disabled
    // - On: 44px vertical icon rail is visible by default (unless hidden via Alt+S or fullscreen/zen chromeHidden)
-   if (!spEnabled) return null;
-   const showRail = sideRailOpen && (!chromeHidden || sidePanelOpen);
+   const showRail =
+      spEnabled && sideRailOpen && (!chromeHidden || sidePanelOpen);
    const showDrawer = sidePanelOpen && showRail;
+   const maxAllowedDrawer = Math.min(
+      MAX_DRAWER_WIDTH,
+      Math.max(
+         MIN_DRAWER_WIDTH,
+         Math.floor((window.innerWidth || 1280) * 0.55) - RAIL_WIDTH,
+      ),
+   );
+   const effectiveDrawerWidth = Math.min(
+      Math.max(drawerWidth, MIN_DRAWER_WIDTH),
+      maxAllowedDrawer,
+   );
+   const drawerGutter = showDrawer && frameActive ? FRAME_GUTTER : 0;
+   const totalWidth = showRail
+      ? (showDrawer ? effectiveDrawerWidth + drawerGutter : 0) + RAIL_WIDTH
+      : 0;
+
+   useLayoutEffect(() => {
+      onWidthChange?.(totalWidth);
+   }, [totalWidth, onWidthChange]);
+
+   const activeWebPanelObj =
+      webPanels.find(
+         (wp) => wp.url === (activeWebPanelUrl || webPanels[0]?.url),
+      ) || webPanels[0];
+   const webPanelVisible =
+      showDrawer && sidePanelTab === 'web' && Boolean(activeWebPanelObj?.url);
+
+   const syncNativeSideWeb = useCallback(
+      (opts?: { reload?: boolean; nav?: 'back' | 'forward' | '' }) => {
+         if (!webPanelVisible || !activeWebPanelObj?.url) {
+            hudIpc({
+               type: 'SYNC_SIDE_WEB_PANEL',
+               open: false,
+               url: '',
+               rect: { x: 0, y: 0, w: 0, h: 0 },
+               mobile_ua: webMobileUa,
+            });
+            return;
+         }
+         const el = webViewportRef.current;
+         if (!el) return;
+         const r = el.getBoundingClientRect();
+         if (r.width < 40 || r.height < 40) return;
+         hudIpc({
+            type: 'SYNC_SIDE_WEB_PANEL',
+            open: true,
+            url: activeWebPanelObj.url,
+            rect: {
+               x: r.left,
+               y: r.top,
+               w: r.width,
+               h: r.height,
+            },
+            mobile_ua: webMobileUa,
+            reload: Boolean(opts?.reload),
+            nav: opts?.nav || '',
+         });
+      },
+      [webPanelVisible, activeWebPanelObj?.url, webMobileUa],
+   );
+
+   useEffect(() => {
+      syncNativeSideWeb();
+      if (!webPanelVisible) return;
+      const el = webViewportRef.current;
+      const asideEl = sideAsideRef.current;
+      const onWinResize = () => syncNativeSideWeb();
+      window.addEventListener('resize', onWinResize);
+      let ro: ResizeObserver | null = null;
+      if (el || asideEl) {
+         ro = new ResizeObserver(() => syncNativeSideWeb());
+         if (el) ro.observe(el);
+         if (asideEl) ro.observe(asideEl);
+      }
+      const raf = requestAnimationFrame(() => syncNativeSideWeb());
+      const t1 = window.setTimeout(() => syncNativeSideWeb(), 60);
+      const t2 = window.setTimeout(() => syncNativeSideWeb(), 200);
+      return () => {
+         cancelAnimationFrame(raf);
+         window.clearTimeout(t1);
+         window.clearTimeout(t2);
+         window.removeEventListener('resize', onWinResize);
+         ro?.disconnect();
+      };
+   }, [
+      webPanelVisible,
+      syncNativeSideWeb,
+      drawerWidth,
+      topOffset,
+      bottomOffset,
+      sideOffset,
+      config.side_panel_side,
+      frameActive,
+   ]);
+
+   useEffect(() => {
+      return () => {
+         hudIpc({
+            type: 'SYNC_SIDE_WEB_PANEL',
+            open: false,
+            url: '',
+            rect: { x: 0, y: 0, w: 0, h: 0 },
+            mobile_ua: true,
+         });
+      };
+   }, []);
+
    if (!showRail) return null;
 
    const isLeft =
@@ -954,21 +1070,6 @@ export const SidePanel: React.FC<{
          : activeCoreMeta.fullPageTitle;
 
    const sidePanelShortcut = boot.keybinds?.toggle_side_panel || 'Alt+S';
-   const maxAllowedDrawer = Math.min(
-      MAX_DRAWER_WIDTH,
-      Math.max(
-         MIN_DRAWER_WIDTH,
-         Math.floor((window.innerWidth || 1280) * 0.55) - RAIL_WIDTH,
-      ),
-   );
-   const effectiveDrawerWidth = Math.min(
-      Math.max(drawerWidth, MIN_DRAWER_WIDTH),
-      maxAllowedDrawer,
-   );
-   const drawerGutter = showDrawer && frameActive ? FRAME_GUTTER : 0;
-   const totalWidth =
-      (showDrawer ? effectiveDrawerWidth + drawerGutter : 0) +
-      (showRail ? RAIL_WIDTH : 0);
 
    const handleResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
       if (e.button !== 0) return;
@@ -1289,23 +1390,60 @@ export const SidePanel: React.FC<{
             }`}
          >
             {/* Clean Section Header */}
-            <div className="flex items-center justify-between gap-2 px-3 pt-2.5 pb-2">
+            <div className="flex items-center justify-between gap-2 px-3 py-1.5">
                <div className="flex min-w-0 items-center gap-2">
-                  <span className="truncate text-[13.5px] font-semibold tracking-[-0.01em] text-(--fnx-fg)">
+                  <span className="truncate text-[13px] font-semibold tracking-[-0.01em] text-(--fnx-fg)">
                      {headerTitle}
                   </span>
-                  <Kbd size="xs">{sidePanelShortcut}</Kbd>
                </div>
                <div className="flex shrink-0 items-center gap-0.5">
                   {sidePanelTab === 'web' && activeWebPanel && (
-                     <IconButton
-                        size="sm"
-                        muted
-                        onClick={() => setWebReloadNonce((n) => n + 1)}
-                        title={translate(zh, 'hud.nav.reload_ctrl_r')}
-                     >
-                        <RotateCw className="size-3.5" />
-                     </IconButton>
+                     <>
+                        <IconButton
+                           size="sm"
+                           muted
+                           onClick={() => syncNativeSideWeb({ nav: 'back' })}
+                           title={zh ? '后退' : 'Back'}
+                        >
+                           <ChevronLeft className="size-2.5" />
+                        </IconButton>
+                        <IconButton
+                           size="sm"
+                           muted
+                           onClick={() => syncNativeSideWeb({ nav: 'forward' })}
+                           title={zh ? '前进' : 'Forward'}
+                        >
+                           <ChevronRight className="size-2.5" />
+                        </IconButton>
+                        <IconButton
+                           size="sm"
+                           muted
+                           onClick={() => syncNativeSideWeb({ reload: true })}
+                           title={translate(zh, 'hud.nav.reload_ctrl_r')}
+                        >
+                           <RotateCw className="size-2.5" />
+                        </IconButton>
+                        <IconButton
+                           size="sm"
+                           muted
+                           onClick={() => setWebMobileUa((v) => !v)}
+                           title={
+                              webMobileUa
+                                 ? zh
+                                    ? '当前：手机版网页（点击切桌面版）'
+                                    : 'Mobile site (click for Desktop)'
+                                 : zh
+                                   ? '当前：桌面版网页（点击切手机版）'
+                                   : 'Desktop site (click for Mobile)'
+                           }
+                        >
+                           {webMobileUa ? (
+                              <Smartphone className="size-2.5" />
+                           ) : (
+                              <Monitor className="size-2.5" />
+                           )}
+                        </IconButton>
+                     </>
                   )}
                   {headerFullPageUrl && (
                      <IconButton
@@ -1320,7 +1458,7 @@ export const SidePanel: React.FC<{
                         }}
                         title={headerFullPageTitle}
                      >
-                        <ExternalLink className="size-3.5" />
+                        <ExternalLink className="size-2.5" />
                      </IconButton>
                   )}
                   <IconButton
@@ -1332,7 +1470,7 @@ export const SidePanel: React.FC<{
                      }}
                      title={translate(zh, 'hud.tab.close')}
                   >
-                     <X className="size-3.5" />
+                     <X className="size-2.5" />
                   </IconButton>
                </div>
             </div>
@@ -1349,7 +1487,7 @@ export const SidePanel: React.FC<{
                               flushDraft();
                               setNotesListOpen((v) => !v);
                            }}
-                           className="flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-left text-[12px] font-medium text-(--fnx-fg) transition-colors hover:bg-(--fnx-hover)"
+                           className="flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md px-2 text-left text-[12px] font-medium text-(--fnx-fg) transition-colors hover:bg-(--fnx-hover)"
                         >
                            {draftPinned && (
                               <Pin className="size-3 shrink-0 text-(--fnx-accent)" />
@@ -1372,7 +1510,7 @@ export const SidePanel: React.FC<{
                            type="button"
                            onClick={() => handleCreateNewNote(false)}
                            title={translate(zh, 'hud.side.new_note')}
-                           className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[6px] text-(--fnx-muted) transition-colors hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
+                           className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-(--fnx-muted) transition-colors hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
                         >
                            <Plus className="size-3.5" />
                         </button>
@@ -1387,7 +1525,7 @@ export const SidePanel: React.FC<{
                                        ? 'hud.side.unpin_note'
                                        : 'hud.side.pin_note',
                                  )}
-                                 className={`flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[6px] transition-colors ${
+                                 className={`flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors ${
                                     draftPinned
                                        ? 'bg-(--fnx-accent-bg) text-(--fnx-accent-text)'
                                        : 'text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)'
@@ -1412,7 +1550,7 @@ export const SidePanel: React.FC<{
                                        ? 'hud.side.preview_markdown'
                                        : 'hud.side.edit_markdown',
                                  )}
-                                 className={`flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[6px] transition-colors ${
+                                 className={`flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors ${
                                     noteMode === 'preview'
                                        ? 'bg-(--fnx-accent-bg) text-(--fnx-accent-text)'
                                        : 'text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)'
@@ -1630,7 +1768,7 @@ export const SidePanel: React.FC<{
                                           zh,
                                           'hud.side.unlink_site',
                                        )}
-                                       className="flex size-5.5 cursor-pointer items-center justify-center rounded-[5px] text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
+                                       className="flex size-5.5 cursor-pointer items-center justify-center rounded-md text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
                                     >
                                        <Unlink className="size-3" />
                                     </button>
@@ -1645,7 +1783,7 @@ export const SidePanel: React.FC<{
                                              ? 'hud.side.unlink_site'
                                              : 'hud.side.link_note_to_site',
                                        )}
-                                       className={`inline-flex h-5.5 cursor-pointer items-center rounded-[5px] px-1.5 text-[11px] font-medium transition-colors ${
+                                       className={`inline-flex h-5.5 cursor-pointer items-center rounded-md px-1.5 text-[11px] font-medium transition-colors ${
                                           isLinkedToCurrentHost
                                              ? 'bg-(--fnx-accent-bg) text-(--fnx-accent-text)'
                                              : 'text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)'
@@ -1774,7 +1912,7 @@ export const SidePanel: React.FC<{
                                                 className="flex w-full cursor-pointer items-start gap-2 text-left text-[12.5px] leading-snug"
                                              >
                                                 <span
-                                                   className={`mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors ${
+                                                   className={`mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-sm border transition-colors ${
                                                       blk.checked
                                                          ? 'border-(--fnx-accent) bg-(--fnx-accent) text-(--fnx-on-accent)'
                                                          : 'border-(--fnx-hairline-hover) bg-(--fnx-panel)'
@@ -1947,7 +2085,7 @@ export const SidePanel: React.FC<{
                                              id: item.id,
                                           })
                                        }
-                                       className={`mt-0.5 flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-[4px] border transition-colors ${
+                                       className={`mt-0.5 flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-sm border transition-colors ${
                                           item.read
                                              ? 'border-(--fnx-accent) bg-(--fnx-accent) text-(--fnx-on-accent)'
                                              : 'border-(--fnx-hairline-hover) bg-(--fnx-bg)'
@@ -2051,13 +2189,15 @@ export const SidePanel: React.FC<{
                                        {bm.title || formatHost(bm.url)}
                                     </span>
                                     {Array.isArray(bm.tags) &&
-                                       bm.tags.slice(0, 1).map((tag) => (
-                                          <TagChip
-                                             key={tag}
-                                             tag={tag}
-                                             size="xs"
-                                          />
-                                       ))}
+                                       bm.tags
+                                          .slice(0, 1)
+                                          .map((tag) => (
+                                             <TagChip
+                                                key={tag}
+                                                tag={tag}
+                                                size="xs"
+                                             />
+                                          ))}
                                  </div>
                                  <div className="truncate font-mono text-[10.5px] text-(--fnx-muted)">
                                     {bm.folder
@@ -2148,14 +2288,11 @@ export const SidePanel: React.FC<{
                )}
 
                {sidePanelTab === 'web' && activeWebPanel && (
-                  <div className="flex flex-1 flex-col overflow-hidden">
-                     <iframe
-                        key={`${activeWebPanel.id}_${webReloadNonce}`}
-                        src={activeWebPanel.url}
-                        title={activeWebPanel.label || 'Web Panel'}
-                        className="w-full flex-1 border-0 bg-(--fnx-bg)"
-                     />
-                  </div>
+                  <div
+                     ref={webViewportRef}
+                     data-fnx="side-web-viewport"
+                     className="flex flex-1 flex-col overflow-hidden bg-transparent"
+                  />
                )}
             </div>
          </div>
@@ -2165,9 +2302,13 @@ export const SidePanel: React.FC<{
    return (
       <>
          <aside
+            ref={sideAsideRef}
             data-hud-chrome="sidepanel"
             data-fnx="side-panel"
-            onTransitionEnd={() => requestLayoutSync()}
+            onTransitionEnd={() => {
+               requestLayoutSync();
+               if (webPanelVisible) syncNativeSideWeb();
+            }}
             style={{
                top: topOffset,
                height: `calc(100vh - ${topOffset + bottomOffset}px)`,
@@ -2176,7 +2317,7 @@ export const SidePanel: React.FC<{
                zIndex: HUD_Z.shellRail,
             }}
             className={`fixed flex flex-row bg-(--fnx-bg) text-(--fnx-fg) ${
-               resizing
+               resizing || webPanelVisible
                   ? 'select-none transition-none'
                   : 'transition-[width] duration-150'
             } ${

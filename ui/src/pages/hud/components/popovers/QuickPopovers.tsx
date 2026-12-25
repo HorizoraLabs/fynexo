@@ -49,6 +49,10 @@ export const QuickPopovers: React.FC<{
       activePopover,
       setActivePopover,
       folderAnchorX,
+      selectedTabIds,
+      setSelectedTabIds,
+      clearTabSelection,
+      setTabCtxMenu,
    } = useHud();
 
    const [tabFilter, setTabFilter] = useState('');
@@ -214,6 +218,29 @@ export const QuickPopovers: React.FC<{
             if (isCancel || cancelled) return;
 
             if (!wasDragging) {
+               if (ev && (ev.ctrlKey || ev.metaKey)) {
+                  setSelectedTabIds((prev) =>
+                     prev.includes(tab.id)
+                        ? prev.filter((id) => id !== tab.id)
+                        : [...prev, tab.id],
+                  );
+                  return;
+               }
+               if (ev && ev.shiftKey) {
+                  const anchorId =
+                     selectedTabIds[selectedTabIds.length - 1] ??
+                     tabsState.active_id;
+                  const aIdx = filteredTabs.findIndex((t) => t.id === anchorId);
+                  const bIdx = filteredTabs.findIndex((t) => t.id === tab.id);
+                  if (aIdx >= 0 && bIdx >= 0) {
+                     const [lo, hi] = aIdx < bIdx ? [aIdx, bIdx] : [bIdx, aIdx];
+                     setSelectedTabIds(
+                        filteredTabs.slice(lo, hi + 1).map((t) => t.id),
+                     );
+                     return;
+                  }
+               }
+               clearTabSelection();
                hudIpc({ type: 'SWITCH_TAB', id: tab.id });
                close();
                return;
@@ -245,11 +272,21 @@ export const QuickPopovers: React.FC<{
                String(config.window_mode || 'multi').toLowerCase() !== 'single'
             ) {
                const outsideViewport =
-                  ev.clientX < -16 ||
-                  ev.clientY < -16 ||
-                  ev.clientX > (window.innerWidth || 1280) + 16 ||
-                  ev.clientY > (window.innerHeight || 720) + 16;
-               if (outsideViewport) {
+                  ev.clientX < -8 ||
+                  ev.clientY < -8 ||
+                  ev.clientX > (window.innerWidth || 1280) + 8 ||
+                  ev.clientY > (window.innerHeight || 720) + 8;
+               const lr = listRef.current?.getBoundingClientRect();
+               const pulledAwayFromPopover =
+                  tabsState.tabs.length > 1 &&
+                  Boolean(
+                     lr &&
+                     (ev.clientX < lr.left - 56 ||
+                        ev.clientX > lr.right + 56 ||
+                        ev.clientY < lr.top - 56 ||
+                        ev.clientY > lr.bottom + 56),
+                  );
+               if (outsideViewport || pulledAwayFromPopover) {
                   hudIpc({ type: 'DETACH_TAB', id: tab.id, from_drag: true });
                   close();
                }
@@ -299,7 +336,12 @@ export const QuickPopovers: React.FC<{
                     devtoolsDockSide,
                     devtoolsRatio,
                  });
-            syncViewportSplitPreview(viewportDropRef, vpDrop, resolvedAccent, zh);
+            syncViewportSplitPreview(
+               viewportDropRef,
+               vpDrop,
+               resolvedAccent,
+               zh,
+            );
             const prevDrop = dropTargetRef.current;
             if (
                prevDrop?.id !== nextDrop?.id ||
@@ -353,23 +395,40 @@ export const QuickPopovers: React.FC<{
                   v0: String(tabsState.tabs.length),
                })}
                right={
-                  <button
-                     type="button"
-                     onClick={() => {
-                        hudIpc({ type: 'NEW_TAB' });
-                        close();
-                     }}
-                     className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-[7px] border border-(--fnx-hairline) bg-(--fnx-bg)/85 px-2 text-[11.5px] font-medium text-(--fnx-fg) transition-colors hover:border-(--fnx-hairline-hover) hover:bg-(--fnx-hover)"
-                  >
-                     <Plus className="size-3" />
-                     <span>{translate(zh, 'hud.tab.new_tab')}</span>
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                     {selectedTabIds.length > 1 && (
+                        <button
+                           type="button"
+                           onClick={clearTabSelection}
+                           title={zh ? '取消多选（右键标签可批量操作）' : 'Clear selection (right-click tab for batch actions)'}
+                           className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border border-(--fnx-accent)/45 bg-(--fnx-accent-bg) px-1.5 font-mono text-[10.5px] font-medium text-(--fnx-accent-text)"
+                        >
+                           <span>
+                              {zh
+                                 ? `已选 ${selectedTabIds.length}`
+                                 : `${selectedTabIds.length} sel`}
+                           </span>
+                           <X className="size-2.5" />
+                        </button>
+                     )}
+                     <button
+                        type="button"
+                        onClick={() => {
+                           hudIpc({ type: 'NEW_TAB' });
+                           close();
+                        }}
+                        className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-(--fnx-hairline) bg-(--fnx-bg)/85 px-2 text-[11.5px] font-medium text-(--fnx-fg) transition-colors hover:border-(--fnx-hairline-hover) hover:bg-(--fnx-hover)"
+                     >
+                        <Plus className="size-3" />
+                        <span>{translate(zh, 'hud.tab.new_tab')}</span>
+                     </button>
+                  </div>
                }
             />
 
             {/* Recessed Search Filter when 5+ tabs */}
             {tabsState.tabs.length >= 5 && (
-               <div className="flex h-8.5 items-center gap-2 rounded-[8px] border border-(--fnx-hairline) bg-(--fnx-bg) px-2.5 transition-colors focus-within:border-(--fnx-accent)/80">
+               <div className="flex h-8.5 items-center gap-2 rounded-lg border border-(--fnx-hairline) bg-(--fnx-bg) px-2.5 transition-colors focus-within:border-(--fnx-accent)/80">
                   <Search className="size-3.5 shrink-0 text-(--fnx-muted)" />
                   <input
                      ref={filterInputRef}
@@ -402,10 +461,7 @@ export const QuickPopovers: React.FC<{
                            close();
                         }
                      }}
-                     placeholder={translate(
-                        zh,
-                        'hud.tabs_popover.search_tabs',
-                     )}
+                     placeholder={translate(zh, 'hud.tabs_popover.search_tabs')}
                      className="min-w-0 flex-1 bg-transparent text-[12px] text-(--fnx-fg) placeholder:text-(--fnx-muted) outline-none"
                   />
                   {tabFilter && (
@@ -433,6 +489,7 @@ export const QuickPopovers: React.FC<{
                   filteredTabs.map((tab, idx) => {
                      const isActive =
                         tab.id === tabsState.active_id || tab.is_active;
+                     const isMultiSelected = selectedTabIds.includes(tab.id);
                      const isDragging = dragTabId === tab.id;
                      const dropEdge =
                         dropTarget &&
@@ -448,6 +505,15 @@ export const QuickPopovers: React.FC<{
                            key={tab.id}
                            data-tab-id={tab.id}
                            onPointerDown={(e) => startOverflowTabDrag(e, tab)}
+                           onContextMenu={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setTabCtxMenu({
+                                 tab,
+                                 x: e.clientX,
+                                 y: e.clientY,
+                              });
+                           }}
                            onMouseDown={(e) => {
                               if (e.button === 1) {
                                  e.preventDefault();
@@ -456,11 +522,13 @@ export const QuickPopovers: React.FC<{
                            }}
                            onMouseEnter={() => setTabSelIdx(idx)}
                            className={`group relative flex cursor-pointer items-center gap-2 rounded-(--r-sm) px-2 py-1.5 select-none touch-none transition-colors ${
-                              isActive
-                                 ? 'bg-(--fnx-elevated) text-(--fnx-fg)'
-                                 : idx === tabSelIdx && tabFilter
-                                   ? 'bg-(--fnx-hover) text-(--fnx-fg)'
-                                   : 'text-(--fnx-secondary) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)'
+                              isMultiSelected
+                                 ? 'bg-(--fnx-accent-bg)/70 text-(--fnx-fg) ring-1 ring-inset ring-(--fnx-accent)/55'
+                                 : isActive
+                                   ? 'bg-(--fnx-elevated) text-(--fnx-fg)'
+                                   : idx === tabSelIdx && tabFilter
+                                     ? 'bg-(--fnx-hover) text-(--fnx-fg)'
+                                     : 'text-(--fnx-secondary) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)'
                            } ${isDragging ? 'opacity-40' : ''}`}
                         >
                            {dropEdge && (
@@ -545,9 +613,7 @@ export const QuickPopovers: React.FC<{
                                           type: 'REMOVE_SPLIT_TAB',
                                           tab_id: tab.id,
                                        });
-                                    } else if (
-                                       tab.id !== tabsState.active_id
-                                    ) {
+                                    } else if (tab.id !== tabsState.active_id) {
                                        hudIpc({
                                           type: 'TOGGLE_SPLIT_VIEW',
                                           tab_id: tab.id,
@@ -586,7 +652,10 @@ export const QuickPopovers: React.FC<{
                                     e.stopPropagation();
                                     hudIpc({ type: 'CLOSE_TAB', id: tab.id });
                                  }}
-                                 title={translate(zh, 'hud.tab.close_tab_ctrl_w')}
+                                 title={translate(
+                                    zh,
+                                    'hud.tab.close_tab_ctrl_w',
+                                 )}
                                  className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-(--fnx-muted) opacity-55 transition-opacity hover:bg-(--fnx-surface) hover:text-(--fnx-fg) hover:opacity-100"
                               >
                                  <X className="size-3" />
@@ -606,7 +675,7 @@ export const QuickPopovers: React.FC<{
                         hudIpc({ type: 'REOPEN_CLOSED_TAB', index: 0 });
                         close();
                      }}
-                     className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[8px] px-2 py-1.5 text-left text-[12px] font-medium text-(--fnx-secondary) transition-colors hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
+                     className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] font-medium text-(--fnx-secondary) transition-colors hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
                   >
                      <span className="inline-flex items-center gap-2">
                         <RotateCcw className="size-3.5 text-(--fnx-muted)" />

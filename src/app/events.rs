@@ -21,8 +21,50 @@ pub enum UserEvent {
         win_id: usize,
         inset: HudInsetLogical,
         regions: Vec<HudRegionRectLogical>,
+        chrome_count: usize,
         has_overlay: bool,
         frame_radius: f64,
+    },
+    SyncSideWebPanel {
+        win_id: usize,
+        open: bool,
+        url: String,
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+        mobile_ua: bool,
+        reload: bool,
+        nav: String,
+    },
+    HoverLinkUrl {
+        win_id: usize,
+        url: String,
+    },
+    FindInPage {
+        win_id: usize,
+        query: String,
+        step: i32,
+        case_sensitive: bool,
+        close: bool,
+    },
+    FindInPageResult {
+        win_id: usize,
+        current: usize,
+        total: usize,
+    },
+    BatchTabsAction {
+        win_id: usize,
+        ids: Vec<usize>,
+        action: String,
+        group_name: Option<String>,
+        group_color: Option<String>,
+        group_id: Option<String>,
+        folder: Option<String>,
+    },
+    MoveTabToOtherWindow {
+        from_win_id: usize,
+        tab_id: usize,
     },
     ContentAction {
         win_id: usize,
@@ -95,6 +137,11 @@ pub enum UserEvent {
     },
     StartTurboDownload {
         url: String,
+    },
+    #[cfg(target_os = "windows")]
+    DownloadSaveDialogFinished {
+        dialog_id: u64,
+        chosen_path: Option<std::path::PathBuf>,
     },
     #[cfg(target_os = "windows")]
     DownloadProbeFinished {
@@ -180,6 +227,7 @@ pub enum UserEvent {
         silent: bool,
         message: String,
         pulled_bundle: Option<Box<super::sync::CloudSyncBundle>>,
+        decrypted_vault: Option<Result<crate::config::PasswordVault, String>>,
     },
     VaultMatches {
         win_id: usize,
@@ -266,6 +314,11 @@ pub enum UserEvent {
         opacity: f64,
     },
     MinimizeToTray(usize),
+    #[cfg(target_os = "windows")]
+    TrayIconReady {
+        win_id: usize,
+        ok: bool,
+    },
     RestoreFromTray(usize),
     OpenLinkPeek {
         win_id: usize,

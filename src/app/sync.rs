@@ -70,8 +70,10 @@ impl Default for CloudSyncBundle {
 }
 
 impl CloudSyncBundle {
+    /// Builds a sync bundle without running PBKDF2 vault encryption on the caller thread.
+    /// Pair with `spawn_cloud_sync_push_with_vault` so encryption runs on the background worker.
     #[allow(clippy::too_many_arguments)]
-    pub fn build(
+    pub fn build_plain(
         config: &AppConfig,
         bookmarks: &[BookmarkItem],
         history: &[HistoryItem],
@@ -81,7 +83,6 @@ impl CloudSyncBundle {
         site_rules: &[SiteRule],
         themes: &[ThemePreset],
         adblock: &AdblockConfig,
-        vault: &PasswordVault,
     ) -> Self {
         let hist_slice = if config.sync_history {
             history
@@ -92,13 +93,6 @@ impl CloudSyncBundle {
                 .collect()
         } else {
             Vec::new()
-        };
-        let encrypted_vault = if config.sync_vault
-            && config.sync_vault_passphrase.trim().chars().count() >= 6
-        {
-            vault.encrypt_for_cloud(&config.sync_vault_passphrase).ok()
-        } else {
-            None
         };
         Self {
             fynexo_sync_version: 2,
@@ -113,7 +107,7 @@ impl CloudSyncBundle {
             adblock_custom_blocked: adblock.custom_blocked_domains.clone(),
             adblock_whitelisted: adblock.whitelisted_domains.clone(),
             adblock_cosmetic_rules: adblock.cosmetic_rules.clone(),
-            encrypted_vault,
+            encrypted_vault: None,
             theme: config.theme.clone(),
             language: config.language.clone(),
             search_engine: config.search_engine.clone(),
@@ -122,6 +116,58 @@ impl CloudSyncBundle {
             force_dark: config.force_dark,
             https_first: config.https_first,
         }
+    }
+
+    #[cfg(test)]
+    #[allow(clippy::too_many_arguments)]
+    pub fn build(
+        config: &AppConfig,
+        bookmarks: &[BookmarkItem],
+        history: &[HistoryItem],
+        shared_tabs: &[SharedTabItem],
+        reading_list: &[ReadingListItem],
+        notes: &[NoteItem],
+        site_rules: &[SiteRule],
+        themes: &[ThemePreset],
+        adblock: &AdblockConfig,
+        vault: &PasswordVault,
+    ) -> Self {
+        let mut bundle = Self::build_plain(
+            config,
+            bookmarks,
+            history,
+            shared_tabs,
+            reading_list,
+            notes,
+            site_rules,
+            themes,
+            adblock,
+        );
+        if config.sync_vault && config.sync_vault_passphrase.trim().chars().count() >= 6 {
+            bundle.encrypted_vault = vault.encrypt_for_cloud(&config.sync_vault_passphrase).ok();
+        }
+        bundle
+    }
+}
+
+/// Snapshot of `(vault, passphrase)` to encrypt on the background sync thread, if E2EE vault sync is enabled.
+pub fn vault_encryption_snapshot(
+    config: &AppConfig,
+    vault: &PasswordVault,
+) -> Option<(PasswordVault, String)> {
+    if config.sync_vault && config.sync_vault_passphrase.trim().chars().count() >= 6 {
+        Some((vault.clone(), config.sync_vault_passphrase.clone()))
+    } else {
+        None
+    }
+}
+
+/// Passphrase snapshot for background vault decryption on pull, if E2EE vault sync is enabled.
+pub fn vault_decryption_passphrase(config: &AppConfig) -> Option<String> {
+    if config.sync_vault && !config.sync_vault_passphrase.trim().is_empty() {
+        Some(config.sync_vault_passphrase.clone())
+    } else {
+        None
     }
 }
 
@@ -659,18 +705,10 @@ fn perform_sync_pull(cfg: &SyncTargetConfig) -> Result<CloudSyncBundle, String> 
     }
 }
 
-pub fn spawn_cloud_sync_push(
+pub fn spawn_cloud_sync_push_with_vault(
     cfg: SyncTargetConfig,
-    bundle: CloudSyncBundle,
-    proxy: EventLoopProxy<UserEvent>,
-    zh: bool,
-) {
-    spawn_cloud_sync_push_ex(cfg, bundle, proxy, zh, false, "push");
-}
-
-pub fn spawn_cloud_sync_push_ex(
-    cfg: SyncTargetConfig,
-    bundle: CloudSyncBundle,
+    mut bundle: CloudSyncBundle,
+    vault_enc: Option<(PasswordVault, String)>,
     proxy: EventLoopProxy<UserEvent>,
     zh: bool,
     silent: bool,
@@ -680,6 +718,9 @@ pub fn spawn_cloud_sync_push_ex(
     #[cfg(target_os = "windows")]
     {
         std::thread::spawn(move || {
+            if let Some((vault, pass)) = vault_enc {
+                bundle.encrypted_vault = vault.encrypt_for_cloud(&pass).ok();
+            }
             let res = perform_sync_push(&cfg, &bundle);
             match res {
                 Ok(_) => {
@@ -693,6 +734,7 @@ pub fn spawn_cloud_sync_push_ex(
                             "Cloud sync upload complete".to_string()
                         },
                         pulled_bundle: None,
+                        decrypted_vault: None,
                     });
                 }
                 Err(e) => {
@@ -706,6 +748,7 @@ pub fn spawn_cloud_sync_push_ex(
                             format!("Cloud upload failed: {}", e)
                         },
                         pulled_bundle: None,
+                        decrypted_vault: None,
                     });
                 }
             }
@@ -713,104 +756,112 @@ pub fn spawn_cloud_sync_push_ex(
     }
     #[cfg(target_os = "android")]
     {
-        let json = match serde_json::to_string_pretty(&bundle) {
-            Ok(j) => j,
-            Err(e) => {
-                let _ = proxy.send_event(UserEvent::CloudSyncResult {
-                    action: action_owned,
-                    ok: false,
-                    silent,
-                    message: format!("Serialize error: {}", e),
-                    pulled_bundle: None,
-                });
-                return;
+        std::thread::spawn(move || {
+            if let Some((vault, pass)) = vault_enc {
+                bundle.encrypted_vault = vault.encrypt_for_cloud(&pass).ok();
             }
-        };
-        let (method, url, headers, body) = match cfg.provider.as_str() {
-            "gist" => {
-                let gist_id = cfg.url.trim().trim_matches('/');
-                let gist_id = gist_id.rsplit('/').next().unwrap_or(gist_id);
-                if cfg.token.trim().is_empty() {
-                    let msg = if zh {
-                        "请先填写 GitHub Token".to_string()
-                    } else {
-                        "GitHub Token is required".to_string()
-                    };
+            let json = match serde_json::to_string_pretty(&bundle) {
+                Ok(j) => j,
+                Err(e) => {
                     let _ = proxy.send_event(UserEvent::CloudSyncResult {
                         action: action_owned,
                         ok: false,
                         silent,
-                        message: msg,
+                        message: format!("Serialize error: {}", e),
                         pulled_bundle: None,
+                        decrypted_vault: None,
                     });
                     return;
                 }
-                let payload = serde_json::json!({
-                    "description": "Fynexo Browser Cloud Sync",
-                    "public": false,
-                    "files": { "fynexo_sync.json": { "content": json } }
-                });
-                let hdrs = serde_json::json!({
-                    "Authorization": format!("Bearer {}", cfg.token.trim()),
-                    "Accept": "application/vnd.github+json",
-                    "Content-Type": "application/json; charset=utf-8"
-                });
-                if gist_id.is_empty() {
-                    ("POST", "https://api.github.com/gists".to_string(), hdrs.to_string(), Some(payload.to_string()))
-                } else {
-                    ("PATCH", format!("https://api.github.com/gists/{}", gist_id), hdrs.to_string(), Some(payload.to_string()))
-                }
-            }
-            _ => {
-                if !cfg.url.trim().starts_with("https://") {
-                    let msg = if zh {
-                        "请填写有效的 HTTPS WebDAV 地址".to_string()
+            };
+            let (method, url, headers, body) = match cfg.provider.as_str() {
+                "gist" => {
+                    let gist_id = cfg.url.trim().trim_matches('/');
+                    let gist_id = gist_id.rsplit('/').next().unwrap_or(gist_id);
+                    if cfg.token.trim().is_empty() {
+                        let msg = if zh {
+                            "请先填写 GitHub Token".to_string()
+                        } else {
+                            "GitHub Token is required".to_string()
+                        };
+                        let _ = proxy.send_event(UserEvent::CloudSyncResult {
+                            action: action_owned,
+                            ok: false,
+                            silent,
+                            message: msg,
+                            pulled_bundle: None,
+                            decrypted_vault: None,
+                        });
+                        return;
+                    }
+                    let payload = serde_json::json!({
+                        "description": "Fynexo Browser Cloud Sync",
+                        "public": false,
+                        "files": { "fynexo_sync.json": { "content": json } }
+                    });
+                    let hdrs = serde_json::json!({
+                        "Authorization": format!("Bearer {}", cfg.token.trim()),
+                        "Accept": "application/vnd.github+json",
+                        "Content-Type": "application/json; charset=utf-8"
+                    });
+                    if gist_id.is_empty() {
+                        ("POST", "https://api.github.com/gists".to_string(), hdrs.to_string(), Some(payload.to_string()))
                     } else {
-                        "Valid HTTPS WebDAV URL is required".to_string()
-                    };
-                    let _ = proxy.send_event(UserEvent::CloudSyncResult {
-                        action: action_owned,
-                        ok: false,
-                        silent,
-                        message: msg,
-                        pulled_bundle: None,
-                    });
-                    return;
+                        ("PATCH", format!("https://api.github.com/gists/{}", gist_id), hdrs.to_string(), Some(payload.to_string()))
+                    }
                 }
-                let mut hdr_map = serde_json::Map::new();
-                hdr_map.insert(
-                    "Content-Type".to_string(),
-                    serde_json::Value::String("application/json; charset=utf-8".to_string()),
-                );
-                if !cfg.username.trim().is_empty() || !cfg.token.trim().is_empty() {
-                    let auth = base64_encode(
-                        format!("{}:{}", cfg.username.trim(), cfg.token.trim()).as_bytes(),
-                    );
+                _ => {
+                    if !cfg.url.trim().starts_with("https://") {
+                        let msg = if zh {
+                            "请填写有效的 HTTPS WebDAV 地址".to_string()
+                        } else {
+                            "Valid HTTPS WebDAV URL is required".to_string()
+                        };
+                        let _ = proxy.send_event(UserEvent::CloudSyncResult {
+                            action: action_owned,
+                            ok: false,
+                            silent,
+                            message: msg,
+                            pulled_bundle: None,
+                            decrypted_vault: None,
+                        });
+                        return;
+                    }
+                    let mut hdr_map = serde_json::Map::new();
                     hdr_map.insert(
-                        "Authorization".to_string(),
-                        serde_json::Value::String(format!("Basic {}", auth)),
+                        "Content-Type".to_string(),
+                        serde_json::Value::String("application/json; charset=utf-8".to_string()),
                     );
+                    if !cfg.username.trim().is_empty() || !cfg.token.trim().is_empty() {
+                        let auth = base64_encode(
+                            format!("{}:{}", cfg.username.trim(), cfg.token.trim()).as_bytes(),
+                        );
+                        hdr_map.insert(
+                            "Authorization".to_string(),
+                            serde_json::Value::String(format!("Basic {}", auth)),
+                        );
+                    }
+                    (
+                        "PUT",
+                        cfg.url.trim().to_string(),
+                        serde_json::Value::Object(hdr_map).to_string(),
+                        Some(json),
+                    )
                 }
-                (
-                    "PUT",
-                    cfg.url.trim().to_string(),
-                    serde_json::Value::Object(hdr_map).to_string(),
-                    Some(json),
-                )
-            }
-        };
-        let _ = proxy.send_event(UserEvent::AndroidCloudSyncHttp {
-            action: if silent { format!("silent_{}", action_owned) } else { action_owned },
-            provider: cfg.provider,
-            method: method.to_string(),
-            url,
-            headers_json: headers,
-            body,
+            };
+            let _ = proxy.send_event(UserEvent::AndroidCloudSyncHttp {
+                action: if silent { format!("silent_{}", action_owned) } else { action_owned },
+                provider: cfg.provider,
+                method: method.to_string(),
+                url,
+                headers_json: headers,
+                body,
+            });
         });
     }
     #[cfg(not(any(target_os = "windows", target_os = "android")))]
     {
-        let _ = (cfg, bundle);
+        let _ = (cfg, bundle, vault_enc);
         let msg = if zh {
             "云端同步暂仅支持 Windows 与 Android".to_string()
         } else {
@@ -822,12 +873,14 @@ pub fn spawn_cloud_sync_push_ex(
             silent,
             message: msg,
             pulled_bundle: None,
+            decrypted_vault: None,
         });
     }
 }
 
 pub fn spawn_cloud_sync_pull_ex(
     cfg: SyncTargetConfig,
+    vault_passphrase: Option<String>,
     proxy: EventLoopProxy<UserEvent>,
     zh: bool,
     silent: bool,
@@ -837,7 +890,13 @@ pub fn spawn_cloud_sync_pull_ex(
     #[cfg(target_os = "windows")]
     {
         std::thread::spawn(move || match perform_sync_pull(&cfg) {
-            Ok(bundle) => {
+            Ok(mut bundle) => {
+                let decrypted_vault = match (bundle.encrypted_vault.take(), vault_passphrase.as_deref()) {
+                    (Some(enc_blob), Some(pass)) if !pass.trim().is_empty() => {
+                        Some(PasswordVault::decrypt_from_cloud(&enc_blob, pass))
+                    }
+                    _ => None,
+                };
                 let _ = proxy.send_event(UserEvent::CloudSyncResult {
                     action: action_owned,
                     ok: true,
@@ -848,6 +907,7 @@ pub fn spawn_cloud_sync_pull_ex(
                         format!("Pulled & merged {} bookmarks & settings from cloud", bundle.bookmarks.len())
                     },
                     pulled_bundle: Some(Box::new(bundle)),
+                    decrypted_vault,
                 });
             }
             Err(e) => {
@@ -861,12 +921,14 @@ pub fn spawn_cloud_sync_pull_ex(
                         format!("Cloud pull failed: {}", e)
                     },
                     pulled_bundle: None,
+                    decrypted_vault: None,
                 });
             }
         });
     }
     #[cfg(target_os = "android")]
     {
+        let _ = vault_passphrase;
         let (url, headers) = match cfg.provider.as_str() {
             "gist" => {
                 let gist_id = cfg.url.trim().trim_matches('/');
@@ -883,6 +945,7 @@ pub fn spawn_cloud_sync_pull_ex(
                         silent,
                         message: msg,
                         pulled_bundle: None,
+                        decrypted_vault: None,
                     });
                     return;
                 }
@@ -915,6 +978,7 @@ pub fn spawn_cloud_sync_pull_ex(
                         silent,
                         message: msg,
                         pulled_bundle: None,
+                        decrypted_vault: None,
                     });
                     return;
                 }
@@ -945,7 +1009,7 @@ pub fn spawn_cloud_sync_pull_ex(
     }
     #[cfg(not(any(target_os = "windows", target_os = "android")))]
     {
-        let _ = cfg;
+        let _ = (cfg, vault_passphrase);
         let msg = if zh {
             "云端同步暂仅支持 Windows 与 Android".to_string()
         } else {
@@ -957,6 +1021,7 @@ pub fn spawn_cloud_sync_pull_ex(
             silent,
             message: msg,
             pulled_bundle: None,
+            decrypted_vault: None,
         });
     }
 }

@@ -4,8 +4,8 @@ import { Button, Input } from '@/components/Primitives';
 import { SiteEmblem } from '@/components/SiteEmblem';
 import { formatHost } from '@/lib/ipc';
 import { translate } from '@/lib/i18n';
-import { hudIpc, useHud } from '../HudContext';
-import { ModalShell } from '../ui/HudPrimitives';
+import { hudIpc, useHud } from '../../HudContext';
+import { ModalShell } from '../../ui/HudPrimitives';
 
 const APP_ICON_PALETTE: Array<[string, string]> = [
    ['#6366f1', '#4338ca'],

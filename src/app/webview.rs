@@ -1727,6 +1727,7 @@ pub fn build_hud_webview(
         event_proxy.clone(),
     );
     super::downloads::disable_default_context_menu(&wv);
+    super::downloads::attach_windows_permissions(&wv, Arc::clone(app_state));
     enable_clip_siblings(&wv);
     sync_webview_bounds(&wv, win_size.width, win_size.height);
     bring_hud_to_top(&wv);
@@ -1752,9 +1753,11 @@ pub fn build_hud_webview(
     apply_hud_window_region(
         &wv,
         &phys_regions,
+        phys_regions.len(),
         win_size.width,
         win_size.height,
         init_cutout,
+        None,
     );
 
     Ok((wv, init_regions_logical))
@@ -1903,9 +1906,11 @@ pub(super) fn place_behind_hud(webview: &wry::WebView, hud_wv: &wry::WebView) {
 pub(super) fn apply_hud_window_region(
     hud_wv: &wry::WebView,
     rects: &[HudRegionRect],
+    chrome_count: usize,
     win_w: u32,
     win_h: u32,
     frame_cutout: Option<HudRegionRect>,
+    side_web_cutout: Option<HudRegionRect>,
 ) {
     use windows::Win32::Graphics::Gdi::{
         CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, SetWindowRgn, HGDIOBJ, HRGN,
@@ -1935,33 +1940,84 @@ pub(super) fn apply_hud_window_region(
                 }
             }
         }
-        for rect in rects {
-            if rect.w <= 0 || rect.h <= 0 {
-                continue;
+        let split_at = chrome_count.min(rects.len());
+        let union_slice = |acc: &mut Option<HRGN>, slice: &[HudRegionRect]| {
+            for rect in slice {
+                if rect.w <= 0 || rect.h <= 0 {
+                    continue;
+                }
+                let rgn = if rect.r > 0 {
+                    let diam = (rect.r * 2).min(rect.w).min(rect.h);
+                    CreateRoundRectRgn(
+                        rect.x,
+                        rect.y,
+                        rect.x + rect.w + 1,
+                        rect.y + rect.h + 1,
+                        diam,
+                        diam,
+                    )
+                } else {
+                    CreateRectRgn(rect.x, rect.y, rect.x + rect.w, rect.y + rect.h)
+                };
+                if rgn.is_invalid() {
+                    continue;
+                }
+                if let Some(prev) = *acc {
+                    let _ = CombineRgn(Some(prev), Some(prev), Some(rgn), RGN_OR);
+                    let _ = DeleteObject(HGDIOBJ(rgn.0));
+                } else {
+                    *acc = Some(rgn);
+                }
             }
-            let rgn = if rect.r > 0 {
-                let diam = (rect.r * 2).min(rect.w).min(rect.h);
-                CreateRoundRectRgn(
-                    rect.x,
-                    rect.y,
-                    rect.x + rect.w + 1,
-                    rect.y + rect.h + 1,
-                    diam,
-                    diam,
-                )
-            } else {
-                CreateRectRgn(rect.x, rect.y, rect.x + rect.w, rect.y + rect.h)
-            };
-            if rgn.is_invalid() {
-                continue;
-            }
+        };
+        // 1. Union chrome regions (topbar, vertical rail, sidepanel frame)
+        union_slice(&mut acc, &rects[..split_at]);
+        // 2. Subtract Side Panel WebView2 viewport cutout so native web panel shows through cleanly
+        if let Some(sp_hole) = side_web_cutout {
             if let Some(prev) = acc {
-                let _ = CombineRgn(Some(prev), Some(prev), Some(rgn), RGN_OR);
-                let _ = DeleteObject(HGDIOBJ(rgn.0));
-            } else {
-                acc = Some(rgn);
+                if sp_hole.w > 0 && sp_hole.h > 0 {
+                    let hole_rgn = if sp_hole.r > 0 {
+                        let diam = (sp_hole.r * 2).min(sp_hole.w).min(sp_hole.h).max(2);
+                        let rounded = CreateRoundRectRgn(
+                            sp_hole.x,
+                            sp_hole.y,
+                            sp_hole.x + sp_hole.w + 1,
+                            sp_hole.y + sp_hole.h + 1,
+                            diam,
+                            diam,
+                        );
+                        if !rounded.is_invalid() {
+                            // Keep top corners sharp (flush under drawer header) while rounding only the bottom corners.
+                            let top_h = (sp_hole.h - sp_hole.r).max(1);
+                            let top_rect = CreateRectRgn(
+                                sp_hole.x,
+                                sp_hole.y,
+                                sp_hole.x + sp_hole.w,
+                                sp_hole.y + top_h,
+                            );
+                            if !top_rect.is_invalid() {
+                                let _ = CombineRgn(Some(rounded), Some(rounded), Some(top_rect), RGN_OR);
+                                let _ = DeleteObject(HGDIOBJ(top_rect.0));
+                            }
+                        }
+                        rounded
+                    } else {
+                        CreateRectRgn(
+                            sp_hole.x,
+                            sp_hole.y,
+                            sp_hole.x + sp_hole.w,
+                            sp_hole.y + sp_hole.h,
+                        )
+                    };
+                    if !hole_rgn.is_invalid() {
+                        let _ = CombineRgn(Some(prev), Some(prev), Some(hole_rgn), RGN_DIFF);
+                        let _ = DeleteObject(HGDIOBJ(hole_rgn.0));
+                    }
+                }
             }
         }
+        // 3. Union floating overlays, popovers, context menus, modals, find bar & toasts ON TOP
+        union_slice(&mut acc, &rects[split_at..]);
         let final_rgn = match acc {
             Some(r) => r,
             None => CreateRectRgn(0, 0, 0, 0),

@@ -1,13 +1,9 @@
 import React, { useEffect } from 'react';
 import {
    Cpu,
-   Download,
-   FolderOpen,
    Layers,
    Moon,
-   Pause,
    Pin,
-   Play,
    Puzzle,
    ShieldOff,
    Sliders,
@@ -15,7 +11,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/Primitives';
 import { SiteEmblem } from '@/components/SiteEmblem';
-import { formatBytes, formatHost, formatSpeed } from '@/lib/ipc';
+import { formatHost } from '@/lib/ipc';
 import { translate } from '@/lib/i18n';
 import { hudIpc, useHud } from '../../HudContext';
 import {
@@ -23,7 +19,6 @@ import {
    clampPopoverRight,
    MenuRow,
    PopoverHeader,
-   PopoverKbd,
    PopoverShell,
 } from './PopoverShared';
 
@@ -36,7 +31,6 @@ export const ToolPopovers: React.FC<{
       config,
       tabsState,
       zh,
-      downloads,
       perfStats,
       activePopover,
       setActivePopover,
@@ -66,218 +60,6 @@ export const ToolPopovers: React.FC<{
 
    return (
       <>
-         {/* 4. Downloads Popover */}
-         {activePopover === 'downloads' &&
-            (() => {
-               const totalSpeedBps = downloads.reduce(
-                  (acc, d) =>
-                     d.status === 'downloading' && d.speed_bps
-                        ? acc + d.speed_bps
-                        : acc,
-                  0,
-               );
-               const totalSpdStr =
-                  totalSpeedBps > 0 ? formatSpeed(totalSpeedBps) : '';
-               return (
-                  <PopoverShell
-                     style={{
-                        ...vAnchor,
-                        left: clampPopoverRight(popoverAnchorRight, 324, 64),
-                     }}
-                     className="w-[324px] space-y-3 p-3.5"
-                  >
-                     <PopoverHeader
-                        icon={<Download className="size-4 text-(--fnx-fg)" />}
-                        title={translate(zh, 'hud.popovers.recent_downloads')}
-                        right={
-                           <>
-                              {totalSpdStr && (
-                                 <span className="font-mono text-[11px] font-medium tabular-nums text-(--fnx-accent)">
-                                    {totalSpdStr}
-                                 </span>
-                              )}
-                              <PopoverKbd>Ctrl+J</PopoverKbd>
-                           </>
-                        }
-                     />
-
-                     {downloads.length === 0 ? (
-                        <div className="rounded-[8px] border border-(--fnx-hairline) bg-(--fnx-bg)/75 py-6 text-center text-[12px] text-(--fnx-muted)">
-                           {translate(zh, 'hud.popovers.no_recent_downloads')}
-                        </div>
-                     ) : (
-                        <div className="max-h-[290px] space-y-1.5 overflow-y-auto">
-                           {downloads.slice(0, 6).map((dl, idx) => {
-                              const pct =
-                                 dl.total_bytes && dl.total_bytes > 0
-                                    ? Math.min(
-                                         100,
-                                         Math.round(
-                                            ((dl.bytes_received || 0) /
-                                               dl.total_bytes) *
-                                               100,
-                                         ),
-                                      )
-                                    : 0;
-                              const etaSecs =
-                                 dl.status === 'downloading' &&
-                                 dl.speed_bps &&
-                                 dl.speed_bps > 0 &&
-                                 dl.total_bytes &&
-                                 dl.total_bytes > (dl.bytes_received || 0)
-                                    ? Math.max(
-                                         1,
-                                         Math.round(
-                                            (dl.total_bytes -
-                                               (dl.bytes_received || 0)) /
-                                               dl.speed_bps,
-                                         ),
-                                      )
-                                    : null;
-                              return (
-                                 <div
-                                    key={`${dl.id ?? idx}_${dl.name}`}
-                                    className="rounded-[8px] border border-(--fnx-hairline) bg-(--fnx-bg)/85 p-2.5"
-                                 >
-                                    <div className="flex items-center justify-between gap-2">
-                                       <button
-                                          type="button"
-                                          disabled={dl.status !== 'completed'}
-                                          onClick={() => {
-                                             if (dl.status === 'completed') {
-                                                hudIpc({
-                                                   type: 'OPEN_DOWNLOAD_FILE',
-                                                   filename: dl.name,
-                                                   id: dl.id,
-                                                });
-                                             }
-                                          }}
-                                          className={`min-w-0 flex-1 truncate text-left text-[12px] font-medium text-(--fnx-fg) ${
-                                             dl.status === 'completed'
-                                                ? 'cursor-pointer hover:text-(--fnx-accent)'
-                                                : 'cursor-default'
-                                          }`}
-                                       >
-                                          {dl.name}
-                                       </button>
-                                       <div className="flex shrink-0 items-center gap-1">
-                                          {dl.status === 'downloading' &&
-                                             dl.id != null && (
-                                                <button
-                                                   type="button"
-                                                   onClick={() =>
-                                                      hudIpc({
-                                                         type: 'PAUSE_DOWNLOAD',
-                                                         id: dl.id,
-                                                      })
-                                                   }
-                                                   className="cursor-pointer rounded p-1 text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
-                                                >
-                                                   <Pause className="size-3" />
-                                                </button>
-                                             )}
-                                          {dl.status === 'paused' &&
-                                             dl.id != null && (
-                                                <button
-                                                   type="button"
-                                                   onClick={() =>
-                                                      hudIpc({
-                                                         type: 'RESUME_DOWNLOAD',
-                                                         id: dl.id,
-                                                      })
-                                                   }
-                                                   className="cursor-pointer rounded p-1 text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
-                                                >
-                                                   <Play className="size-3" />
-                                                </button>
-                                             )}
-                                          {dl.status === 'completed' && (
-                                             <button
-                                                type="button"
-                                                title={translate(
-                                                   zh,
-                                                   'downloads.show_in_folder',
-                                                )}
-                                                onClick={() =>
-                                                   hudIpc({
-                                                      type: 'REVEAL_DOWNLOAD_FILE',
-                                                      filename: dl.name,
-                                                      id: dl.id,
-                                                   })
-                                                }
-                                                className="cursor-pointer rounded p-1 text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
-                                             >
-                                                <FolderOpen className="size-3" />
-                                             </button>
-                                          )}
-                                       </div>
-                                    </div>
-                                    {dl.status === 'downloading' && (
-                                       <div className="mt-2 h-1 overflow-hidden rounded-full bg-(--fnx-panel)">
-                                          <div
-                                             className="h-full bg-(--fnx-accent) transition-all duration-200"
-                                             style={{ width: `${pct}%` }}
-                                          />
-                                       </div>
-                                    )}
-                                    <div className="mt-1.5 flex items-center justify-between font-mono text-[10.5px] tabular-nums text-(--fnx-muted)">
-                                       <span>
-                                          {dl.status === 'downloading'
-                                             ? `${formatBytes(dl.bytes_received)} / ${formatBytes(dl.total_bytes)}`
-                                             : dl.status === 'completed'
-                                               ? `${formatBytes(dl.total_bytes || dl.bytes_received)} · ${zh ? '已完成' : 'Done'}`
-                                               : dl.status}
-                                       </span>
-                                       {dl.status === 'downloading' && (
-                                          <span>
-                                             {etaSecs !== null
-                                                ? etaSecs < 60
-                                                   ? zh
-                                                      ? `剩 ${etaSecs}s`
-                                                      : `${etaSecs}s left`
-                                                   : zh
-                                                     ? `剩 ${Math.ceil(etaSecs / 60)}m`
-                                                     : `${Math.ceil(etaSecs / 60)}m left`
-                                                : `${pct}%`}
-                                          </span>
-                                       )}
-                                    </div>
-                                 </div>
-                              );
-                           })}
-                        </div>
-                     )}
-
-                     <div className="flex items-center justify-between border-t border-(--fnx-hairline) pt-2.5">
-                        <button
-                           type="button"
-                           onClick={() => {
-                              hudIpc({ type: 'OPEN_DOWNLOADS_DIR' });
-                              close();
-                           }}
-                           className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[7px] px-2 text-[12px] font-medium text-(--fnx-secondary) transition-colors hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
-                        >
-                           <FolderOpen className="size-3.5 text-(--fnx-muted)" />
-                           <span>{translate(zh, 'downloads.open_folder')}</span>
-                        </button>
-                        <button
-                           type="button"
-                           onClick={() => {
-                              hudIpc({
-                                 type: 'NEW_TAB',
-                                 url: 'fynexo://downloads',
-                              });
-                              close();
-                           }}
-                           className="inline-flex h-7 cursor-pointer items-center justify-center rounded-[7px] border border-(--fnx-hairline) bg-(--fnx-bg)/85 px-2.5 text-[11.5px] font-medium text-(--fnx-fg) transition-colors hover:border-(--fnx-hairline-hover) hover:bg-(--fnx-hover)"
-                        >
-                           {translate(zh, 'hud.popovers.all')}
-                        </button>
-                     </div>
-                  </PopoverShell>
-               );
-            })()}
-
          {/* 5. Extensions Popover */}
          {activePopover === 'extensions' && (
             <PopoverShell
@@ -300,7 +82,7 @@ export const ToolPopovers: React.FC<{
                            });
                            close();
                         }}
-                        className="inline-flex h-7 cursor-pointer items-center rounded-[7px] border border-(--fnx-hairline) bg-(--fnx-bg)/85 px-2 text-[11.5px] font-medium text-(--fnx-fg) transition-colors hover:border-(--fnx-hairline-hover) hover:bg-(--fnx-hover)"
+                        className="inline-flex h-7 cursor-pointer items-center rounded-lg border border-(--fnx-hairline) bg-(--fnx-bg)/85 px-2 text-[11.5px] font-medium text-(--fnx-fg) transition-colors hover:border-(--fnx-hairline-hover) hover:bg-(--fnx-hover)"
                      >
                         {translate(zh, 'hud.popovers.manage')}
                      </button>
@@ -318,7 +100,7 @@ export const ToolPopovers: React.FC<{
                      {(boot.chrome_extensions ?? []).map((ext) => (
                         <div
                            key={ext.id}
-                           className="flex items-center justify-between gap-2 rounded-[8px] border border-(--fnx-hairline) bg-(--fnx-bg)/85 px-2.5 py-2"
+                           className="flex items-center justify-between gap-2 rounded-lg border border-(--fnx-hairline) bg-(--fnx-bg)/85 px-2.5 py-2"
                         >
                            <button
                               type="button"
@@ -442,7 +224,7 @@ export const ToolPopovers: React.FC<{
 
                {perfStats ? (
                   <>
-                     <div className="grid grid-cols-3 gap-1.5 rounded-[8px] border border-(--fnx-hairline) bg-(--fnx-bg)/85 p-2.5 font-mono">
+                     <div className="grid grid-cols-3 gap-1.5 rounded-lg border border-(--fnx-hairline) bg-(--fnx-bg)/85 p-2.5 font-mono">
                         <div>
                            <div className="text-[10px] text-(--fnx-muted)">
                               {translate(zh, 'hud.popovers.total_ram')}
@@ -473,7 +255,9 @@ export const ToolPopovers: React.FC<{
                      <div className="space-y-1 font-mono text-[11.5px]">
                         {hostRam != null && (
                            <div className="flex justify-between text-(--fnx-secondary)">
-                              <span>{translate(zh, 'hud.taskmgr.role_host')}</span>
+                              <span>
+                                 {translate(zh, 'hud.taskmgr.role_host')}
+                              </span>
                               <span>{Math.round(hostRam)} MB</span>
                            </div>
                         )}
@@ -481,30 +265,51 @@ export const ToolPopovers: React.FC<{
                            <>
                               <div className="flex justify-between text-(--fnx-secondary)">
                                  <span>
-                                    {translate(zh, 'hud.taskmgr.role_renderers')}
+                                    {translate(
+                                       zh,
+                                       'hud.taskmgr.role_renderers',
+                                    )}
                                  </span>
-                                 <span>{Math.round(perfStats.renderer_mb ?? 0)} MB</span>
+                                 <span>
+                                    {Math.round(perfStats.renderer_mb ?? 0)} MB
+                                 </span>
                               </div>
                               {(perfStats.gpu_mb ?? 0) > 0 && (
                                  <div className="flex justify-between text-(--fnx-muted)">
-                                    <span>{translate(zh, 'hud.taskmgr.role_gpu')}</span>
-                                    <span>{Math.round(perfStats.gpu_mb ?? 0)} MB</span>
+                                    <span>
+                                       {translate(zh, 'hud.taskmgr.role_gpu')}
+                                    </span>
+                                    <span>
+                                       {Math.round(perfStats.gpu_mb ?? 0)} MB
+                                    </span>
                                  </div>
                               )}
                               {(perfStats.browser_mb ?? 0) > 0 && (
                                  <div className="flex justify-between text-(--fnx-muted)">
                                     <span>
-                                       {translate(zh, 'hud.taskmgr.role_browser')}
+                                       {translate(
+                                          zh,
+                                          'hud.taskmgr.role_browser',
+                                       )}
                                     </span>
-                                    <span>{Math.round(perfStats.browser_mb ?? 0)} MB</span>
+                                    <span>
+                                       {Math.round(perfStats.browser_mb ?? 0)}{' '}
+                                       MB
+                                    </span>
                                  </div>
                               )}
                               {(perfStats.utility_mb ?? 0) > 0 && (
                                  <div className="flex justify-between text-(--fnx-muted)">
                                     <span>
-                                       {translate(zh, 'hud.taskmgr.role_utility')}
+                                       {translate(
+                                          zh,
+                                          'hud.taskmgr.role_utility',
+                                       )}
                                     </span>
-                                    <span>{Math.round(perfStats.utility_mb ?? 0)} MB</span>
+                                    <span>
+                                       {Math.round(perfStats.utility_mb ?? 0)}{' '}
+                                       MB
+                                    </span>
                                  </div>
                               )}
                            </>
@@ -596,7 +401,10 @@ export const ToolPopovers: React.FC<{
                                           'hud.taskmgr.sleep_tab',
                                        )}
                                        onClick={() =>
-                                          hudIpc({ type: 'SLEEP_TAB', id: t.id })
+                                          hudIpc({
+                                             type: 'SLEEP_TAB',
+                                             id: t.id,
+                                          })
                                        }
                                        className="shrink-0 cursor-pointer rounded p-1 text-(--fnx-muted) hover:bg-(--fnx-surface) hover:text-(--fnx-fg)"
                                     >
@@ -611,7 +419,10 @@ export const ToolPopovers: React.FC<{
                                           'hud.popovers.close_tab',
                                        )}
                                        onClick={() =>
-                                          hudIpc({ type: 'CLOSE_TAB', id: t.id })
+                                          hudIpc({
+                                             type: 'CLOSE_TAB',
+                                             id: t.id,
+                                          })
                                        }
                                        className="shrink-0 cursor-pointer rounded p-1 text-(--fnx-muted) hover:bg-(--fnx-danger)/15 hover:text-(--fnx-danger)"
                                     >
