@@ -118,7 +118,7 @@ for (const jsFile of [...jsTargets, ...walkFiles(path.join('ui', 'src'), /\.(ts|
 
 // React UI bundle verification (ui/dist/*.html)
 const reactBundleErrors = [];
-const reactPages = ['downloads', 'bookmarks', 'history', 'newtab', 'settings', 'blocked', 'hud'];
+const reactPages = ['downloads', 'bookmarks', 'history', 'notes', 'newtab', 'settings', 'blocked', 'hud'];
 for (const page of reactPages) {
   const distPath = path.join('ui', 'dist', `${page}.html`);
   if (!fs.existsSync(distPath)) {

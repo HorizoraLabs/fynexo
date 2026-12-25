@@ -271,6 +271,7 @@ fn is_hud_allowed_command(cmd: &str) -> bool {
             | "TOGGLE_CHROME_EXT"
             | "PIN_CHROME_EXT"
             | "SWITCH_TAB"
+            | "REORDER_TAB"
             | "TOGGLE_PIN_TAB"
             | "TOGGLE_BACKGROUND_PLAY"
             | "TOGGLE_MUTE_TAB"
@@ -294,6 +295,7 @@ fn is_hud_allowed_command(cmd: &str) -> bool {
             | "TOGGLE_FULLSCREEN"
             | "SET_ZOOM"
             | "TOGGLE_BOOKMARK"
+            | "ADD_BOOKMARK"
             | "REORDER_BOOKMARK"
             | "EDIT_BOOKMARK"
             | "SET_BOOKMARK_FOLDER"
@@ -305,6 +307,9 @@ fn is_hud_allowed_command(cmd: &str) -> bool {
             | "TOGGLE_READING_LIST_READ"
             | "REMOVE_READING_LIST"
             | "CLEAR_READ_READING_LIST"
+            | "UPSERT_NOTE"
+            | "DELETE_NOTE"
+            | "TOGGLE_PIN_NOTE"
             | "BOSS_KEY_TOGGLE"
             | "OPEN_LINK_PEEK"
             | "SET_SELECTION_TRANSLATE_LANG"
@@ -333,6 +338,8 @@ fn is_hud_allowed_command(cmd: &str) -> bool {
             | "CLOSE_TAB_GROUP"
             | "TOGGLE_SPLIT_VIEW"
             | "SET_SPLIT_TAB"
+            | "SPLIT_DROP_TAB"
+            | "REMOVE_SPLIT_TAB"
             | "SET_SPLIT_RATIO"
             | "SWAP_SPLIT_PANES"
             | "CLOSE_SPLIT_VIEW"
@@ -378,6 +385,7 @@ fn is_hud_allowed_command(cmd: &str) -> bool {
             | "GET_LAN_IP"
             | "SYNC_NAV_STATE"
             | "RELOAD"
+            | "STOP_LOADING"
             | "HARD_RELOAD"
             | "CAPTURE_VIEWPORT_SCREENSHOT"
             | "OPEN_DEVTOOLS"
@@ -492,6 +500,7 @@ fn is_exact_internal_target(lower: &str) -> bool {
         "fynexo://history",
         "fynexo://bookmarks",
         "fynexo://downloads",
+        "fynexo://notes",
         "fynexo://blocked",
     ] {
         if let Some(rest) = lower.strip_prefix(prefix) {
@@ -609,6 +618,7 @@ pub fn resolve_internal_route(host: &str, path: &str) -> Option<&'static str> {
         "history" => Some("history"),
         "bookmarks" => Some("bookmarks"),
         "downloads" => Some("downloads"),
+        "notes" => Some("notes"),
         "blocked" => Some("blocked"),
         "" | "newtab" => Some("newtab"),
         "hud" => Some("hud"),

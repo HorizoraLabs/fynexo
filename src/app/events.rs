@@ -22,6 +22,7 @@ pub enum UserEvent {
         inset: HudInsetLogical,
         regions: Vec<HudRegionRectLogical>,
         has_overlay: bool,
+        frame_radius: f64,
     },
     ContentAction {
         win_id: usize,
@@ -49,7 +50,17 @@ pub enum UserEvent {
     },
     NewWindow { url: Option<String>, incognito: bool, container: Option<String> },
     ListOtherWindows { win_id: usize },
-    MoveTabToWindow { from_win_id: usize, tab_id: usize, to_win_id: usize },
+    MoveTabToWindow {
+        from_win_id: usize,
+        tab_id: usize,
+        to_win_id: usize,
+        insert_frac: Option<f64>,
+    },
+    DetachOrMoveTab {
+        from_win_id: usize,
+        tab_id: usize,
+        allow_cross_window: bool,
+    },
     SleepTab { win_id: usize, tab_id: usize },
     Navigate { win_id: usize, url: String },
     SwitchTab { win_id: usize, id: usize, url: String },
@@ -146,8 +157,19 @@ pub enum UserEvent {
         win_id: usize,
         tab_id: Option<usize>,
     },
+    SplitDropTab {
+        win_id: usize,
+        source_tab_id: usize,
+        target_tab_id: usize,
+        side: String,
+    },
+    RemoveSplitTab {
+        win_id: usize,
+        tab_id: usize,
+    },
     SetSplitRatio {
         win_id: usize,
+        node_id: Option<u32>,
         ratio: f64,
     },
     SwapSplitPanes(usize),
@@ -292,9 +314,15 @@ pub enum UserEvent {
     GoBack(usize),
     GoForward(usize),
     Reload(usize),
+    StopLoading(usize),
     HardReload {
         win_id: usize,
         clear_site_data: bool,
+    },
+    TabAudioStateChanged {
+        win_id: usize,
+        tab_id: usize,
+        playing: bool,
     },
     CaptureViewportScreenshot(usize),
     ReloadTab { win_id: usize, id: usize },

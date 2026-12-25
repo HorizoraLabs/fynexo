@@ -5,6 +5,7 @@
 //! via `ICoreWebView2::CallDevToolsProtocolMethod("Target.getTargetInfo", "{}")`, and hosts
 //! Chromium's official DevTools frontend inside an isolated child WebView docked right or bottom.
 
+#[cfg(target_os = "windows")]
 use std::error::Error;
 
 #[cfg(target_os = "windows")]
@@ -359,10 +360,4 @@ pub fn build_docked_devtools_webview(
     enable_clip_siblings(&wv);
     sync_webview_bounds_rect(&wv, bounds);
     Ok(wv)
-}
-
-#[cfg(not(target_os = "windows"))]
-#[allow(dead_code)]
-pub fn _noop_non_windows() -> Result<(), Box<dyn Error>> {
-    Ok(())
 }

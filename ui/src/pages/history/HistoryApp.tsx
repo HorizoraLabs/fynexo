@@ -1,21 +1,27 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+   Bookmark,
+   Calendar,
+   CalendarDays,
    CheckSquare,
    Clock,
-   ExternalLink,
+   History,
    RotateCcw,
-   Search,
    Sparkles,
    Square,
-   Star,
    Trash2,
    X,
 } from 'lucide-react';
-import { Button, Input, ToastBanner, useToast } from '@/components/Primitives';
+import { Button, ToastBanner, useToast } from '@/components/Primitives';
+import {
+   InternalPageShell,
+   type InternalNavItem,
+} from '@/components/InternalPageShell';
 import { SiteEmblem } from '@/components/SiteEmblem';
 import {
    currentEngineObj,
    fillQueryTemplate,
+   formatDisplayAddress,
    formatHost,
    getBootPayload,
    getPlatform,
@@ -34,7 +40,12 @@ import type {
 } from '@/lib/types';
 import { translate } from '@/lib/i18n';
 
-type TimeRange = 'all' | 'today' | 'yesterday' | 'week' | 'month';
+type TimeRange = 'all' | 'today' | 'yesterday' | 'week' | 'closed';
+
+interface ClosedTabEntry {
+   url: string;
+   title?: string;
+}
 
 function startOfDaySec(daysAgo = 0): number {
    const d = new Date();
@@ -46,16 +57,27 @@ function startOfDaySec(daysAgo = 0): number {
 function dayGroupKey(ts: number, zh: boolean): string {
    const today = startOfDaySec(0);
    const yesterday = startOfDaySec(1);
-   if (ts >= today) return translate(zh, 'history.today');
-   if (ts >= yesterday) return translate(zh, 'history.yesterday');
    const d = new Date(ts * 1000);
-   return d.toLocaleDateString(zh ? 'zh-CN' : 'en-US', {
-      year:
-         d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric',
-      month: 'long',
+   const fullDate = d.toLocaleDateString(zh ? 'zh-CN' : 'en-US', {
+      weekday: 'long',
+      month: 'short',
       day: 'numeric',
-      weekday: 'short',
    });
+   if (ts >= today) {
+      return zh ? `今天 — ${fullDate}` : `TODAY — ${fullDate.toUpperCase()}`;
+   }
+   if (ts >= yesterday) {
+      return zh ? `昨天 — ${fullDate}` : `YESTERDAY — ${fullDate.toUpperCase()}`;
+   }
+   const sameYear = d.getFullYear() === new Date().getFullYear();
+   return d
+      .toLocaleDateString(zh ? 'zh-CN' : 'en-US', {
+         year: sameYear ? undefined : 'numeric',
+         weekday: 'short',
+         month: 'short',
+         day: 'numeric',
+      })
+      .toUpperCase();
 }
 
 function formatClock(ts: number): string {
@@ -64,8 +86,8 @@ function formatClock(ts: number): string {
 }
 
 export const HistoryApp: React.FC = () => {
-   const initial = useMemo(() => getBootPayload(), []);
    const isMobile = getPlatform() === 'mobile';
+   const initial = useMemo(() => getBootPayload(), []);
    const [config, setConfig] = useState<AppConfig>(initial.config || {});
    const [styles, setStyles] = useState<ComponentStyles>(initial.styles || {});
    const [activeTheme, setActiveTheme] = useState<ThemeColors>(
@@ -80,6 +102,12 @@ export const HistoryApp: React.FC = () => {
    const [recentSearches, setRecentSearches] = useState<string[]>(
       Array.isArray(initial.recent_searches) ? initial.recent_searches : [],
    );
+   const [closedTabs, setClosedTabs] = useState<ClosedTabEntry[]>(() => {
+      const raw = (
+         initial as BootPayload & { tabs?: { closed_tabs?: ClosedTabEntry[] } }
+      ).tabs?.closed_tabs;
+      return Array.isArray(raw) ? raw : [];
+   });
 
    const [query, setQuery] = useState('');
    const [range, setRange] = useState<TimeRange>('all');
@@ -108,6 +136,12 @@ export const HistoryApp: React.FC = () => {
          if (Array.isArray(payload.bookmarks)) setBookmarks(payload.bookmarks);
          if (Array.isArray(payload.recent_searches))
             setRecentSearches(payload.recent_searches);
+         const nextClosed = (
+            payload as BootPayload & {
+               tabs?: { closed_tabs?: ClosedTabEntry[] };
+            }
+         ).tabs?.closed_tabs;
+         if (Array.isArray(nextClosed)) setClosedTabs(nextClosed);
       };
       const onKeyDown = (e: KeyboardEvent) => {
          const tag = (e.target as HTMLElement | null)?.tagName || '';
@@ -138,19 +172,39 @@ export const HistoryApp: React.FC = () => {
       [bookmarks],
    );
 
+   const counts = useMemo(() => {
+      const today = startOfDaySec(0);
+      const yesterday = startOfDaySec(1);
+      const week = startOfDaySec(7);
+      let todayN = 0;
+      let yesterdayN = 0;
+      let weekN = 0;
+      for (const item of historyItems) {
+         const ts = Number(item.visited_at) || 0;
+         if (ts >= today) todayN++;
+         else if (ts >= yesterday) yesterdayN++;
+         if (ts >= week) weekN++;
+      }
+      return {
+         all: historyItems.length,
+         today: todayN,
+         yesterday: yesterdayN,
+         week: weekN,
+         closed: closedTabs.length,
+      };
+   }, [historyItems, closedTabs.length]);
+
    const filtered = useMemo(() => {
       const q = query.trim().toLowerCase();
       const today = startOfDaySec(0);
       const yesterday = startOfDaySec(1);
       const week = startOfDaySec(7);
-      const month = startOfDaySec(30);
       return historyItems.filter((item) => {
          const ts = Number(item.visited_at) || 0;
          if (range === 'today' && ts < today) return false;
          if (range === 'yesterday' && (ts < yesterday || ts >= today))
             return false;
          if (range === 'week' && ts < week) return false;
-         if (range === 'month' && ts < month) return false;
          if (!q) return true;
          return (
             String(item.title || '')
@@ -162,6 +216,20 @@ export const HistoryApp: React.FC = () => {
          );
       });
    }, [historyItems, query, range]);
+
+   const filteredClosed = useMemo(() => {
+      const q = query.trim().toLowerCase();
+      if (!q) return closedTabs;
+      return closedTabs.filter(
+         (ct) =>
+            String(ct.title || '')
+               .toLowerCase()
+               .includes(q) ||
+            String(ct.url || '')
+               .toLowerCase()
+               .includes(q),
+      );
+   }, [closedTabs, query]);
 
    const visibleItems = useMemo(
       () => filtered.slice(0, limit),
@@ -205,9 +273,7 @@ export const HistoryApp: React.FC = () => {
       sendIpc({ type: 'DELETE_HISTORY_BATCH', urls });
       setSelected(new Set());
       setSelectMode(false);
-      showToast(
-         translate(zh, 'history.removed_items', { v0: urls.length }),
-      );
+      showToast(translate(zh, 'history.removed_items', { v0: urls.length }));
    };
 
    const runSearch = (sq: string) => {
@@ -218,372 +284,443 @@ export const HistoryApp: React.FC = () => {
       });
    };
 
+   const navItems: InternalNavItem[] = [
+      {
+         id: 'all',
+         label: zh ? '全部历史' : 'All History',
+         icon: <History className="size-3.5" />,
+         count: counts.all,
+      },
+      {
+         id: 'today',
+         label: translate(zh, 'history.today'),
+         icon: <Clock className="size-3.5" />,
+         count: counts.today,
+      },
+      {
+         id: 'yesterday',
+         label: translate(zh, 'history.yesterday'),
+         icon: <Calendar className="size-3.5" />,
+         count: counts.yesterday,
+      },
+      {
+         id: 'week',
+         label: translate(zh, 'history.7_days'),
+         icon: <CalendarDays className="size-3.5" />,
+         count: counts.week,
+      },
+      {
+         id: 'closed',
+         label: translate(zh, 'history.reopen_closed'),
+         icon: <RotateCcw className="size-3.5" />,
+         count: counts.closed,
+         dividerBefore: true,
+      },
+   ];
+
    return (
-      <div
-         data-fnx="history-page"
-         className="fnx-anim-rise mx-auto flex min-h-dvh w-full max-w-[960px] flex-col gap-5 px-4 py-7 sm:px-6"
-      >
-         {/* Header */}
-         <header className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-               <div className="flex h-9 w-9 items-center justify-center rounded-[var(--r-md)] border border-(--fnx-hairline) bg-(--fnx-surface) text-(--fnx-accent)">
-                  <Clock className="h-[18px] w-[18px]" />
-               </div>
-               <div>
-                  <div className="flex items-center gap-2">
-                     <h1 className="text-[var(--t-xl)] font-semibold tracking-tight text-(--fnx-fg)">
-                        {translate(zh, 'history.history')}
-                     </h1>
-                     <span className="rounded-full border border-(--fnx-hairline) bg-(--fnx-surface) px-2 py-0.5 font-mono text-[var(--t-2xs)] text-(--fnx-muted)">
-                        {historyItems.length}
-                     </span>
-                  </div>
-                  <p className="text-[var(--t-xs)] text-(--fnx-muted)">
-                     {translate(zh, 'history.search_visited_pages_by_date_re_run_search')}
+      <>
+         <InternalPageShell
+            pageId="history-page"
+            mobileTitle={translate(zh, 'history.history')}
+            searchPlaceholder={translate(zh, 'history.search_history')}
+            searchValue={query}
+            onSearchChange={setQuery}
+            searchRef={searchRef}
+            navItems={navItems}
+            activeNavId={range}
+            onSelectNav={(id) => {
+               setRange(id as TimeRange);
+               setLimit(120);
+               setSelectMode(false);
+            }}
+         >
+            {/* Header */}
+            <header className="flex flex-wrap items-start justify-between gap-4 border-b border-(--fnx-hairline) pb-5">
+               <div className="min-w-0 flex-1">
+                  <h1 className="text-[21px] font-semibold tracking-[-0.02em] text-(--fnx-fg)">
+                     {range === 'closed'
+                        ? translate(zh, 'history.reopen_closed')
+                        : translate(zh, 'history.history')}
+                  </h1>
+                  <p className="mt-1 text-[13px] text-(--fnx-muted)">
+                     {range === 'closed'
+                        ? isMobile
+                           ? zh
+                              ? '点击任意条目即可重新打开最近关闭的标签页。'
+                              : 'Tap any entry to reopen a recently closed tab.'
+                           : zh
+                             ? '点击任意条目即可重新打开最近关闭的标签页（Ctrl+Shift+T）。'
+                             : 'Click any entry to reopen a recently closed tab (Ctrl+Shift+T).'
+                        : isMobile
+                          ? zh
+                             ? '按时间线浏览访问记录，可随时按关键词筛选。'
+                             : 'Chronological browsing timeline with instant search.'
+                          : zh
+                            ? '按时间线浏览访问记录，也可随时按 Ctrl+K 全局检索。'
+                            : 'Chronological browsing timeline. Search any visited page directly via Ctrl+K.'}
                   </p>
                </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-               <Button onClick={() => sendIpc({ type: 'REOPEN_CLOSED_TAB' })}>
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  <span>{translate(zh, 'history.reopen_closed')}</span>
-               </Button>
-               <Button
-                  disabled={historyItems.length < 2}
-                  onClick={() => sendIpc({ type: 'DEDUPLICATE_HISTORY' })}
-               >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>{translate(zh, 'history.deduplicate')}</span>
-               </Button>
-               <Button
-                  active={selectMode}
-                  disabled={filtered.length === 0}
-                  onClick={() => {
-                     setSelectMode((v) => !v);
-                     setSelected(new Set());
-                  }}
-               >
-                  <CheckSquare className="h-3.5 w-3.5" />
-                  <span>{translate(zh, 'history.select')}</span>
-               </Button>
-               <Button
-                  variant={clearArmed ? 'danger' : 'default'}
-                  disabled={historyItems.length === 0}
-                  onClick={() => {
-                     if (!clearArmed) {
-                        setClearArmed(true);
-                        return;
-                     }
-                     setClearArmed(false);
-                     sendIpc({ type: 'CLEAR_HISTORY' });
-                     showToast(
-                        translate(zh, 'history.browsing_history_cleared'),
-                     );
-                  }}
-               >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>
-                     {clearArmed
-                        ? translate(zh, 'history.confirm_clear')
-                        : translate(zh, 'history.clear_all')}
-                  </span>
-               </Button>
-            </div>
-         </header>
-
-         {/* Filters & Search */}
-         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-wrap items-center gap-1.5">
-               {(
-                  [
-                     ['all', translate(zh, 'history.all')],
-                     ['today', translate(zh, 'history.today')],
-                     ['yesterday', translate(zh, 'history.yesterday')],
-                     ['week', translate(zh, 'history.7_days')],
-                     ['month', translate(zh, 'history.30_days')],
-                  ] as const
-               ).map(([key, label]) => (
-                  <Button
-                     key={key}
-                     size="sm"
-                     active={range === key}
-                     onClick={() => {
-                        setRange(key);
-                        setLimit(120);
-                     }}
-                  >
-                     {label}
-                  </Button>
-               ))}
-            </div>
-            <div className="relative w-full sm:w-72">
-               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-(--fnx-muted)" />
-               <Input
-                  ref={searchRef}
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder={translate(zh, 'history.search_history')}
-                  className="pl-8.5 pr-7"
-               />
-               {query && (
-                  <button
-                     type="button"
-                     onClick={() => setQuery('')}
-                     aria-label={translate(zh, 'history.clear_search')}
-                     className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-(--fnx-muted) hover:text-(--fnx-fg) cursor-pointer"
-                  >
-                     <X className="h-3.5 w-3.5" />
-                  </button>
-               )}
-            </div>
-         </div>
-
-         {/* Batch Action Bar */}
-         {selectMode && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-md)] border border-(--fnx-accent)/40 bg-[var(--fnx-accent-soft)] px-3.5 py-2">
-               <span className="text-[var(--t-xs)] font-medium text-(--fnx-fg)">
-                  {translate(zh, 'history.selected', { v0: selected.size })}
-               </span>
-               <div className="flex items-center gap-2">
-                  <Button
-                     size="sm"
-                     onClick={() => {
-                        if (allVisibleSelected) setSelected(new Set());
-                        else setSelected(new Set(visibleUniqueUrls));
-                     }}
-                  >
-                     {allVisibleSelected
-                        ? translate(zh, 'history.deselect_all')
-                        : translate(zh, 'history.select_visible')}
-                  </Button>
-                  <Button
-                     size="sm"
-                     variant="danger"
-                     disabled={selected.size === 0}
-                     onClick={handleBatchDelete}
-                  >
-                     <Trash2 className="h-3.5 w-3.5" />
-                     <span>{translate(zh, 'history.delete_selected')}</span>
-                  </Button>
-               </div>
-            </div>
-         )}
-
-         {/* Recent Searches */}
-         {recentSearches.length > 0 && !query && (
-            <section
-               data-fnx="history-searches"
-               className="rounded-(--r-lg) border border-(--fnx-hairline) bg-(--fnx-panel) p-3.5"
-            >
-               <div className="mb-2 flex items-center justify-between">
-                  <span className="text-[var(--t-xs)] font-semibold text-(--fnx-secondary)">
-                     {translate(zh, 'history.recent_searches')}
-                  </span>
-                  <Button
-                     size="sm"
-                     variant="ghost"
-                     onClick={() => sendIpc({ type: 'CLEAR_SEARCHES' })}
-                  >
-                     {translate(zh, 'history.clear')}
-                  </Button>
-               </div>
-               <div className="flex flex-wrap gap-1.5">
-                  {recentSearches.map((sq) => (
-                     <div
-                        key={sq}
-                        className="inline-flex items-center gap-1 rounded-full border border-(--fnx-hairline) bg-(--fnx-surface) pl-2.5 pr-1 py-1 text-[var(--t-xs)] text-(--fnx-secondary) hover:border-(--fnx-hairline-hover)"
-                     >
-                        <button
-                           type="button"
-                           onClick={() => runSearch(sq)}
-                           className="hover:text-(--fnx-fg) cursor-pointer"
-                        >
-                           {sq}
-                        </button>
-                        <button
-                           type="button"
-                           aria-label={translate(zh, 'history.remove_search')}
-                           onClick={() =>
-                              sendIpc({ type: 'REMOVE_SEARCH', query: sq })
-                           }
-                           className="rounded-full p-0.5 text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg) cursor-pointer"
-                        >
-                           <X className="h-3 w-3" />
-                        </button>
-                     </div>
-                  ))}
-               </div>
-            </section>
-         )}
-
-         {/* Date-grouped History List */}
-         <div data-fnx="history-list" className="flex flex-col gap-5">
-            {grouped.length === 0 ? (
-               <div className="flex flex-col items-center justify-center rounded-(--r-lg) border border-dashed border-(--fnx-hairline) bg-(--fnx-surface)/50 px-6 py-14 text-center">
-                  <Clock className="mb-3 h-7 w-7 text-(--fnx-muted) opacity-60" />
-                  <div className="text-[var(--t-md)] font-medium text-(--fnx-fg)">
-                     {query
-                        ? translate(zh, 'history.no_matching_history_entries')
-                        : translate(zh, 'history.no_browsing_history_yet')}
-                  </div>
-               </div>
-            ) : (
-               grouped.map(([dayLabel, items]) => (
-                  <section key={dayLabel} className="flex flex-col gap-1.5">
-                     <div className="flex items-center justify-between px-1">
-                        <h2 className="text-[var(--t-xs)] font-semibold text-(--fnx-secondary)">
-                           {dayLabel}
-                           <span className="ml-2 font-mono font-normal text-(--fnx-muted)">
-                              {items.length}
-                           </span>
-                        </h2>
+               <div className="flex shrink-0 flex-wrap items-center gap-2 pt-0.5">
+                  {range !== 'closed' && (
+                     <>
                         <Button
                            size="sm"
                            variant="ghost"
+                           disabled={historyItems.length < 2}
+                           title={translate(zh, 'history.deduplicate')}
+                           onClick={() =>
+                              sendIpc({ type: 'DEDUPLICATE_HISTORY' })
+                           }
+                        >
+                           <Sparkles className="size-3.5" />
+                           <span>{translate(zh, 'history.deduplicate')}</span>
+                        </Button>
+                        <Button
+                           size="sm"
+                           variant="ghost"
+                           active={selectMode}
+                           disabled={filtered.length === 0}
                            onClick={() => {
-                              sendIpc({
-                                 type: 'DELETE_HISTORY_BATCH',
-                                 urls: items.map((i) => i.url),
-                              });
+                              setSelectMode((v) => !v);
+                              setSelected(new Set());
+                           }}
+                        >
+                           <CheckSquare className="size-3.5" />
+                           <span>{translate(zh, 'history.select')}</span>
+                        </Button>
+                        <Button
+                           size="sm"
+                           variant="danger"
+                           disabled={historyItems.length === 0}
+                           onClick={() => {
+                              if (!clearArmed) {
+                                 setClearArmed(true);
+                                 return;
+                              }
+                              setClearArmed(false);
+                              sendIpc({ type: 'CLEAR_HISTORY' });
                               showToast(
-                                 translate(zh, 'history.cleared', { v0: dayLabel }),
+                                 translate(
+                                    zh,
+                                    'history.browsing_history_cleared',
+                                 ),
                               );
                            }}
                         >
-                           <Trash2 className="h-3 w-3" />
-                           <span>{translate(zh, 'history.clear_day')}</span>
+                           <Trash2 className="size-3.5" />
+                           <span>
+                              {clearArmed
+                                 ? translate(zh, 'history.confirm_clear')
+                                 : zh
+                                   ? '清空浏览记录'
+                                   : 'Clear Browsing Data'}
+                           </span>
                         </Button>
-                     </div>
+                     </>
+                  )}
+               </div>
+            </header>
 
-                     <div className="overflow-hidden rounded-(--r-lg) border border-(--fnx-hairline) bg-(--fnx-panel) divide-y divide-[var(--fnx-divider)]">
-                        {items.map((h, idx) => {
-                           const isSel = selected.has(h.url);
-                           const isBm = bookmarkedUrls.has(h.url);
-                           return (
-                              <div
-                                 key={`${h.url}-${h.visited_at}-${idx}`}
-                                 onClick={() => {
-                                    if (selectMode) toggleSelected(h.url);
-                                    else
-                                       sendIpc({
-                                          type: 'NAVIGATE',
-                                          url: h.url,
-                                       });
-                                 }}
-                                 className={`group flex items-center justify-between gap-3 px-3.5 py-2.5 transition-colors hover:bg-(--fnx-hover) cursor-pointer ${
-                                    isSel ? 'bg-[var(--fnx-accent-soft)]' : ''
-                                 }`}
-                              >
-                                 <div className="flex min-w-0 flex-1 items-center gap-3">
-                                    {selectMode && (
-                                       <span className="text-(--fnx-accent)">
-                                          {isSel ? (
-                                             <CheckSquare className="h-4 w-4" />
-                                          ) : (
-                                             <Square className="h-4 w-4 text-(--fnx-muted)" />
-                                          )}
-                                       </span>
-                                    )}
-                                    <span className="w-11 shrink-0 font-mono text-[var(--t-2xs)] text-(--fnx-muted)">
-                                       {formatClock(Number(h.visited_at) || 0)}
-                                    </span>
-                                    <SiteEmblem
-                                       url={h.url}
-                                       title={h.title}
-                                       incognito={!!config.incognito}
-                                       size="sm"
-                                    />
-                                    <div className="min-w-0 flex-1">
-                                       <div className="truncate text-[var(--t-sm)] font-medium text-(--fnx-fg)">
-                                          {h.title || formatHost(h.url)}
-                                       </div>
-                                       <div className="truncate text-[var(--t-xs)] text-(--fnx-muted)">
-                                          {formatHost(h.url)}
-                                       </div>
-                                    </div>
-                                 </div>
-                                 {!selectMode && (
-                                    <div
-                                       className={`flex shrink-0 items-center gap-1 transition-opacity ${
-                                          isMobile
-                                             ? 'opacity-100'
-                                             : 'opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100'
-                                       }`}
-                                       onClick={(e) => e.stopPropagation()}
-                                    >
-                                       <Button
-                                          size="sm"
-                                          variant="ghost"
-                                          title={
-                                             isBm
-                                                ? translate(zh, 'history.remove_bookmark')
-                                                : translate(zh, 'history.bookmark')
-                                          }
-                                          onClick={() =>
-                                             sendIpc({
-                                                type: 'TOGGLE_BOOKMARK',
-                                                url: h.url,
-                                                title:
-                                                   h.title || formatHost(h.url),
-                                             })
-                                          }
-                                       >
-                                          <Star
-                                             className={`h-3.5 w-3.5 ${isBm ? 'fill-[var(--fnx-warning)] text-[var(--fnx-warning)]' : ''}`}
-                                          />
-                                       </Button>
-                                       <Button
-                                          size="sm"
-                                          variant="ghost"
-                                          title={
-                                             translate(zh, 'history.open_in_new_tab')
-                                          }
-                                          onClick={() =>
-                                             sendIpc({
-                                                type: 'NEW_TAB',
-                                                url: h.url,
-                                                title: h.title || '',
-                                                background: true,
-                                             })
-                                          }
-                                       >
-                                          <ExternalLink className="h-3.5 w-3.5" />
-                                       </Button>
-                                       <Button
-                                          size="sm"
-                                          variant="ghost"
-                                          title={
-                                             translate(zh, 'history.delete_item')
-                                          }
-                                          onClick={() =>
-                                             sendIpc({
-                                                type: 'DELETE_HISTORY_ITEM',
-                                                url: h.url,
-                                             })
-                                          }
-                                       >
-                                          <Trash2 className="h-3.5 w-3.5 text-[var(--fnx-danger)]" />
-                                       </Button>
-                                    </div>
-                                 )}
-                              </div>
-                           );
-                        })}
-                     </div>
-                  </section>
-               ))
-            )}
-
-            {filtered.length > visibleItems.length && (
-               <div className="flex justify-center pt-1">
-                  <Button onClick={() => setLimit((n) => n + 150)}>
-                     {translate(zh, 'history.load_more_remaining', { v0: filtered.length - visibleItems.length })}
-                  </Button>
+            {/* Batch Action Bar */}
+            {selectMode && range !== 'closed' && (
+               <div className="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-(--fnx-accent)/45 bg-(--fnx-accent-bg)/70 px-3.5 py-2.5">
+                  <span className="text-[12.5px] font-medium text-(--fnx-fg)">
+                     {translate(zh, 'history.selected', { v0: selected.size })}
+                  </span>
+                  <div className="flex items-center gap-2">
+                     <Button
+                        size="sm"
+                        onClick={() => {
+                           if (allVisibleSelected) setSelected(new Set());
+                           else setSelected(new Set(visibleUniqueUrls));
+                        }}
+                     >
+                        {allVisibleSelected
+                           ? translate(zh, 'history.deselect_all')
+                           : translate(zh, 'history.select_visible')}
+                     </Button>
+                     <Button
+                        size="sm"
+                        variant="danger"
+                        disabled={selected.size === 0}
+                        onClick={handleBatchDelete}
+                     >
+                        <Trash2 className="size-3.5" />
+                        <span>{translate(zh, 'history.delete_selected')}</span>
+                     </Button>
+                  </div>
                </div>
             )}
-         </div>
 
+            {/* Recent Searches */}
+            {range !== 'closed' && recentSearches.length > 0 && !query && (
+               <section
+                  data-fnx="history-searches"
+                  className="mt-5 rounded-[10px] border border-(--fnx-hairline) bg-(--fnx-panel)/88 px-4 py-3"
+               >
+                  <div className="mb-2 flex items-center justify-between">
+                     <span className="text-[11px] font-semibold tracking-[0.06em] text-(--fnx-muted) uppercase">
+                        {translate(zh, 'history.recent_searches')}
+                     </span>
+                     <button
+                        type="button"
+                        onClick={() => sendIpc({ type: 'CLEAR_SEARCHES' })}
+                        className="cursor-pointer text-[11.5px] text-(--fnx-muted) hover:text-(--fnx-fg)"
+                     >
+                        {translate(zh, 'history.clear')}
+                     </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                     {recentSearches.map((sq) => (
+                        <div
+                           key={sq}
+                           className="inline-flex items-center gap-1 rounded-full border border-(--fnx-hairline) bg-(--fnx-surface) py-1 pr-1 pl-2.5 text-[12px] text-(--fnx-secondary) hover:border-(--fnx-hairline-hover)"
+                        >
+                           <button
+                              type="button"
+                              onClick={() => runSearch(sq)}
+                              className="cursor-pointer hover:text-(--fnx-fg)"
+                           >
+                              {sq}
+                           </button>
+                           <button
+                              type="button"
+                              aria-label={translate(zh, 'history.remove_search')}
+                              onClick={() =>
+                                 sendIpc({ type: 'REMOVE_SEARCH', query: sq })
+                              }
+                              className="cursor-pointer rounded-full p-0.5 text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
+                           >
+                              <X className="size-3" />
+                           </button>
+                        </div>
+                     ))}
+                  </div>
+               </section>
+            )}
+
+            {/* Recently Closed View */}
+            {range === 'closed' ? (
+               <div className="mt-5">
+                  {filteredClosed.length === 0 ? (
+                     <div className="flex flex-col items-center justify-center rounded-[10px] border border-dashed border-(--fnx-hairline) bg-(--fnx-panel)/45 px-6 py-16 text-center">
+                        <RotateCcw className="mb-3 size-7 text-(--fnx-muted) opacity-55" />
+                        <div className="text-[14px] font-medium text-(--fnx-fg)">
+                           {zh ? '暂无最近关闭的标签页' : 'No recently closed tabs'}
+                        </div>
+                     </div>
+                  ) : (
+                     <div className="overflow-hidden rounded-[10px] border border-(--fnx-hairline) bg-(--fnx-panel)/88 divide-y divide-(--fnx-hairline)">
+                        {filteredClosed.map((ct, idx) => (
+                           <button
+                              key={`${ct.url}-${idx}`}
+                              type="button"
+                              onClick={() =>
+                                 sendIpc({
+                                    type: 'REOPEN_CLOSED_TAB',
+                                    index: idx,
+                                 })
+                              }
+                              className="flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-(--fnx-elevated)/45"
+                           >
+                              <SiteEmblem
+                                 url={ct.url}
+                                 title={ct.title}
+                                 size="sm"
+                                 bare
+                              />
+                              <div className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2.5">
+                                 <span className="truncate text-[13px] font-medium text-(--fnx-fg) sm:max-w-[55%] sm:shrink-0">
+                                    {ct.title || formatHost(ct.url)}
+                                 </span>
+                                 <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-(--fnx-muted)">
+                                    {formatDisplayAddress(ct.url) || formatHost(ct.url)}
+                                 </span>
+                              </div>
+                              <RotateCcw className="size-3.5 shrink-0 text-(--fnx-muted)" />
+                           </button>
+                        ))}
+                     </div>
+                  )}
+               </div>
+            ) : (
+               /* Date-grouped Chronological Timeline */
+               <div data-fnx="history-list" className="mt-6 space-y-6">
+                  {grouped.length === 0 ? (
+                     <div className="flex flex-col items-center justify-center rounded-[10px] border border-dashed border-(--fnx-hairline) bg-(--fnx-panel)/45 px-6 py-16 text-center">
+                        <Clock className="mb-3 size-7 text-(--fnx-muted) opacity-55" />
+                        <div className="text-[14px] font-medium text-(--fnx-fg)">
+                           {query
+                              ? translate(
+                                   zh,
+                                   'history.no_matching_history_entries',
+                                )
+                              : translate(zh, 'history.no_browsing_history_yet')}
+                        </div>
+                     </div>
+                  ) : (
+                     grouped.map(([dayLabel, items]) => (
+                        <section key={dayLabel} className="space-y-2">
+                           <div className="flex items-center justify-between px-0.5">
+                              <h2 className="text-[11px] font-semibold tracking-[0.06em] text-(--fnx-muted) uppercase">
+                                 {dayLabel}
+                              </h2>
+                              <button
+                                 type="button"
+                                 onClick={() => {
+                                    sendIpc({
+                                       type: 'DELETE_HISTORY_BATCH',
+                                       urls: items.map((i) => i.url),
+                                    });
+                                    showToast(
+                                       translate(zh, 'history.cleared', {
+                                          v0: dayLabel,
+                                       }),
+                                    );
+                                 }}
+                                 className="cursor-pointer text-[11px] text-(--fnx-muted)/80 transition-colors hover:text-(--fnx-danger)"
+                              >
+                                 {translate(zh, 'history.clear_day')}
+                              </button>
+                           </div>
+
+                           <div className="overflow-hidden rounded-[10px] border border-(--fnx-hairline) bg-(--fnx-panel)/88 divide-y divide-(--fnx-hairline)">
+                              {items.map((h, idx) => {
+                                 const isSel = selected.has(h.url);
+                                 const isBm = bookmarkedUrls.has(h.url);
+                                 const hostPath =
+                                    formatDisplayAddress(h.url) ||
+                                    formatHost(h.url);
+                                 return (
+                                    <div
+                                       key={`${h.url}-${h.visited_at}-${idx}`}
+                                       onClick={() => {
+                                          if (selectMode) toggleSelected(h.url);
+                                          else
+                                             sendIpc({
+                                                type: 'NAVIGATE',
+                                                url: h.url,
+                                             });
+                                       }}
+                                       className={`group flex cursor-pointer items-center justify-between gap-3 px-4 py-2.5 transition-colors hover:bg-(--fnx-elevated)/45 ${
+                                          isSel ? 'bg-(--fnx-accent-bg)/45' : ''
+                                       }`}
+                                    >
+                                       <div className="flex min-w-0 flex-1 items-center gap-3">
+                                          {selectMode && (
+                                             <span className="shrink-0 text-(--fnx-accent)">
+                                                {isSel ? (
+                                                   <CheckSquare className="size-4" />
+                                                ) : (
+                                                   <Square className="size-4 text-(--fnx-muted)" />
+                                                )}
+                                             </span>
+                                          )}
+                                          <span className="hidden w-11 shrink-0 font-mono text-[11.5px] tabular-nums text-(--fnx-muted) sm:inline">
+                                             {formatClock(
+                                                Number(h.visited_at) || 0,
+                                             )}
+                                          </span>
+                                          <SiteEmblem
+                                             url={h.url}
+                                             title={h.title}
+                                             incognito={!!config.incognito}
+                                             size="sm"
+                                             bare
+                                          />
+                                          <div className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2.5">
+                                             <span className="truncate text-[13px] font-medium text-(--fnx-fg) sm:max-w-[60%] sm:shrink-0">
+                                                {h.title || formatHost(h.url)}
+                                             </span>
+                                             <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                                                <span className="shrink-0 font-mono text-[10.5px] tabular-nums text-(--fnx-muted)/85 sm:hidden">
+                                                   {formatClock(
+                                                      Number(h.visited_at) || 0,
+                                                   )}
+                                                </span>
+                                                <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-(--fnx-muted)">
+                                                   {hostPath}
+                                                </span>
+                                             </div>
+                                          </div>
+                                       </div>
+                                       {!selectMode && (
+                                          <div
+                                             className="flex shrink-0 items-center gap-1"
+                                             onClick={(e) => e.stopPropagation()}
+                                          >
+                                             <button
+                                                type="button"
+                                                title={
+                                                   isBm
+                                                      ? translate(
+                                                           zh,
+                                                           'history.remove_bookmark',
+                                                        )
+                                                      : translate(
+                                                           zh,
+                                                           'history.bookmark',
+                                                        )
+                                                }
+                                                onClick={() =>
+                                                   sendIpc({
+                                                      type: 'TOGGLE_BOOKMARK',
+                                                      url: h.url,
+                                                      title:
+                                                         h.title ||
+                                                         formatHost(h.url),
+                                                   })
+                                                }
+                                                className="flex size-8 cursor-pointer items-center justify-center rounded-md text-(--fnx-muted) transition-colors hover:bg-(--fnx-hover) hover:text-(--fnx-fg) sm:size-7"
+                                             >
+                                                <Bookmark
+                                                   className={`size-3.5 ${
+                                                      isBm
+                                                         ? 'fill-(--fnx-accent) text-(--fnx-accent)'
+                                                         : ''
+                                                   }`}
+                                                />
+                                             </button>
+                                             <button
+                                                type="button"
+                                                title={translate(
+                                                   zh,
+                                                   'history.delete_item',
+                                                )}
+                                                onClick={() =>
+                                                   sendIpc({
+                                                      type: 'DELETE_HISTORY_ITEM',
+                                                      url: h.url,
+                                                   })
+                                                }
+                                                className="flex size-8 cursor-pointer items-center justify-center rounded-md text-(--fnx-muted) opacity-70 transition-colors hover:bg-(--fnx-danger)/12 hover:text-(--fnx-danger) hover:opacity-100 sm:size-7"
+                                             >
+                                                <X className="size-3.5" />
+                                             </button>
+                                          </div>
+                                       )}
+                                    </div>
+                                 );
+                              })}
+                           </div>
+                        </section>
+                     ))
+                  )}
+
+                  {filtered.length > visibleItems.length && (
+                     <div className="flex justify-center pt-1">
+                        <Button onClick={() => setLimit((n) => n + 150)}>
+                           {translate(zh, 'history.load_more_remaining', {
+                              v0: filtered.length - visibleItems.length,
+                           })}
+                        </Button>
+                     </div>
+                  )}
+               </div>
+            )}
+         </InternalPageShell>
          <ToastBanner message={message} visible={visible} />
-      </div>
+      </>
    );
 };

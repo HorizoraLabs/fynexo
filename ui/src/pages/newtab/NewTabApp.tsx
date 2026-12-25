@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Plus, Shield, Trash2, X } from 'lucide-react';
 import { Button, Input, ToastBanner, useToast } from '@/components/Primitives';
 import { SiteEmblem } from '@/components/SiteEmblem';
@@ -86,8 +86,9 @@ export const NewTabApp: React.FC = () => {
       return () => window.clearTimeout(timer);
    }, []);
 
-   // Apply theme, tokens, wallpaper, and document title
-   useEffect(() => {
+   // Apply theme, tokens, wallpaper, and document title synchronously before first paint
+   // (prevents dark->light flash on Alabaster / Sand themes when opening a new tab)
+   useLayoutEffect(() => {
       applyThemeAndTokens(
          styles,
          activeTheme,
@@ -190,9 +191,11 @@ export const NewTabApp: React.FC = () => {
       showToast(translate(zh, 'newtab.shortcut_saved'));
    };
 
-   // Clock values
-   const showClock = nt.show_clock !== false;
-   const showGreeting = nt.show_greeting !== false;
+   // Optional modules (minimalist studio defaults: clock, greeting, recent history, bangs all opt-in)
+   const showClock = nt.show_clock === true;
+   const showGreeting = nt.show_greeting === true;
+   const showHistory = nt.show_history === true;
+   const showBangs = nt.show_bangs === true;
    const rawH = now.getHours();
    const use24h = nt.use_24h_clock !== false;
    const hhStr = use24h
@@ -284,7 +287,7 @@ export const NewTabApp: React.FC = () => {
       >
          <div
             data-fnx="newtab-shell"
-            className="flex max-h-full w-full max-w-[620px] flex-col gap-5"
+            className="flex max-h-full w-full max-w-[580px] flex-col gap-4"
          >
             {/* Hero: Clock + Search */}
             <section className="flex shrink-0 flex-col items-center gap-4 text-center">
@@ -355,6 +358,7 @@ export const NewTabApp: React.FC = () => {
                      zh={zh}
                      onConfigPatch={patchConfig}
                      autoFocus={!showOnboarding}
+                     showBangs={showBangs}
                   />
                </div>
             </section>
@@ -397,57 +401,71 @@ export const NewTabApp: React.FC = () => {
                </section>
             )}
 
-            {/* Shortcuts Grid */}
+            {/* Shortcuts Card Grid (flush 4x2 studio layout aligned cleanly with search bar) */}
             {nt.show_shortcuts !== false && (
                <section
                   data-fnx="newtab-shortcuts"
                   className="fnx-anim-rise fnx-stagger-2 flex flex-col gap-3"
                >
-                  <div className="flex items-center justify-between">
-                     <span className="text-[11px] font-semibold tracking-[0.04em] uppercase text-[var(--nt-dim)]">
-                        {translate(zh, 'newtab.shortcuts')}
-                     </span>
-                     <div className="-mr-2 flex items-center gap-1">
-                        <Button
-                           size="sm"
-                           variant="ghost"
-                           className={`${isMobile ? '' : 'sm:hidden'} !text-[color-mix(in_srgb,var(--nt-fg)_48%,transparent)] hover:!bg-[var(--nt-surface)] hover:!text-[var(--nt-fg)]`}
-                           active={bmEditMode}
-                           onClick={() => setBmEditMode((v) => !v)}
-                        >
-                           {bmEditMode
-                              ? translate(zh, 'newtab.done')
-                              : translate(zh, 'newtab.edit')}
-                        </Button>
-                        <Button
-                           size="sm"
-                           variant="ghost"
-                           className="!text-[color-mix(in_srgb,var(--nt-fg)_48%,transparent)] hover:!bg-[var(--nt-surface)] hover:!text-[var(--nt-fg)]"
-                           onClick={() =>
-                              sendIpc({
-                                 type: 'NAVIGATE',
-                                 url: 'fynexo://bookmarks',
-                              })
-                           }
-                        >
-                           {translate(zh, 'newtab.manage')}
-                        </Button>
-                        <Button
-                           size="sm"
-                           variant="ghost"
-                           className={
-                              addBarOpen
-                                 ? ''
-                                 : '!text-[color-mix(in_srgb,var(--nt-fg)_48%,transparent)] hover:!bg-[var(--nt-surface)] hover:!text-[var(--nt-fg)]'
-                           }
-                           active={addBarOpen}
-                           onClick={() => setAddBarOpen((v) => !v)}
-                        >
-                           <Plus className="h-3.5 w-3.5" />
-                           <span>{translate(zh, 'newtab.add')}</span>
-                        </Button>
+                  {bookmarks.length === 0 ? (
+                     <div className="rounded-[10px] border border-dashed border-[var(--nt-hairline)] py-7 text-center text-[var(--t-xs)] text-[var(--nt-faint)]">
+                        {translate(zh, 'newtab.no_shortcuts_yet_click_add_above_to_pin_yo')}
                      </div>
-                  </div>
+                  ) : (
+                     <div
+                        style={gridStyle}
+                        className={
+                           gridStyle
+                              ? 'grid gap-2.5'
+                              : 'grid grid-cols-2 gap-2.5 sm:grid-cols-4'
+                        }
+                     >
+                        {bookmarks.map((bm) => (
+                           <div
+                              key={bm.url}
+                              data-fnx="shortcut-card"
+                              onClick={() => {
+                                 if (!bmEditMode)
+                                    sendIpc({ type: 'NAVIGATE', url: bm.url });
+                              }}
+                              title={`${bm.title || formatHost(bm.url)}\n${bm.url}`}
+                              className="group relative flex min-h-[92px] cursor-pointer flex-col items-center justify-center gap-2.5 rounded-[10px] border border-[var(--nt-hairline)] bg-[color-mix(in_srgb,var(--fnx-surface)_76%,var(--fnx-bg))] px-3 py-4 transition-[background-color,border-color] duration-150 hover:border-[var(--nt-hairline-hover)] hover:bg-[color-mix(in_srgb,var(--fnx-panel)_70%,var(--fnx-surface))] select-none"
+                           >
+                              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] border border-[var(--nt-hairline)] bg-[color-mix(in_srgb,var(--fnx-bg)_72%,transparent)] transition-colors group-hover:border-[var(--nt-hairline-hover)]">
+                                 <SiteEmblem
+                                    url={bm.url}
+                                    title={bm.title}
+                                    incognito={!!config.incognito}
+                                    iconStyle={iconStyle}
+                                    size="md"
+                                    bare
+                                 />
+                              </span>
+                              <span className="w-full truncate text-center text-[12.5px] font-medium tracking-[-0.01em] text-[color-mix(in_srgb,var(--nt-fg)_92%,transparent)] group-hover:text-[var(--nt-fg)]">
+                                 {bm.title || formatHost(bm.url)}
+                              </span>
+                              <button
+                                 type="button"
+                                 aria-label={translate(zh, 'newtab.remove')}
+                                 onClick={(e) => {
+                                    e.stopPropagation();
+                                    sendIpc({
+                                       type: 'REMOVE_BOOKMARK',
+                                       url: bm.url,
+                                    });
+                                 }}
+                                 className={`absolute right-1.5 top-1.5 flex size-7 items-center justify-center rounded-full border border-[var(--nt-hairline-hover)] bg-[var(--nt-elevated)] text-[var(--nt-dim)] hover:border-[var(--fnx-danger)] hover:text-[var(--fnx-danger)] cursor-pointer transition-opacity sm:size-5 ${
+                                    bmEditMode
+                                       ? 'opacity-100'
+                                       : 'opacity-0 group-hover:opacity-100'
+                                 }`}
+                              >
+                                 <X className="h-3 w-3" />
+                              </button>
+                           </div>
+                        ))}
+                     </div>
+                  )}
 
                   {addBarOpen && (
                      <form
@@ -478,62 +496,47 @@ export const NewTabApp: React.FC = () => {
                      </form>
                   )}
 
-                  {bookmarks.length === 0 ? (
-                     <div className="rounded-(--r-lg) border border-dashed border-[var(--nt-hairline)] py-6 text-center text-[var(--t-xs)] text-[var(--nt-faint)]">
-                        {translate(zh, 'newtab.no_shortcuts_yet_click_add_above_to_pin_yo')}
-                     </div>
-                  ) : (
-                     <div
-                        style={gridStyle}
-                        className={
-                           gridStyle
-                              ? '-mx-3 grid justify-items-start gap-x-2 gap-y-2'
-                              : '-mx-3 grid grid-cols-4 justify-items-start gap-x-2 gap-y-2 sm:flex sm:flex-wrap sm:gap-x-2.5 sm:gap-y-2'
+                  {/* Understated footer controls keep search bar -> card grid rhythm spotless */}
+                  <div className="-mr-2 flex items-center justify-end gap-1 pt-0.5">
+                     <Button
+                        size="sm"
+                        variant="ghost"
+                        className={`${isMobile ? '' : 'sm:hidden'} !h-6 !px-2 !text-[11.5px] !text-[color-mix(in_srgb,var(--nt-fg)_40%,transparent)] hover:!bg-[var(--fnx-surface)] hover:!text-[var(--nt-fg)]`}
+                        active={bmEditMode}
+                        onClick={() => setBmEditMode((v) => !v)}
+                     >
+                        {bmEditMode
+                           ? translate(zh, 'newtab.done')
+                           : translate(zh, 'newtab.edit')}
+                     </Button>
+                     <Button
+                        size="sm"
+                        variant="ghost"
+                        className="!h-6 !px-2 !text-[11.5px] !text-[color-mix(in_srgb,var(--nt-fg)_40%,transparent)] hover:!bg-[var(--fnx-surface)] hover:!text-[var(--nt-fg)]"
+                        onClick={() =>
+                           sendIpc({
+                              type: 'NAVIGATE',
+                              url: 'fynexo://bookmarks',
+                           })
                         }
                      >
-                        {bookmarks.map((bm) => (
-                           <div
-                              key={bm.url}
-                              onClick={() => {
-                                 if (!bmEditMode)
-                                    sendIpc({ type: 'NAVIGATE', url: bm.url });
-                              }}
-                              title={`${bm.title || formatHost(bm.url)}\n${bm.url}`}
-                              className="group relative flex w-[72px] shrink-0 flex-col items-center gap-2 rounded-(--r-lg) px-1.5 py-2 transition-[background-color,transform] duration-150 hover:bg-[var(--nt-hover)]/60 active:scale-[0.97] cursor-pointer"
-                           >
-                              <SiteEmblem
-                                 url={bm.url}
-                                 title={bm.title}
-                                 incognito={!!config.incognito}
-                                 iconStyle={iconStyle}
-                                 size="lg"
-                                 className="transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:border-[var(--nt-hairline-hover)]"
-                              />
-                              <span className="w-full truncate text-center text-[var(--t-xs)] font-medium text-[var(--nt-dim)] group-hover:text-[var(--nt-fg)]">
-                                 {bm.title || formatHost(bm.url)}
-                              </span>
-                              <button
-                                 type="button"
-                                 aria-label={translate(zh, 'newtab.remove')}
-                                 onClick={(e) => {
-                                    e.stopPropagation();
-                                    sendIpc({
-                                       type: 'REMOVE_BOOKMARK',
-                                       url: bm.url,
-                                    });
-                                 }}
-                                 className={`absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full border border-[var(--nt-hairline-hover)] bg-[var(--nt-elevated)] text-[var(--nt-dim)] hover:border-[var(--fnx-danger)] hover:text-[var(--fnx-danger)] cursor-pointer transition-opacity ${
-                                    bmEditMode
-                                       ? 'opacity-100'
-                                       : 'opacity-0 group-hover:opacity-100'
-                                 }`}
-                              >
-                                 <X className="h-3 w-3" />
-                              </button>
-                           </div>
-                        ))}
-                     </div>
-                  )}
+                        {translate(zh, 'newtab.manage')}
+                     </Button>
+                     <Button
+                        size="sm"
+                        variant="ghost"
+                        className={
+                           addBarOpen
+                              ? '!h-6 !px-2 !text-[11.5px]'
+                              : '!h-6 !px-2 !text-[11.5px] !text-[color-mix(in_srgb,var(--nt-fg)_40%,transparent)] hover:!bg-[var(--fnx-surface)] hover:!text-[var(--nt-fg)]'
+                        }
+                        active={addBarOpen}
+                        onClick={() => setAddBarOpen((v) => !v)}
+                     >
+                        <Plus className="h-3 w-3" />
+                        <span>{translate(zh, 'newtab.add')}</span>
+                     </Button>
+                  </div>
                </section>
             )}
 
@@ -548,8 +551,8 @@ export const NewTabApp: React.FC = () => {
                onToast={showToast}
             />
 
-            {/* Recent History */}
-            {nt.show_history !== false && recentHistory.length > 0 && (
+            {/* Recent History (opt-in from Start Page settings) */}
+            {showHistory && recentHistory.length > 0 && (
                <section
                   data-fnx="newtab-history"
                   className="fnx-anim-rise fnx-stagger-3 flex min-h-0 flex-col gap-1.5"

@@ -638,6 +638,12 @@
          if (/^https?:\/\/fynexo\.localhost(?::\d+)?\/downloads/i.test(href)) {
             return 'fynexo://downloads';
          }
+         if (/^https?:\/\/fynexo\.localhost(?::\d+)?\/notes/i.test(href)) {
+            return 'fynexo://notes';
+         }
+         if (/^https?:\/\/fynexo\.localhost(?::\d+)?\/blocked/i.test(href)) {
+            return 'fynexo://blocked';
+         }
          if (/^https?:\/\/fynexo\.localhost(?::\d+)?(?:\/newtab|\/?$)/i.test(href)) {
             return 'fynexo://newtab';
          }
@@ -708,23 +714,91 @@
 
    function syncShadowThemeVars() {
       if (!hostEl) return;
-      const src =
+      const base = activeTheme || {};
+      const custom =
          styles && styles.colors && styles.colors.use_custom_colors
             ? styles.colors
-            : activeTheme || {};
+            : {};
+      const pick = (k, alt, fallback) =>
+         (custom[k] && String(custom[k]).trim()) ||
+         (alt && custom[alt] && String(custom[alt]).trim()) ||
+         (base[k] && String(base[k]).trim()) ||
+         (alt && base[alt] && String(base[alt]).trim()) ||
+         fallback;
+      const bgHex = pick('bg', null, '#0b0c10');
+      const panelHex = pick('panel', null, '#12141c');
+      const rawAccentHex = pick('accent', null, '#7c86ff');
+      const parseRgb = (hex) => {
+         const m = String(hex || '').trim().match(/^#([0-9a-f]{6})$/i);
+         if (!m) return null;
+         const n = parseInt(m[1], 16);
+         return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+      };
+      const toHex = ([r, g, b]) =>
+         '#' +
+         [r, g, b]
+            .map((v) =>
+               Math.max(0, Math.min(255, Math.round(v)))
+                  .toString(16)
+                  .padStart(2, '0'),
+            )
+            .join('');
+      const lumRgb = ([r, g, b]) => {
+         const lin = (c) => {
+            const v = c / 255;
+            return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+         };
+         return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+      };
+      const crRgb = (a, b) => {
+         const la = lumRgb(a);
+         const lb = lumRgb(b);
+         return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+      };
+      const bgRgb = parseRgb(bgHex) || [11, 12, 16];
+      const lightTheme =
+         0.2126 * bgRgb[0] + 0.7152 * bgRgb[1] + 0.0722 * bgRgb[2] > 140;
+      const clampContrast = (fgHex, bgH, minCr) => {
+         const fg = parseRgb(fgHex);
+         const bgC = parseRgb(bgH);
+         if (!fg || !bgC || crRgb(fg, bgC) >= minCr) return fgHex;
+         const target = lightTheme ? [12, 15, 24] : [238, 242, 252];
+         let lo = 0;
+         let hi = 1;
+         for (let i = 0; i < 14; i++) {
+            const mid = (lo + hi) / 2;
+            const mix = [
+               fg[0] + (target[0] - fg[0]) * mid,
+               fg[1] + (target[1] - fg[1]) * mid,
+               fg[2] + (target[2] - fg[2]) * mid,
+            ];
+            if (crRgb(mix, bgC) >= minCr) hi = mid;
+            else lo = mid;
+         }
+         return toHex([
+            fg[0] + (target[0] - fg[0]) * hi,
+            fg[1] + (target[1] - fg[1]) * hi,
+            fg[2] + (target[2] - fg[2]) * hi,
+         ]);
+      };
+      const accentHex = clampContrast(rawAccentHex, panelHex, 3.7);
+      const accentRgb = parseRgb(accentHex);
+      const onAccent =
+         accentRgb && lumRgb(accentRgb) > 0.185 ? '#0b0e17' : '#ffffff';
       const vars = {
-         '--fnx-bg': src.bg || '#0b0c10',
-         '--fnx-panel': src.panel || '#12141c',
-         '--fnx-surface': src.surface || src.panel || '#171a24',
-         '--fnx-elevated': src.elevated || '#1f2330',
-         '--fnx-border': src.border || '#262b3a',
-         '--fnx-border-hover': src.border_hover || src.borderHover || '#384056',
-         '--fnx-fg': src.fg || '#f3f4f8',
-         '--fnx-secondary': src.secondary || '#a6adbe',
-         '--fnx-muted': src.muted || '#838ca3',
-         '--fnx-hover': src.hover || '#222838',
-         '--fnx-accent': src.accent || '#7c86ff',
-         '--fnx-accent-bg': src.accent_bg || src.accentBg || '#20254b',
+         '--fnx-bg': bgHex,
+         '--fnx-panel': panelHex,
+         '--fnx-surface': pick('surface', 'panel', '#171a24'),
+         '--fnx-elevated': pick('elevated', null, '#1f2330'),
+         '--fnx-border': pick('border', null, '#262b3a'),
+         '--fnx-border-hover': pick('border_hover', 'borderHover', '#384056'),
+         '--fnx-fg': pick('fg', null, '#f3f4f8'),
+         '--fnx-secondary': pick('secondary', null, '#a6adbe'),
+         '--fnx-muted': pick('muted', null, '#838ca3'),
+         '--fnx-hover': pick('hover', null, '#222838'),
+         '--fnx-accent': accentHex,
+         '--fnx-accent-bg': pick('accent_bg', 'accentBg', '#20254b'),
+         '--fnx-on-accent': onAccent,
       };
       const keys = Object.keys(vars);
       for (let i = 0; i < keys.length; i++) {
@@ -940,6 +1014,10 @@
       }
    }
 
+   let forceDarkFilterActive = false;
+   let modalScrimEl = null;
+   let lastModalScrimRaw = 'rgba(5, 6, 10, 0.54)';
+
    function applyPageRules(forceDarkRefresh) {
       const parent = document.documentElement || document.head || document.body;
       if (!parent) return;
@@ -990,14 +1068,18 @@
          wantForceDark &&
          !document.getElementById('__fynexo_json_viewer__') &&
          (siteDm === 'on' || !isPageAlreadyDark(!!forceDarkRefresh));
+      forceDarkFilterActive = applyDarkFilter;
       if (applyDarkFilter) {
          chunks.push(
             'html:not([data-fynexo-internal]){filter:invert(0.92) hue-rotate(180deg)!important;background-color:#ffffff!important;min-height:100dvh!important;}' +
-            'html:not([data-fynexo-internal]) #__fynexo_host__,html:not([data-fynexo-internal]) #__fynexo_json_viewer__,html:not([data-fynexo-internal]) #__fynexo_dev_ruler__,html:not([data-fynexo-internal]) #__fynexo_ab_badge__,html:not([data-fynexo-internal]) #__fynexo_inline_toast__,html:not([data-fynexo-internal]) img,html:not([data-fynexo-internal]) video,html:not([data-fynexo-internal]) canvas,html:not([data-fynexo-internal]) iframe,html:not([data-fynexo-internal]) embed,html:not([data-fynexo-internal]) object,html:not([data-fynexo-internal]) svg image,html:not([data-fynexo-internal]) [data-fnx-bg-img="1"],html:not([data-fynexo-internal]) svg[data-fnx-color-svg="1"]{filter:invert(1) hue-rotate(180deg)!important;}' +
+            'html:not([data-fynexo-internal]) #__fynexo_host__,html:not([data-fynexo-internal]) #__fynexo_json_viewer__,html:not([data-fynexo-internal]) #__fynexo_dev_ruler__,html:not([data-fynexo-internal]) #__fynexo_ab_badge__,html:not([data-fynexo-internal]) #__fynexo_inline_toast__,html:not([data-fynexo-internal]) #__fynexo_split_drop_zone__,html:not([data-fynexo-internal]) img,html:not([data-fynexo-internal]) video,html:not([data-fynexo-internal]) canvas,html:not([data-fynexo-internal]) iframe,html:not([data-fynexo-internal]) embed,html:not([data-fynexo-internal]) object,html:not([data-fynexo-internal]) svg image,html:not([data-fynexo-internal]) [data-fnx-bg-img="1"],html:not([data-fynexo-internal]) svg[data-fnx-color-svg="1"]{filter:invert(1) hue-rotate(180deg)!important;}' +
             'html:not([data-fynexo-internal]) [data-fnx-bg-img="1"] img,html:not([data-fynexo-internal]) [data-fnx-bg-img="1"] video,html:not([data-fynexo-internal]) [data-fnx-bg-img="1"] canvas,html:not([data-fynexo-internal]) [data-fnx-bg-img="1"] iframe,html:not([data-fynexo-internal]) [data-fnx-bg-img="1"] embed,html:not([data-fynexo-internal]) [data-fnx-bg-img="1"] object,html:not([data-fynexo-internal]) [data-fnx-bg-img="1"] svg image,html:not([data-fynexo-internal]) [data-fnx-bg-img="1"] svg[data-fnx-color-svg="1"],html:not([data-fynexo-internal]) [data-fnx-bg-img="1"] [data-fnx-bg-img="1"],html:not([data-fynexo-internal]) svg[data-fnx-color-svg="1"] image,html:not([data-fynexo-internal]) svg[data-fnx-color-svg="1"] img{filter:none!important;}',
          );
       }
       syncForceDarkMediaObserver(applyDarkFilter);
+      if (modalScrimEl && modalScrimEl.isConnected) {
+         modalScrimEl.style.background = resolveEffectiveScrimBg(lastModalScrimRaw);
+      }
       if (config.adblock !== false && !isLocalDev && !isAuthSensitive && !isCurrentHostWhitelisted()) {
          chunks.push(
             'ins.adsbygoogle,[id^="div-gpt-ad"],[id^="google_ads_iframe"],iframe[src*="doubleclick.net"],iframe[src*="googlesyndication.com"],.taboola-placeholder,.OUTBRAIN,ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,ytd-banner-promo-renderer,ytd-statement-banner-renderer,#player-ads,#masthead-ad,[data-ad-slot]{display:none!important;}',
@@ -1263,6 +1345,7 @@
 
    function isDecorativeSilentVideo(el) {
       if (!el || el.tagName !== 'VIDEO') return false;
+      if (!el.muted && (typeof el.volume !== 'number' || el.volume > 0)) return false;
       try {
          const r = el.getBoundingClientRect();
          if (r.width === 0 && r.height === 0) return true;
@@ -2057,7 +2140,7 @@
          const blockBtn = document.createElement('button');
          blockBtn.type = 'button';
          blockBtn.className = 'fnx-ca-btn';
-         blockBtn.style.cssText = 'background:var(--fnx-accent,#6366f1);color:#fff;border-color:transparent;font-weight:600;';
+         blockBtn.style.cssText = 'background:var(--fnx-accent,#6366f1);color:var(--fnx-on-accent,#fff);border-color:transparent;font-weight:600;';
          blockBtn.textContent = isZh() ? '永久屏蔽' : 'Block';
          blockBtn.onclick = () => {
             const sel = (pickerSelInputEl && pickerSelInputEl.value.trim()) || '';
@@ -4532,9 +4615,159 @@
       } catch (_) {}
    }
 
+   function resolveEffectiveScrimBg(scrimColor) {
+      const base =
+         typeof scrimColor === 'string' && /^rgba?\([0-9.,\s%]+\)$/i.test(scrimColor.trim())
+            ? scrimColor.trim()
+            : 'rgba(5, 6, 10, 0.54)';
+      if (!forceDarkFilterActive) return base;
+      // When Smart Force Dark applies `filter: invert(0.92) hue-rotate(180deg)` to <html>,
+      // a dark scrim inside <html> gets inverted into milky white! Pre-inverting RGB here
+      // cancels the root invert so the final composited backdrop is genuinely dark.
+      const m = base.match(/rgba?\(\s*([0-9.]+)\s*,\s*([0-9.]+)\s*,\s*([0-9.]+)(?:\s*,\s*([0-9.]+))?\s*\)/i);
+      if (!m) return 'rgba(250, 249, 245, 0.60)';
+      const r = Math.max(0, Math.min(255, Math.round(255 - Number(m[1]))));
+      const g = Math.max(0, Math.min(255, Math.round(255 - Number(m[2]))));
+      const b = Math.max(0, Math.min(255, Math.round(255 - Number(m[3]))));
+      const a = m[4] !== undefined ? Math.max(0.25, Math.min(0.85, Number(m[4]))) : 0.6;
+      return 'rgba(' + r + ', ' + g + ', ' + b + ', ' + a + ')';
+   }
+
+   function setModalScrim(active, scrimColor) {
+      if (!active) {
+         if (modalScrimEl && modalScrimEl.parentNode) {
+            try { modalScrimEl.parentNode.removeChild(modalScrimEl); } catch (_) {}
+         }
+         modalScrimEl = null;
+         return;
+      }
+      lastModalScrimRaw = scrimColor;
+      const bg = resolveEffectiveScrimBg(scrimColor);
+      if (!modalScrimEl || !modalScrimEl.isConnected) {
+         const el = document.createElement('div');
+         el.id = '__fynexo_modal_scrim__';
+         el.style.cssText =
+            'position:fixed;inset:0;z-index:2147483640;background:' +
+            bg +
+            ';backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);cursor:default;pointer-events:auto;';
+         el.addEventListener(
+            'mousedown',
+            function (ev) {
+               ev.preventDefault();
+               ev.stopPropagation();
+               setModalScrim(false);
+               sendIpc({ type: 'HUD_ACTION', action: 'dismiss_overlays' });
+            },
+            true,
+         );
+         (document.documentElement || document.body).appendChild(el);
+         modalScrimEl = el;
+      } else {
+         modalScrimEl.style.background = bg;
+      }
+   }
+
+   let splitDropZoneEl = null;
+   let splitDropZoneTimer = null;
+   function setSplitDropZone(active, side, label, accent) {
+      if (splitDropZoneTimer) {
+         clearTimeout(splitDropZoneTimer);
+         splitDropZoneTimer = null;
+      }
+      if (!active) {
+         if (splitDropZoneEl && splitDropZoneEl.parentNode) {
+            splitDropZoneEl.parentNode.removeChild(splitDropZoneEl);
+         }
+         splitDropZoneEl = null;
+         return;
+      }
+      const dir =
+         side === 'left' || side === 'right' || side === 'top' || side === 'bottom'
+            ? side
+            : 'right';
+      const safeAccent =
+         typeof accent === 'string' && /^#[0-9a-f]{3,8}$/i.test(accent.trim())
+            ? accent.trim()
+            : '#5e6ad2';
+      const fallbackText =
+         dir === 'left'
+            ? isZh()
+               ? '松手以左分屏'
+               : 'Drop to split left'
+            : dir === 'top'
+              ? isZh()
+                 ? '松手以上分屏'
+                 : 'Drop to split top'
+              : dir === 'bottom'
+                ? isZh()
+                   ? '松手以下分屏'
+                   : 'Drop to split bottom'
+                : isZh()
+                  ? '松手以右分屏'
+                  : 'Drop to split right';
+      const text =
+         typeof label === 'string' && label.trim()
+            ? label.trim()
+            : fallbackText;
+      if (!splitDropZoneEl || !splitDropZoneEl.isConnected) {
+         const el = document.createElement('div');
+         el.id = '__fynexo_split_drop_zone__';
+         el.style.cssText =
+            'position:fixed;z-index:2147483641;pointer-events:none;display:flex;align-items:center;justify-content:center;border-radius:14px;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);transition:left 100ms ease,right 100ms ease,top 100ms ease,bottom 100ms ease,opacity 100ms ease;box-sizing:border-box;';
+         const pill = document.createElement('div');
+         pill.dataset.fnxSplitPill = '1';
+         pill.style.cssText =
+            'display:inline-flex;align-items:center;gap:8px;padding:9px 16px;border-radius:999px;font-family:system-ui,-apple-system,Segoe UI,sans-serif;font-size:13px;font-weight:600;letter-spacing:0.01em;color:#ffffff;box-shadow:0 10px 28px rgba(0,0,0,0.34);';
+         el.appendChild(pill);
+         (document.documentElement || document.body).appendChild(el);
+         splitDropZoneEl = el;
+      }
+      if (dir === 'left') {
+         splitDropZoneEl.style.left = '10px';
+         splitDropZoneEl.style.right = 'calc(50% + 4px)';
+         splitDropZoneEl.style.top = '10px';
+         splitDropZoneEl.style.bottom = '10px';
+      } else if (dir === 'right') {
+         splitDropZoneEl.style.left = 'calc(50% + 4px)';
+         splitDropZoneEl.style.right = '10px';
+         splitDropZoneEl.style.top = '10px';
+         splitDropZoneEl.style.bottom = '10px';
+      } else if (dir === 'top') {
+         splitDropZoneEl.style.left = '10px';
+         splitDropZoneEl.style.right = '10px';
+         splitDropZoneEl.style.top = '10px';
+         splitDropZoneEl.style.bottom = 'calc(50% + 4px)';
+      } else {
+         splitDropZoneEl.style.left = '10px';
+         splitDropZoneEl.style.right = '10px';
+         splitDropZoneEl.style.top = 'calc(50% + 4px)';
+         splitDropZoneEl.style.bottom = '10px';
+      }
+      splitDropZoneEl.style.background =
+         'color-mix(in srgb, ' + safeAccent + ' 18%, rgba(13, 14, 18, 0.22))';
+      splitDropZoneEl.style.border =
+         '2px solid color-mix(in srgb, ' + safeAccent + ' 88%, #ffffff 12%)';
+      splitDropZoneEl.style.boxShadow =
+         '0 14px 40px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.18)';
+      const pill = splitDropZoneEl.firstChild;
+      if (pill) {
+         pill.style.background = safeAccent;
+         pill.textContent = text;
+      }
+      splitDropZoneTimer = setTimeout(function () {
+         setSplitDropZone(false);
+      }, 12000);
+   }
+
    exposeBridge('__fynexo_content_action__', function (action, payload) {
       const data = payload || {};
       switch (action) {
+         case 'set_modal_scrim':
+            setModalScrim(!!data.active, data.scrim);
+            break;
+         case 'set_split_drop_zone':
+            setSplitDropZone(!!data.active, data.side, data.label, data.accent);
+            break;
          case 'vault_fill':
             fillVaultCredentials(String(data.username || ''), String(data.password || ''));
             break;

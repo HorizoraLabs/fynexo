@@ -6,15 +6,6 @@ use crate::config::RuntimePayload;
 
 const PAGE_BUNDLE: &str = include_str!("../../ui/dist/settings.html");
 
-fn assemble_template() -> String {
-    let platform = if cfg!(any(target_os = "android", target_os = "ios")) {
-        "mobile"
-    } else {
-        "desktop"
-    };
-    PAGE_BUNDLE.replace("__FNX_PLATFORM_STR__", platform)
-}
-
 #[derive(Serialize)]
 struct BakedSupabaseConfig {
     url: &'static str,
@@ -24,9 +15,14 @@ struct BakedSupabaseConfig {
     table: &'static str,
 }
 
-fn baked_parts() -> &'static (String, String) {
-    static PARTS: OnceLock<(String, String)> = OnceLock::new();
+fn baked_parts() -> &'static (String, &'static str) {
+    static PARTS: OnceLock<(String, &'static str)> = OnceLock::new();
     PARTS.get_or_init(|| {
+        let platform = if cfg!(any(target_os = "android", target_os = "ios")) {
+            "mobile"
+        } else {
+            "desktop"
+        };
         let raw_url = option_env!("DATABASE_URL").unwrap_or("").trim();
         let safe_url = if raw_url.to_ascii_lowercase().starts_with("postgres://")
             || raw_url.to_ascii_lowercase().starts_with("postgresql://")
@@ -45,10 +41,19 @@ fn baked_parts() -> &'static (String, String) {
             },
         };
         let supa_json = crate::util::json_for_html_script(&supa);
-        let assembled = assemble_template().replacen("__FNX_SUPABASE_JSON__", &supa_json, 1);
-        match assembled.split_once("__FNX_BOOT_JSON__") {
-            Some((p, s)) => (p.to_string(), s.to_string()),
-            None => (assembled, String::new()),
+        match PAGE_BUNDLE.split_once("__FNX_BOOT_JSON__") {
+            Some((raw_prefix, suffix)) => {
+                let prefix = raw_prefix
+                    .replace("__FNX_PLATFORM_STR__", platform)
+                    .replacen("__FNX_SUPABASE_JSON__", &supa_json, 1);
+                (prefix, suffix)
+            }
+            None => (
+                PAGE_BUNDLE
+                    .replace("__FNX_PLATFORM_STR__", platform)
+                    .replacen("__FNX_SUPABASE_JSON__", &supa_json, 1),
+                "",
+            ),
         }
     })
 }
@@ -65,13 +70,12 @@ mod tests {
 
     #[test]
     fn settings_template_replaces_placeholder_cleanly() {
-        let html = assemble_template()
-            .replacen("__FNX_SUPABASE_JSON__", "{}", 1)
-            .replacen("__FNX_BOOT_JSON__", "{}", 1);
+        let (prefix, suffix) = baked_parts();
+        let html = crate::util::join_split_template(prefix, "{}", suffix);
         assert!(!html.contains("__FNX_PLATFORM_STR__"));
         assert!(!html.contains("__FNX_SUPABASE_JSON__"));
         assert!(!html.contains("__FNX_BOOT_JSON__"));
-        assert!(html.contains("window.__FNX_SUPABASE__ = {}"));
+        assert!(html.contains("window.__FNX_SUPABASE__ = "));
         assert!(html.contains("window.__FNX_BOOT__ = {}"));
     }
 }

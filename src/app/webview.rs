@@ -269,55 +269,97 @@ fn parse_px_f64(raw: &str, default_val: f64) -> f64 {
         .unwrap_or(default_val)
 }
 
+pub const DEFAULT_FRAME_INSET: f64 = 6.0;
+pub const DEFAULT_FRAME_RADIUS: f64 = 10.0;
+
 pub fn estimate_initial_inset(
     state: &AppState,
     active_url: &str,
     is_fullscreen: bool,
 ) -> HudInsetLogical {
-    if is_fullscreen || !state.styles.topbar.visible_on_desktop {
+    if is_fullscreen || !state.styles.topbar.visible_on_desktop || state.styles.topbar.auto_hide {
         return HudInsetLogical::default();
     }
     let defaults = crate::config::styles::ui_defaults();
     let layout = state.styles.topbar.layout.trim().to_ascii_lowercase();
+    let is_dual_row = layout != "vertical" && layout != "single" && layout != "compact";
     let nav_h = parse_px_f64(
         &state.styles.topbar.height,
-        parse_px_f64(&defaults.topbar.height, 38.0),
+        if is_dual_row {
+            36.0
+        } else {
+            parse_px_f64(&defaults.topbar.height, 40.0)
+        },
     );
     let titlebar_h = parse_px_f64(
         &state.styles.topbar.titlebar_height,
-        parse_px_f64(&defaults.topbar.titlebar_height, 40.0),
+        parse_px_f64(&defaults.topbar.titlebar_height, 36.0),
     );
     let bb = state.styles.topbar.bookmarks_bar.trim().to_ascii_lowercase();
     let is_newtab = normalize_logical_url(active_url) == "fynexo://newtab";
     let bm_shown = bb == "always" || (bb == "newtab" && is_newtab);
-    let bm_extra = if bm_shown { 29.0 } else { 1.0 };
+    let bm_extra = if bm_shown { 29.0 } else { 0.0 };
+    let f = DEFAULT_FRAME_INSET;
 
     if layout == "vertical" {
         let vw = parse_px_f64(
             &state.styles.topbar.vertical_width,
             parse_px_f64(&defaults.topbar.vertical_width, 216.0),
         );
+        let right_side = state
+            .styles
+            .topbar
+            .vertical_side
+            .trim()
+            .eq_ignore_ascii_case("right");
         HudInsetLogical {
             top: nav_h + bm_extra,
-            left: vw,
-            right: 0.0,
-            bottom: 0.0,
+            left: if right_side { f } else { vw },
+            right: if right_side { vw } else { f },
+            bottom: f,
         }
-    } else if layout == "compact" {
+    } else if layout == "single" || layout == "compact" {
         HudInsetLogical {
             top: nav_h + bm_extra,
-            left: 0.0,
-            right: 0.0,
-            bottom: 0.0,
+            left: f,
+            right: f,
+            bottom: f,
         }
     } else {
         HudInsetLogical {
             top: titlebar_h + nav_h + bm_extra,
-            left: 0.0,
-            right: 0.0,
-            bottom: 0.0,
+            left: f,
+            right: f,
+            bottom: f,
         }
     }
+}
+
+pub fn compute_frame_cutout(
+    cb: ContentBounds,
+    sf: f64,
+    frame_radius_logical: f64,
+) -> Option<HudRegionRect> {
+    if !frame_radius_logical.is_finite() || frame_radius_logical <= 0.5 || cb.width < 8 || cb.height < 8 {
+        return None;
+    }
+    let scale = if sf.is_finite() && sf > 0.1 { sf } else { 1.0 };
+    // Floor so the cutout stays strictly inside the CSS 1px opaque border at fractional DPI (1.25x / 1.5x)
+    // instead of exposing a sub-pixel transparent strip of the HUD HWND along the bottom/corners.
+    let border_px = scale.floor().max(1.0) as i32;
+    let w = (cb.width as i32 - border_px * 2).max(0);
+    let h = (cb.height as i32 - border_px * 2).max(0);
+    if w <= 2 || h <= 2 {
+        return None;
+    }
+    let r = ((frame_radius_logical * scale).round() as i32 - border_px).max(1);
+    Some(HudRegionRect {
+        x: cb.x + border_px,
+        y: cb.y + border_px,
+        w,
+        h,
+        r,
+    })
 }
 
 pub fn estimate_initial_regions(
@@ -489,6 +531,7 @@ pub fn effective_zoom_for_url(state: &AppState, raw_url: &str) -> f64 {
 #[derive(Clone, Debug)]
 pub struct BootBrowserArgs {
     pub hw_accel: bool,
+    pub disable_bfcache: bool,
     pub proxy_mode: String,
     pub proxy_server: String,
     pub proxy_rules_mode: String,
@@ -506,6 +549,7 @@ impl BootBrowserArgs {
     pub fn from_state(st: &AppState) -> Self {
         Self {
             hw_accel: st.boot_hw_accel,
+            disable_bfcache: st.boot_disable_bfcache,
             proxy_mode: st.boot_proxy_mode.clone(),
             proxy_server: st.boot_proxy_server.clone(),
             proxy_rules_mode: st.boot_proxy_rules_mode.clone(),
@@ -679,6 +723,11 @@ pub fn windows_browser_args(cfg: &BootBrowserArgs) -> String {
         }
         _ => String::new(),
     };
+    let bfcache_disable = if cfg.disable_bfcache {
+        ",BackForwardCache"
+    } else {
+        ""
+    };
     format!(
         "{}{}{}{} {} \
         --enable-smooth-scrolling \
@@ -688,9 +737,9 @@ pub fn windows_browser_args(cfg: &BootBrowserArgs) -> String {
         --disable-breakpad \
         --no-default-browser-check \
         --no-first-run \
-        --disable-features=msWebOOUI,msPdfOOUI,Prerender2,TopicsAPI,Translate,MediaRouter,OptimizationHints \
+        --disable-features=msWebOOUI,msPdfOOUI,Prerender2,TopicsAPI,Translate,MediaRouter,OptimizationHints{} \
         --enable-features=OverlayScrollbar,OverlayScrollbarWinStyle,OverlayScrollbarWinStyleAnimation,FluentOverlayScrollbar{}",
-        gpu_args, proxy_arg, cdp_arg, webrtc_arg, quic_arg, parallel_feat
+        gpu_args, proxy_arg, cdp_arg, webrtc_arg, quic_arg, bfcache_disable, parallel_feat
     )
 }
 
@@ -1104,9 +1153,17 @@ pub fn build_tab_webview(
         let is_history = route == Some("history");
         let is_bookmarks = route == Some("bookmarks");
         let is_downloads = route == Some("downloads");
+        let is_notes = route == Some("notes");
         let is_blocked = route == Some("blocked");
 
-        if is_settings || is_newtab || is_history || is_bookmarks || is_downloads || is_blocked {
+        if is_settings
+            || is_newtab
+            || is_history
+            || is_bookmarks
+            || is_downloads
+            || is_notes
+            || is_blocked
+        {
             let html = {
                 let mut st = state_for_proto.lock_safe();
                 let _ = st.reload_if_changed();
@@ -1126,6 +1183,10 @@ pub fn build_tab_webview(
                     let boot_json = st.downloads_boot_json();
                     drop(st);
                     pages::downloads_html_from_json(&boot_json)
+                } else if is_notes {
+                    let boot_json = st.notes_boot_json();
+                    drop(st);
+                    pages::notes_html_from_json(&boot_json)
                 } else if is_blocked {
                     let theme = st.resolve_active_theme();
                     let zh = crate::i18n::is_zh_locale(&st.config.language);
@@ -1252,6 +1313,12 @@ pub fn build_tab_webview(
         super::downloads::attach_windows_downloads(&webview, Arc::clone(app_state), proxy_for_win.clone());
         super::downloads::attach_windows_permissions(&webview, Arc::clone(app_state));
         super::downloads::attach_windows_fullscreen(&webview, win_id, proxy_for_win);
+        super::downloads::attach_windows_audio_state(
+            &webview,
+            win_id,
+            Arc::clone(&bound_tab_id),
+            event_proxy.clone(),
+        );
         super::downloads::attach_windows_context_menu(
             &webview,
             win_id,
@@ -1677,7 +1744,18 @@ pub fn build_hud_webview(
         sf,
         cbounds,
     );
-    apply_hud_window_region(&wv, &phys_regions);
+    let init_cutout = if initial_inset.bottom >= 2.0 {
+        compute_frame_cutout(cbounds, sf, DEFAULT_FRAME_RADIUS)
+    } else {
+        None
+    };
+    apply_hud_window_region(
+        &wv,
+        &phys_regions,
+        win_size.width,
+        win_size.height,
+        init_cutout,
+    );
 
     Ok((wv, init_regions_logical))
 }
@@ -1822,14 +1900,41 @@ pub(super) fn place_behind_hud(webview: &wry::WebView, hud_wv: &wry::WebView) {
 }
 
 #[cfg(target_os = "windows")]
-pub(super) fn apply_hud_window_region(hud_wv: &wry::WebView, rects: &[HudRegionRect]) {
+pub(super) fn apply_hud_window_region(
+    hud_wv: &wry::WebView,
+    rects: &[HudRegionRect],
+    win_w: u32,
+    win_h: u32,
+    frame_cutout: Option<HudRegionRect>,
+) {
     use windows::Win32::Graphics::Gdi::{
         CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, SetWindowRgn, HGDIOBJ, HRGN,
-        RGN_OR,
+        RGN_DIFF, RGN_OR,
     };
     use wry::WebViewExtWindows;
     unsafe {
         let mut acc: Option<HRGN> = None;
+        if let Some(hole) = frame_cutout {
+            if win_w > 0 && win_h > 0 && hole.w > 0 && hole.h > 0 {
+                let base = CreateRectRgn(0, 0, win_w as i32, win_h as i32);
+                if !base.is_invalid() {
+                    let diam = (hole.r * 2).min(hole.w).min(hole.h).max(2);
+                    let hole_rgn = CreateRoundRectRgn(
+                        hole.x,
+                        hole.y,
+                        hole.x + hole.w + 1,
+                        hole.y + hole.h + 1,
+                        diam,
+                        diam,
+                    );
+                    if !hole_rgn.is_invalid() {
+                        let _ = CombineRgn(Some(base), Some(base), Some(hole_rgn), RGN_DIFF);
+                        let _ = DeleteObject(HGDIOBJ(hole_rgn.0));
+                    }
+                    acc = Some(base);
+                }
+            }
+        }
         for rect in rects {
             if rect.w <= 0 || rect.h <= 0 {
                 continue;
@@ -1907,6 +2012,19 @@ mod tests {
         assert_eq!(b.y, 100);
         assert_eq!(b.width, 1920 - 250 - 475);
         assert_eq!(b.height, 980);
+    }
+
+    #[test]
+    fn compute_frame_cutout_insets_border_and_disables_when_zero() {
+        let cb = ContentBounds { x: 9, y: 60, width: 1902, height: 1011 };
+        assert_eq!(compute_frame_cutout(cb, 1.5, 0.0), None);
+        let hole = compute_frame_cutout(cb, 1.5, 10.0).expect("cutout should be active");
+        // At 1.5x DPI, 1 logical px border floors to 1 physical px (staying inside CSS 1px border), 10px radius -> 15px - 1px = 14px
+        assert_eq!(hole.x, 10);
+        assert_eq!(hole.y, 61);
+        assert_eq!(hole.w, 1900);
+        assert_eq!(hole.h, 1009);
+        assert_eq!(hole.r, 14);
     }
 
     #[test]

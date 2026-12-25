@@ -378,8 +378,8 @@
             case 'siteNewtab':
             case 'brand':
                 svg = buildSvg(14, 14, '0 0 16 16', [
-                    ['path', { d: 'M3.4 2.1H13.6L11.85 5.25H2.6V2.9C2.6 2.46 2.96 2.1 3.4 2.1Z', fill: 'currentColor' }],
-                    ['path', { d: 'M2.6 6.7H11.25L9.65 9.65H5.9V12.65L2.6 14.05V6.7Z', fill: 'currentColor', opacity: '0.78' }]
+                    ['path', { d: 'M10.9 3.6H5.1V12.4', stroke: 'var(--fnx-fg)', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }],
+                    ['path', { d: 'M5.1 8H9.1', stroke: '#5e6ad2', 'stroke-width': '2.2', 'stroke-linecap': 'round' }]
                 ]);
                 break;
             case 'siteSettings':

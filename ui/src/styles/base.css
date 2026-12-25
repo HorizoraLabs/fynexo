@@ -13,6 +13,7 @@
   --color-fnx-faint: var(--fnx-faint);
   --color-fnx-accent: var(--fnx-accent);
   --color-fnx-accent-bg: var(--fnx-accent-bg);
+  --color-fnx-accent-text: var(--fnx-accent-text);
   --color-fnx-accent-soft: var(--fnx-accent-soft);
   --color-fnx-on-accent: var(--fnx-on-accent);
   --color-fnx-hover: var(--fnx-hover);
@@ -49,25 +50,29 @@
   --dur-fast: 120ms;
   --dur: 180ms;
 
-  --fnx-bg: #111318;
-  --fnx-panel: #1f232d;
-  --fnx-surface: #181b22;
-  --fnx-elevated: #292e3b;
-  --fnx-border: #2e3444;
-  --fnx-border-hover: #434b61;
-  --fnx-fg: #dfe3ec;
-  --fnx-secondary: #b4bccb;
-  --fnx-muted: #8d96ab;
-  --fnx-faint: #6c758b;
-  --fnx-accent: #818cf8;
-  --fnx-accent-bg: #22274a;
-  --fnx-accent-soft: color-mix(in srgb, var(--fnx-accent) 16%, transparent);
-  --fnx-success: #34d399;
+  --fnx-bg: #0d0e12;
+  --fnx-panel: #16181e;
+  --fnx-surface: #12141a;
+  --fnx-elevated: #1e2129;
+  --fnx-border: #242731;
+  --fnx-border-hover: #444651;
+  --fnx-fg: #eaecef;
+  --fnx-secondary: #b4b8c4;
+  --fnx-muted: #8a8f9e;
+  --fnx-faint: #676c7c;
+  --fnx-accent: #5e6ad2;
+  --fnx-accent-bg: #1e234e;
+  --fnx-accent-text: #9199e0;
+  --fnx-accent-soft: color-mix(in srgb, var(--fnx-accent) 18%, transparent);
+  --fnx-success: #22c55e;
   --fnx-warning: #fbbf24;
-  --fnx-danger: #f87171;
-  --fnx-on-accent: #0b0e17;
-  --fnx-hover: #252a36;
-  --fnx-tab-active: #1f232d;
+  --fnx-danger: #ff5449;
+  --fnx-on-accent: #ffffff;
+
+  --fnx-accent-fg: var(--fnx-on-accent);
+  --fnx-scrim: rgba(5, 6, 10, 0.58);
+  --fnx-hover: #1b1e26;
+  --fnx-tab-active: #16181e;
   --fnx-divider: rgba(243, 245, 249, 0.055);
   --fnx-hairline: rgba(243, 245, 249, 0.08);
   --fnx-hairline-hover: rgba(243, 245, 249, 0.15);
@@ -141,6 +146,11 @@ html[data-theme-kind="light"] {
     min-height: 0;
   }
 
+  html[data-fynexo-internal][data-fnx-platform="mobile"] {
+    --ctrl-sm: 34px;
+    --ctrl-md: 38px;
+  }
+
   html[data-fynexo-internal][data-fnx-platform="mobile"] > body {
     padding-top: var(--fnx-host-top-offset, 0px);
     padding-bottom: var(--fnx-host-bottom-offset, 54px);
@@ -162,6 +172,10 @@ html.zero-fx *, html.zero-fx *::before, html.zero-fx *::after {
   text-shadow: none !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
+}
+
+html.zero-fx [data-fnx="viewport-frame"] {
+  box-shadow: 0 0 0 9999px var(--fnx-bg) !important;
 }
 
 html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after {
@@ -205,14 +219,13 @@ html.has-wallpaper body::after {
 
 html[data-fynexo-internal="newtab"]:not(.has-wallpaper):not(.zero-fx) body {
   background-image:
-    radial-gradient(ellipse 68% 42% at 50% -6%, color-mix(in srgb, var(--nt-accent) 10%, transparent), transparent 66%),
-    radial-gradient(ellipse 42% 28% at 50% 20%, color-mix(in srgb, var(--nt-fg) 2.2%, transparent), transparent 64%);
+    radial-gradient(ellipse 62% 38% at 50% -10%, color-mix(in srgb, var(--nt-accent) 4%, transparent), transparent 68%);
   background-repeat: no-repeat;
 }
 
 html[data-fynexo-internal="newtab"][data-theme-kind="light"]:not(.has-wallpaper):not(.zero-fx) body {
   background-image:
-    radial-gradient(ellipse 68% 42% at 50% -6%, color-mix(in srgb, var(--nt-accent) 7%, transparent), transparent 66%);
+    radial-gradient(ellipse 62% 38% at 50% -10%, color-mix(in srgb, var(--nt-accent) 3.5%, transparent), transparent 68%);
 }
 
 html[data-fynexo-internal="newtab"].is-incognito:not(.has-wallpaper):not(.zero-fx) body {
@@ -240,6 +253,15 @@ html[data-fynexo-internal="newtab"].is-incognito:not(.has-wallpaper):not(.zero-f
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes fnx-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }
 
@@ -335,6 +357,10 @@ html[data-fynexo-internal="newtab"].is-incognito:not(.has-wallpaper):not(.zero-f
 .fnx-anim-pop-up {
   transform-origin: bottom center;
   animation: fnx-pop-up 175ms var(--ease-spring) both;
+}
+
+.fnx-anim-fade {
+  animation: fnx-fade-in 140ms var(--ease) both;
 }
 
 .fnx-anim-modal {

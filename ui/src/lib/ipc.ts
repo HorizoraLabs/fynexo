@@ -270,6 +270,7 @@ export function resolveQuery(rawInput: string, config: AppConfig, engineId?: str
   if (/^(history|fynexo:history|about:history)$/i.test(raw)) return 'fynexo://history';
   if (/^(bookmarks|fynexo:bookmarks|about:bookmarks)$/i.test(raw)) return 'fynexo://bookmarks';
   if (/^(downloads|fynexo:downloads|about:downloads)$/i.test(raw)) return 'fynexo://downloads';
+  if (/^(notes|fynexo:notes|about:notes)$/i.test(raw)) return 'fynexo://notes';
 
   if (raw.startsWith('!')) {
     const sp = raw.indexOf(' ');
@@ -311,4 +312,13 @@ export function resolveQuery(rawInput: string, config: AppConfig, engineId?: str
   if (raw.includes('.') && !raw.includes(' ')) return `https://${raw}`;
   const engObj = currentEngineObj(config, engineId);
   return fillQueryTemplate(engObj.url, encodeURIComponent(raw));
+}
+
+export function normalizeUrlKey(raw: string): string {
+  return String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/^www\./, '')
+    .replace(/\/+$/, '');
 }

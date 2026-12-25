@@ -10,7 +10,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [package.metadata.cargo-android]
 app-activity-name = "com.horizoralabs.fynexo.MainActivity"
 app-dependencies = [
-    "androidx.webkit:webkit:1.6.1",
+    "androidx.webkit:webkit:1.13.0",
     "androidx.appcompat:appcompat:1.7.1",
     "com.google.android.material:material:1.12.0",
     "androidx.activity:activity-ktx:1.10.1",
@@ -25,6 +25,9 @@ app-permissions = [
     "android.permission.MODIFY_AUDIO_SETTINGS",
     "android.permission.ACCESS_COARSE_LOCATION",
     "android.permission.ACCESS_FINE_LOCATION",
+    "android.permission.USE_BIOMETRIC",
+    "com.android.launcher.permission.INSTALL_SHORTCUT",
+    "android.permission.WRITE_EXTERNAL_STORAGE",
 ]
 app-theme-parent = "Theme.MaterialComponents.DayNight.NoActionBar"
 vulkan-validation = false

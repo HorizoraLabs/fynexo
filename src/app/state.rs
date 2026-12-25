@@ -23,6 +23,7 @@ pub struct AppState {
     pub active_profile_id: String,
     pub chrome_extensions: Vec<ChromeExtensionEntry>,
     pub boot_hw_accel: bool,
+    pub boot_disable_bfcache: bool,
     pub boot_chrome_ext_enabled: bool,
     pub boot_proxy_mode: String,
     pub boot_proxy_server: String,
@@ -69,6 +70,10 @@ impl AppState {
         let active_profile = active_profile_id().to_string();
         let chrome_extensions = chrome_ext::load_registry();
         let boot_hw_accel = config.hw_accel;
+        let boot_disable_bfcache = matches!(
+            AppConfig::normalize_tab_cache_mode(&config.tab_cache_mode),
+            "minimal" | "eco"
+        );
         let boot_chrome_ext_enabled =
             cfg!(target_os = "windows") && config.chrome_extensions_enabled;
         let boot_proxy_mode = AppConfig::normalize_proxy_mode(&config.proxy_mode).to_string();
@@ -104,6 +109,7 @@ impl AppState {
             active_profile_id: active_profile,
             chrome_extensions,
             boot_hw_accel,
+            boot_disable_bfcache,
             boot_chrome_ext_enabled,
             boot_proxy_mode,
             boot_proxy_server,
@@ -360,11 +366,45 @@ impl AppState {
         }
         #[cfg(not(target_os = "windows"))]
         {
+            #[repr(C)]
+            struct PosixTm {
+                tm_sec: std::ffi::c_int,
+                tm_min: std::ffi::c_int,
+                tm_hour: std::ffi::c_int,
+                tm_mday: std::ffi::c_int,
+                tm_mon: std::ffi::c_int,
+                tm_year: std::ffi::c_int,
+                tm_wday: std::ffi::c_int,
+                tm_yday: std::ffi::c_int,
+                tm_isdst: std::ffi::c_int,
+                tm_gmtoff: std::ffi::c_long,
+                tm_zone: *const std::ffi::c_char,
+            }
+            extern "C" {
+                fn localtime_r(timep: *const std::ffi::c_long, result: *mut PosixTm)
+                    -> *mut PosixTm;
+            }
             let secs = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_secs())
+                .map(|d| d.as_secs() as std::ffi::c_long)
                 .unwrap_or(0);
-            ((secs / 3600) % 24) as u8
+            let mut tm = PosixTm {
+                tm_sec: 0,
+                tm_min: 0,
+                tm_hour: ((secs / 3600) % 24) as std::ffi::c_int,
+                tm_mday: 0,
+                tm_mon: 0,
+                tm_year: 0,
+                tm_wday: 0,
+                tm_yday: 0,
+                tm_isdst: 0,
+                tm_gmtoff: 0,
+                tm_zone: std::ptr::null(),
+            };
+            unsafe {
+                let _ = localtime_r(&secs, &mut tm);
+            }
+            (tm.tm_hour.clamp(0, 23)) as u8
         }
     }
 
@@ -547,6 +587,7 @@ impl AppState {
             recent_searches: self.userdata.recent_searches.clone(),
             shared_tabs: self.userdata.shared_tabs.clone(),
             reading_list: self.userdata.reading_list.clone(),
+            notes: self.userdata.notes.clone(),
             web_apps: self.userdata.web_apps.clone(),
             site_rules: self.site_rules.clone(),
             adblock: self.adblock.clone(),
@@ -608,6 +649,7 @@ impl AppState {
             active_profile_id: &self.active_profile_id,
             shared_tabs: &self.userdata.shared_tabs,
             reading_list: &self.userdata.reading_list,
+            notes: &self.userdata.notes,
             web_apps: &self.userdata.web_apps,
             adblock_whitelist: &self.adblock.whitelisted_domains,
             site_blacklist: &self.adblock.site_blacklist,
@@ -723,6 +765,21 @@ impl AppState {
             active_theme,
             downloads: &safe_dls,
             downloads_dir: dir,
+        };
+        crate::util::json_for_html_script(&slim)
+    }
+
+    /// Serialize notes manager boot JSON for `fynexo://notes`.
+    pub fn notes_boot_json(&self) -> String {
+        let active_theme = self
+            .resolve_active_theme_ref()
+            .unwrap_or_else(|| Self::default_theme_colors());
+        let safe_cfg = self.config.redacted_for_external();
+        let slim = crate::config::NotesBootPayload {
+            config: &safe_cfg,
+            styles: &self.styles,
+            active_theme,
+            notes: &self.userdata.notes,
         };
         crate::util::json_for_html_script(&slim)
     }

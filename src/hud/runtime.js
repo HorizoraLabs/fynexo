@@ -111,6 +111,10 @@
       __fnxAndroidRaw && typeof __fnxAndroidRaw.reload === 'function'
          ? () => __fnxAndroidRaw.reload(__FNX_BRIDGE_TOKEN)
          : null;
+   const __fnxAndroidStopLoading =
+      __fnxAndroidRaw && typeof __fnxAndroidRaw.stopLoading === 'function'
+         ? () => __fnxAndroidRaw.stopLoading(__FNX_BRIDGE_TOKEN)
+         : null;
    const __fnxAndroidTranslateBatch =
       __fnxAndroidRaw && typeof __fnxAndroidRaw.translateBatch === 'function'
          ? __fnxAndroidRaw.translateBatch.bind(__fnxAndroidRaw)
@@ -1564,6 +1568,16 @@
             )
                return 'downloads';
             if (
+               host === 'notes' ||
+               (host === 'localhost' && path === 'notes')
+            )
+               return 'notes';
+            if (
+               host === 'blocked' ||
+               (host === 'localhost' && path === 'blocked')
+            )
+               return 'blocked';
+            if (
                host === 'newtab' ||
                (host === 'localhost' && (path === '' || path === 'newtab'))
             )
@@ -1578,6 +1592,8 @@
             if (path === 'history') return 'history';
             if (path === 'bookmarks') return 'bookmarks';
             if (path === 'downloads') return 'downloads';
+            if (path === 'notes') return 'notes';
+            if (path === 'blocked') return 'blocked';
             if (path === '' || path === 'newtab') return 'newtab';
          }
       } catch (_) {}
@@ -1600,6 +1616,14 @@
       return parseInternalRoute(rawUrl) === 'downloads';
    }
 
+   function isInternalNotes(rawUrl) {
+      return parseInternalRoute(rawUrl) === 'notes';
+   }
+
+   function isInternalBlocked(rawUrl) {
+      return parseInternalRoute(rawUrl) === 'blocked';
+   }
+
    function isInternalNewtab(rawUrl) {
       return parseInternalRoute(rawUrl) === 'newtab';
    }
@@ -1610,6 +1634,8 @@
          isInternalHistory(rawUrl) ||
          isInternalBookmarks(rawUrl) ||
          isInternalDownloads(rawUrl) ||
+         isInternalNotes(rawUrl) ||
+         isInternalBlocked(rawUrl) ||
          isInternalNewtab(rawUrl)
       );
    }
@@ -1621,6 +1647,8 @@
          if (isInternalHistory(raw)) return 'fynexo://history';
          if (isInternalBookmarks(raw)) return 'fynexo://bookmarks';
          if (isInternalDownloads(raw)) return 'fynexo://downloads';
+         if (isInternalNotes(raw)) return 'fynexo://notes';
+         if (isInternalBlocked(raw)) return 'fynexo://blocked';
          if (isInternalNewtab(raw)) return 'fynexo://newtab';
          return raw || 'fynexo://newtab';
       }
@@ -1628,6 +1656,8 @@
       if (isInternalHistory()) return 'fynexo://history';
       if (isInternalBookmarks()) return 'fynexo://bookmarks';
       if (isInternalDownloads()) return 'fynexo://downloads';
+      if (isInternalNotes()) return 'fynexo://notes';
+      if (isInternalBlocked()) return 'fynexo://blocked';
       if (isInternalNewtab()) return 'fynexo://newtab';
       return window.location.href || '';
    }
@@ -1664,16 +1694,22 @@
       const histTxt = zh ? '浏览历史' : 'History';
       const bmTxt = zh ? '书签管理' : 'Bookmarks';
       const dlTxt = zh ? '下载管理' : 'Downloads';
+      const notesTxt = zh ? '笔记' : 'Notes';
+      const blockedTxt = zh ? '安全防护已拦截' : 'Blocked';
       if (!rawUrl && isInternalNewtab()) return ntTxt;
       if (!rawUrl && isInternalSettings()) return prefTxt;
       if (!rawUrl && isInternalHistory()) return histTxt;
       if (!rawUrl && isInternalBookmarks()) return bmTxt;
       if (!rawUrl && isInternalDownloads()) return dlTxt;
+      if (!rawUrl && isInternalNotes()) return notesTxt;
+      if (!rawUrl && isInternalBlocked()) return blockedTxt;
       if (isInternalNewtab(rawUrl)) return ntTxt;
       if (isInternalSettings(rawUrl)) return prefTxt;
       if (isInternalHistory(rawUrl)) return histTxt;
       if (isInternalBookmarks(rawUrl)) return bmTxt;
       if (isInternalDownloads(rawUrl)) return dlTxt;
+      if (isInternalNotes(rawUrl)) return notesTxt;
+      if (isInternalBlocked(rawUrl)) return blockedTxt;
       if (!rawUrl || rawUrl === 'about:blank') return ntTxt;
       try {
          const parsed = new URL(rawUrl);
@@ -1699,6 +1735,8 @@
       if (isInternalHistory(rawUrl)) return 'H';
       if (isInternalBookmarks(rawUrl)) return 'B';
       if (isInternalDownloads(rawUrl)) return 'D';
+      if (isInternalNotes(rawUrl)) return 'N';
+      if (isInternalBlocked(rawUrl)) return '!';
       if (!rawUrl || isInternalSettings(rawUrl)) return 'S';
       try {
          const parsed = new URL(rawUrl);
@@ -1713,8 +1751,14 @@
    }
 
    function monogramAccentColor(rawUrl) {
-      if (isInternalNewtab(rawUrl) || isInternalHistory(rawUrl) || isInternalBookmarks(rawUrl))
+      if (
+         isInternalNewtab(rawUrl) ||
+         isInternalHistory(rawUrl) ||
+         isInternalBookmarks(rawUrl) ||
+         isInternalNotes(rawUrl)
+      )
          return 'var(--fnx-accent)';
+      if (isInternalBlocked(rawUrl)) return '#f87171';
       if (!rawUrl || isInternalSettings(rawUrl)) return 'var(--fnx-secondary)';
       let host = '';
       let hostKey = '';
@@ -1784,6 +1828,8 @@
       if (isInternalHistory(rawUrl)) return 'history';
       if (isInternalBookmarks(rawUrl)) return 'starFilled';
       if (isInternalDownloads(rawUrl)) return 'download';
+      if (isInternalNotes(rawUrl)) return 'fileText';
+      if (isInternalBlocked(rawUrl)) return 'shield';
       if (!rawUrl || isInternalSettings(rawUrl)) return 'siteSettings';
       let host = '';
       try {
@@ -1862,41 +1908,180 @@
       } catch (_) {}
    }
 
-   function contrastOnAccent(hex) {
-      const m = String(hex || '').trim().match(/^#([0-9a-f]{6})$/i);
-      if (!m) return '#ffffff';
-      const n = parseInt(m[1], 16);
+   function parseHexRgb(hex) {
+      const raw = String(hex || '').trim();
+      const m6 = raw.match(/^#([0-9a-f]{6})$/i);
+      if (m6) {
+         const n = parseInt(m6[1], 16);
+         return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+      }
+      const m3 = raw.match(/^#([0-9a-f]{3})$/i);
+      if (m3) {
+         return [
+            parseInt(m3[1][0] + m3[1][0], 16),
+            parseInt(m3[1][1] + m3[1][1], 16),
+            parseInt(m3[1][2] + m3[1][2], 16),
+         ];
+      }
+      return null;
+   }
+
+   function rgbToHex(rgb) {
+      const clamp = (v) =>
+         Math.max(0, Math.min(255, Math.round(v)))
+            .toString(16)
+            .padStart(2, '0');
+      return '#' + clamp(rgb[0]) + clamp(rgb[1]) + clamp(rgb[2]);
+   }
+
+   function rgbToHsl(rgb) {
+      const rn = rgb[0] / 255;
+      const gn = rgb[1] / 255;
+      const bn = rgb[2] / 255;
+      const max = Math.max(rn, gn, bn);
+      const min = Math.min(rn, gn, bn);
+      let h = 0;
+      let s = 0;
+      const l = (max + min) / 2;
+      if (max !== min) {
+         const d = max - min;
+         s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+         if (max === rn) h = (gn - bn) / d + (gn < bn ? 6 : 0);
+         else if (max === gn) h = (bn - rn) / d + 2;
+         else h = (rn - gn) / d + 4;
+         h /= 6;
+      }
+      return [h, s, l];
+   }
+
+   function hslToRgb(hsl) {
+      const h = hsl[0];
+      const s = hsl[1];
+      const l = hsl[2];
+      if (s === 0) {
+         const v = l * 255;
+         return [v, v, v];
+      }
+      const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+      const p = 2 * l - q;
+      const hue = (t) => {
+         let tn = t;
+         if (tn < 0) tn += 1;
+         if (tn > 1) tn -= 1;
+         if (tn < 1 / 6) return p + (q - p) * 6 * tn;
+         if (tn < 1 / 2) return q;
+         if (tn < 2 / 3) return p + (q - p) * (2 / 3 - tn) * 6;
+         return p;
+      };
+      return [hue(h + 1 / 3) * 255, hue(h) * 255, hue(h - 1 / 3) * 255];
+   }
+
+   function relLuminanceRgb(rgb) {
       const lin = (c) => {
          const v = c / 255;
          return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
       };
-      const lum = 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
-      return lum > 0.185 ? '#0b0e17' : '#ffffff';
+      return 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
+   }
+
+   function contrastRatioRgb(a, b) {
+      const la = relLuminanceRgb(a);
+      const lb = relLuminanceRgb(b);
+      return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+   }
+
+   function mixHexColors(baseHex, tintHex, ratio) {
+      const a = parseHexRgb(baseHex);
+      const b = parseHexRgb(tintHex);
+      if (!a || !b) return baseHex;
+      return rgbToHex([
+         a[0] + (b[0] - a[0]) * ratio,
+         a[1] + (b[1] - a[1]) * ratio,
+         a[2] + (b[2] - a[2]) * ratio,
+      ]);
+   }
+
+   function ensureAccentContrast(fgHex, bgHex, minContrast, lightSurface) {
+      const fg = parseHexRgb(fgHex);
+      const bg = parseHexRgb(bgHex);
+      if (!fg || !bg) return fgHex;
+      if (contrastRatioRgb(fg, bg) >= minContrast) return rgbToHex(fg);
+      const hsl = rgbToHsl(fg);
+      const h = hsl[0];
+      const s = hsl[1];
+      let lo = lightSurface ? 0.04 : hsl[2];
+      let hi = lightSurface ? hsl[2] : 0.96;
+      for (let i = 0; i < 16; i++) {
+         const mid = (lo + hi) / 2;
+         const ok = contrastRatioRgb(hslToRgb([h, s, mid]), bg) >= minContrast;
+         if (lightSurface) {
+            if (ok) lo = mid;
+            else hi = mid;
+         } else {
+            if (ok) hi = mid;
+            else lo = mid;
+         }
+      }
+      return rgbToHex(hslToRgb([h, s, lightSurface ? lo : hi]));
+   }
+
+   function contrastOnAccent(hex) {
+      const rgb = parseHexRgb(hex);
+      if (!rgb) return '#ffffff';
+      return relLuminanceRgb(rgb) > 0.185 ? '#0b0e17' : '#ffffff';
    }
 
    function resolvePalette() {
-      const src =
-         styles.colors && styles.colors.use_custom_colors
-            ? styles.colors
-            : (activeTheme || {});
+      const useCustom = !!(styles.colors && styles.colors.use_custom_colors);
+      const custom = useCustom ? styles.colors : {};
+      const base = activeTheme || {};
       const d = (typeof DEFAULT_STYLES !== 'undefined' && DEFAULT_STYLES.colors) || {};
-      const accent = src.accent || d.accent;
+      const pick = (k, alt) => {
+         const cv = String(custom[k] || (alt ? custom[alt] : '') || '').trim();
+         if (cv) return cv;
+         const bv = String(base[k] || (alt ? base[alt] : '') || '').trim();
+         if (bv) return bv;
+         return String(d[k] || (alt ? d[alt] : '') || '').trim();
+      };
+      const bg = pick('bg') || '#0d0e12';
+      const panel = pick('panel') || '#16181e';
+      const surface = pick('surface') || panel;
+      const rawAccent = pick('accent') || '#5e6ad2';
+      const isLight = isHexColorLight(bg);
+      const accent = ensureAccentContrast(rawAccent, panel, 3.7, isLight);
+      const accentAdapted = accent.toLowerCase() !== rawAccent.trim().toLowerCase();
+      const explicitAccentBg =
+         String(custom.accent_bg || custom.accentBg || '').trim() ||
+         String(base.accent_bg || base.accentBg || '').trim();
+      const customAccentActive = useCustom && Boolean(String(custom.accent || '').trim());
+      const accentBg =
+         accentAdapted || customAccentActive || !explicitAccentBg
+            ? mixHexColors(panel, accent, isLight ? 0.13 : 0.18)
+            : explicitAccentBg;
+      const accentText = ensureAccentContrast(
+         ensureAccentContrast(accent, panel, 5.2, isLight),
+         accentBg,
+         5.5,
+         isLight,
+      );
       return {
-         bg: src.bg || d.bg,
-         panel: src.panel || d.panel,
-         surface: src.surface || d.surface || src.panel || d.panel,
-         elevated: src.elevated || d.elevated,
-         border: src.border || d.border,
-         borderHover: src.border_hover || src.borderHover || d.border_hover,
-         fg: src.fg || d.fg,
-         secondary: src.secondary || d.secondary,
-         muted: src.muted || d.muted,
+         bg: bg,
+         panel: panel,
+         surface: surface,
+         elevated: pick('elevated') || '#1e2129',
+         border: pick('border') || '#242731',
+         borderHover: pick('border_hover', 'borderHover') || '#444651',
+         fg: pick('fg') || '#eaecef',
+         secondary: pick('secondary') || '#b4b8c4',
+         muted: pick('muted') || '#8a8f9e',
          accent: accent,
+         accentText: accentText,
          onAccent: contrastOnAccent(accent),
-         accentBg: src.accent_bg || src.accentBg || d.accent_bg,
-         hover: src.hover || d.hover,
-         tabActive: src.tab_active || src.tabActive || d.tab_active,
-         tabInactive: src.tab_inactive || src.tabInactive || d.tab_inactive || 'transparent',
+         accentBg: accentBg,
+         hover: pick('hover') || '#1b1e26',
+         tabActive: pick('tab_active', 'tabActive') || '#16181e',
+         tabInactive: pick('tab_inactive', 'tabInactive') || 'transparent',
+         isLight: isLight,
       };
    }
 
@@ -2535,8 +2720,8 @@
       const mobOffsetCss = !IS_CONTENT_TAB && isMob
          ? `
             :root {
-                --fnx-host-top-offset: ${mobTopVisible ? topH : mobBarVisible && mobPos === 'top' ? mobH : '0px'};
-                --fnx-host-bottom-offset: ${mobBarVisible && mobPos !== 'top' ? mobH : '0px'};
+                --fnx-host-top-offset: ${mobTopVisible ? topH : mobBarVisible && mobPos === 'top' ? `calc(${mobH} + env(safe-area-inset-top, 0px))` : '0px'};
+                --fnx-host-bottom-offset: ${mobBottomClearance || '0px'};
             }
             ${
                mobTopPaddingRules
@@ -2621,10 +2806,17 @@
          );
       }
       const p = resolvePalette();
+      if (shadowRoot.host) {
+         if (p.isLight) {
+            shadowRoot.host.setAttribute('data-theme-kind', 'light');
+         } else {
+            shadowRoot.host.removeAttribute('data-theme-kind');
+         }
+      }
       if (__fnxAndroidSetSystemBarTheme && p && p.bg) {
          const bgHex = String(p.bg || '').trim();
          const panelHex = String(p.panel || bgHex).trim();
-         const light = isHexColorLight(bgHex);
+         const light = p.isLight;
          const sig = bgHex + '|' + panelHex + '|' + (light ? '1' : '0');
          if (sig !== lastAndroidBarThemeSig) {
             lastAndroidBarThemeSig = sig;
@@ -2748,8 +2940,10 @@
                 --fnx-secondary: ${p.secondary};
                 --fnx-muted: ${p.muted};
                 --fnx-accent: ${p.accent};
+                --fnx-accent-text: ${p.accentText};
                 --fnx-on-accent: ${p.onAccent};
                 --fnx-accent-bg: ${p.accentBg};
+                --fnx-scrim: ${p.isLight ? 'rgba(15, 18, 28, 0.30)' : 'rgba(5, 6, 10, 0.56)'};
                 --fnx-hover: ${p.hover};
                 --fnx-tab-active: ${p.tabActive};
                 --fnx-tab-inactive: ${p.tabInactive};
@@ -3246,7 +3440,7 @@
             'font-size: 11.5px; color: var(--fnx-muted); padding: 0 6px;';
          emptyHint.textContent = zh
             ? '暂无快捷方式 — 点击地址栏星标即可固定到这里'
-            : 'No shortcuts saved — click the star icon in the address bar to pin sites here';
+            : 'No bookmarks saved — click the star icon in the address bar to pin sites here';
          frag.appendChild(emptyHint);
          bmList.appendChild(frag);
          return;
@@ -3748,8 +3942,8 @@
          }
          deskStar.classList.toggle('active-route', starred);
          deskStar.title = starred
-            ? (isZh() ? `取消收藏 (${keybinds.bookmark_page || 'Ctrl+D'})` : `Remove shortcut (${keybinds.bookmark_page || 'Ctrl+D'})`)
-            : (isZh() ? `收藏此页 (${keybinds.bookmark_page || 'Ctrl+D'})` : `Save shortcut (${keybinds.bookmark_page || 'Ctrl+D'})`);
+            ? (isZh() ? `取消收藏 (${keybinds.bookmark_page || 'Ctrl+D'})` : `Remove bookmark (${keybinds.bookmark_page || 'Ctrl+D'})`)
+            : (isZh() ? `收藏此页 (${keybinds.bookmark_page || 'Ctrl+D'})` : `Bookmark page (${keybinds.bookmark_page || 'Ctrl+D'})`);
       }
 
       cachedReaderable = !internal && (
@@ -4699,6 +4893,8 @@
          const isHist = isInternalHistory(tab.url);
          const isBm = isInternalBookmarks(tab.url);
          const isDl = isInternalDownloads(tab.url);
+         const isNotes = isInternalNotes(tab.url);
+         const isBlocked = isInternalBlocked(tab.url);
          const isNt = isInternalNewtab(tab.url);
          const card = document.createElement('div');
          card.className = isActive
@@ -4722,9 +4918,13 @@
                 ? (zh ? '书签管理' : 'Bookmarks')
                 : isDl
                   ? (zh ? '下载管理' : 'Downloads')
-                  : isNt
-                    ? (zh ? '起始页' : 'Start page')
-                    : tab.title || (zh ? '新标签页' : 'New tab');
+                  : isNotes
+                    ? (zh ? '笔记' : 'Notes')
+                    : isBlocked
+                      ? (zh ? '安全防护已拦截' : 'Blocked')
+                      : isNt
+                        ? (zh ? '起始页' : 'Start page')
+                        : tab.title || (zh ? '新标签页' : 'New tab');
          if (tab.pinned) {
             const pinBadge = document.createElement('span');
             pinBadge.className = 'fnx-drawer-pin-icon';
@@ -4746,9 +4946,13 @@
                 ? 'fynexo://bookmarks'
                 : isDl
                   ? 'fynexo://downloads'
-                  : isNt
-                    ? 'fynexo://newtab'
-                    : formatHostLabel(tab.url || '');
+                  : isNotes
+                    ? 'fynexo://notes'
+                    : isBlocked
+                      ? 'fynexo://blocked'
+                      : isNt
+                        ? 'fynexo://newtab'
+                        : formatHostLabel(tab.url || '');
 
          meta.appendChild(t);
          meta.appendChild(u);
@@ -5464,7 +5668,15 @@
                entries.push({
                   label: zh ? '图片另存为...' : 'Save image as...',
                   icon: 'download',
-                  onClick: () => sendIpc({ type: 'SAVE_IMAGE_URL', url: imgSrc }),
+                  onClick: () => {
+                     if (__fnxAndroidDownloadUrl && /^https?:\/\//i.test(imgSrc)) {
+                        try {
+                           __fnxAndroidDownloadUrl(imgSrc, '');
+                           return;
+                        } catch (_) {}
+                     }
+                     sendIpc({ type: 'SAVE_IMAGE_URL', url: imgSrc });
+                  },
                });
             }
             if (!isMobilePlatform() && typeof ClipboardItem !== 'undefined' && navigator.clipboard && navigator.clipboard.write) {
@@ -5828,6 +6040,12 @@
       }
       if (isInternalDownloads(rawUrl)) {
          return 'fynexo://downloads';
+      }
+      if (isInternalNotes(rawUrl)) {
+         return 'fynexo://notes';
+      }
+      if (isInternalBlocked(rawUrl)) {
+         return 'fynexo://blocked';
       }
       return formatHostLabel(rawUrl) || rawUrl;
    }
@@ -6474,6 +6692,7 @@
          { zh: '打开性能与内存设置', en: 'Open Performance & Memory Settings', kw: 'performance ram memory eco preset 性能 内存 设置', run: () => sendIpc({ type: 'NAVIGATE', url: 'fynexo://settings#sec-performance' }) },
          { zh: '硬刷新并清理缓存', en: 'Hard reload & clear cache', kw: 'reload refresh cache 刷新 缓存', run: () => performHardCacheBustReload() },
          { zh: '打开下载管理中心', en: 'Open Downloads Manager', kw: 'downloads manager files 下载 管理 文件', run: () => sendIpc({ type: 'NEW_TAB', url: 'fynexo://downloads' }) },
+         { zh: '打开笔记中心', en: 'Open Notes', kw: 'notes scratchpad markdown 笔记 备忘 便签', run: () => sendIpc({ type: 'NEW_TAB', url: 'fynexo://notes' }) },
          { zh: '搜索打开的标签页 (Ctrl+Shift+A)', en: 'Search Open Tabs (Ctrl+Shift+A)', kw: 'tabs search switch 标签 搜索 切换', run: () => { if (typeof openModalHudRef === 'function') openModalHudRef('tabs'); } },
          { zh: '原地翻译当前网页', en: 'Translate Page In-Place', kw: 'translate page language 翻译 网页 双语', run: () => triggerPageTranslate() },
          { zh: '切换双栏分屏视图', en: 'Toggle Split View', kw: 'split view dual pane 分屏 双栏', run: () => sendIpc({ type: 'TOGGLE_SPLIT_VIEW' }) },
@@ -6939,6 +7158,7 @@
                ['fynexo://history', zh ? '浏览历史' : 'History', 'fynexo://history history 历史 历史记录'],
                ['fynexo://bookmarks', zh ? '书签管理' : 'Bookmarks', 'fynexo://bookmarks bookmarks 书签 收藏夹'],
                ['fynexo://downloads', zh ? '下载管理' : 'Downloads', 'fynexo://downloads downloads 下载 管理 文件'],
+               ['fynexo://notes', zh ? '笔记' : 'Notes', 'fynexo://notes notes scratchpad markdown 笔记 备忘 便签'],
                ['fynexo://newtab', zh ? '起始页' : 'Start Page', 'fynexo://newtab newtab start home 起始页 主页'],
             ];
             for (let i = 0; i < internalPages.length; i++) {
@@ -7784,6 +8004,13 @@
       ) {
          return 'fynexo://downloads';
       }
+      if (
+         /^(notes|fynexo:notes|about:notes)$/i.test(
+            raw,
+         )
+      ) {
+         return 'fynexo://notes';
+      }
       if (/^view-source:https?:\/\//i.test(raw)) {
          return raw;
       }
@@ -7876,6 +8103,27 @@
       const act = shadowRoot.querySelector('.fnx-tab-item.active');
       if (act) {
          act.classList.toggle('is-loading', isPageLoading);
+      }
+      const nextIcon = isPageLoading ? 'close' : 'reload';
+      const zh = isZh();
+      const mbReloadEl = shadowRoot.getElementById('__fynexo_mb_reload__');
+      if (mbReloadEl && mbReloadEl.dataset.iconKind !== nextIcon) {
+         mbReloadEl.dataset.iconKind = nextIcon;
+         mbReloadEl.textContent = '';
+         mbReloadEl.appendChild(createIcon(nextIcon));
+         mbReloadEl.setAttribute(
+            'aria-label',
+            isPageLoading ? (zh ? '停止加载' : 'Stop loading') : (zh ? '重新加载' : 'Reload'),
+         );
+      }
+      const deskReloadEl = shadowRoot.getElementById('__fynexo_btn_reload__');
+      if (deskReloadEl && deskReloadEl.dataset.iconKind !== nextIcon) {
+         deskReloadEl.dataset.iconKind = nextIcon;
+         deskReloadEl.textContent = '';
+         deskReloadEl.appendChild(createIcon(nextIcon));
+         deskReloadEl.title = isPageLoading
+            ? (zh ? '停止加载 (Esc)' : 'Stop loading (Esc)')
+            : (zh ? '重新加载 (Ctrl+R)' : 'Reload (Ctrl+R)');
       }
    }
 
@@ -8077,6 +8325,20 @@
          } catch (_) {}
       }
       sendIpc({ type: 'RELOAD' });
+   }
+
+   function requestStopLoading() {
+      finishProgress(true);
+      if (__FNX_MOBILE_HOST && __fnxAndroidStopLoading) {
+         try {
+            __fnxAndroidStopLoading();
+            return;
+         } catch (_) {}
+      }
+      try {
+         if (typeof window.stop === 'function') window.stop();
+      } catch (_) {}
+      sendIpc({ type: 'STOP_LOADING' });
    }
 
    function togglePreferences() {
@@ -8794,6 +9056,25 @@
       navState.canForward = !!canForward;
       syncNavButtons();
    });
+
+   exposeReadOnly('__fynexo_on_android_system_theme__', function (isDark) {
+      if (!__FNX_MOBILE_HOST) return;
+      sendIpc({ type: 'SYNC_SYSTEM_THEME', dark: !!isDark });
+   });
+
+   if (__FNX_MOBILE_HOST) {
+      try {
+         if (
+            window.__fynexo_android__ &&
+            typeof window.__fynexo_android__.isSystemDarkMode === 'function'
+         ) {
+            sendIpc({
+               type: 'SYNC_SYSTEM_THEME',
+               dark: !!window.__fynexo_android__.isSystemDarkMode(),
+            });
+         }
+      } catch (_) {}
+   }
 
    exposeReadOnly('__fynexo_on_ime_inset__', function (imeOpen) {
       if (!imeOpen) {
@@ -9615,10 +9896,15 @@
             'reload',
             'Reload (Ctrl+R)',
             () => {
-               requestPageReload();
+               if (isPageLoading) {
+                  requestStopLoading();
+               } else {
+                  requestPageReload();
+               }
             },
          );
          btnReload.id = '__fynexo_btn_reload__';
+         btnReload.dataset.iconKind = 'reload';
          leftZone.appendChild(btnReload);
          navRow.appendChild(leftZone);
 
@@ -10398,12 +10684,22 @@
          addMenuItem(
             'star',
             'Bookmarks',
-            '',
+            'Ctrl+Shift+O',
             () => {
                triggerProgress();
                sendIpc({ type: 'NAVIGATE', url: 'fynexo://bookmarks' });
             },
             '书签管理',
+         );
+         addMenuItem(
+            'fileText',
+            'Notes',
+            '',
+            () => {
+               triggerProgress();
+               sendIpc({ type: 'NAVIGATE', url: 'fynexo://notes' });
+            },
+            '笔记',
          );
          addMenuItem(
             'reader',
@@ -10989,7 +11285,7 @@
             moreToolsDrawer,
          );
 
-         addMenuItem(
+         const resMonMenuItem = addMenuItem(
             'cpu',
             'Resource Monitor',
             '',
@@ -10999,6 +11295,7 @@
             '内存与资源监视',
             moreToolsDrawer,
          );
+         resMonMenuItem.classList.add('fnx-desktop-only-row');
 
          addMenuItem(
             'broom',
@@ -13535,18 +13832,9 @@
          }
 
          function updateShieldState() {
-            if (isInternalAny()) {
-               shieldBadge.style.display = 'none';
-               return;
-            }
-            const count = getDetectedAdCount();
-            if (count > 0 && config.adblock !== false) {
-               shieldBadge.textContent = count > 99 ? '99+' : String(count);
-               shieldBadge.style.display = 'flex';
-            } else {
-               shieldBadge.style.display = 'none';
-            }
-            if (IS_CONTENT_TAB && typeof reportContentPageMetaRef === 'function') {
+            // Keep trigger clean without numeric counter clutter; details remain in the Shield popover.
+            shieldBadge.style.display = 'none';
+            if (!isInternalAny() && IS_CONTENT_TAB && typeof reportContentPageMetaRef === 'function') {
                reportContentPageMetaRef(false);
             }
          }
@@ -14315,12 +14603,12 @@
          uiAccentLbl.className = 'fnx-pop-sub';
          const uiAccentRow = document.createElement('div');
          uiAccentRow.style.cssText = 'display: flex; align-items: center; gap: 6px; flex-wrap: wrap;';
-         const accentSwatches = ['#7A88F7', '#38BDF8', '#10B981', '#F43F5E', '#F59E0B', '#A855F7', '#EC4899'];
+         const accentSwatches = ['#5E6AD2', '#38BDF8', '#10B981', '#F43F5E', '#F59E0B', '#A855F7', '#EC4899'];
          const applyAccentLive = (hex) => {
             styles.colors = styles.colors || {};
             styles.colors.use_custom_colors = true;
             styles.colors.accent = hex;
-            styles.colors.accent_bg = hex + '26';
+            styles.colors.accent_bg = '';
             applyShadowStyles();
             sendIpc({ type: 'PATCH_HUD_PREFS', accent_color: hex });
          };
@@ -14337,7 +14625,7 @@
          });
          const customColorPicker = document.createElement('input');
          customColorPicker.type = 'color';
-         customColorPicker.value = '#7a88f7';
+         customColorPicker.value = '#5e6ad2';
          customColorPicker.style.cssText = 'width: 24px; height: 24px; border: none; background: transparent; cursor: pointer; padding: 0;';
          customColorPicker.oninput = () => applyAccentLive(customColorPicker.value);
          uiAccentRow.appendChild(customColorPicker);
@@ -15354,11 +15642,16 @@
 
          const mbReload = document.createElement('button');
          mbReload.id = '__fynexo_mb_reload__';
+         mbReload.dataset.iconKind = 'reload';
          mbReload.setAttribute('aria-label', 'Reload');
          mbReload.appendChild(createIcon('reload'));
          mbReload.onclick = (e) => {
             e.stopPropagation();
-            requestPageReload();
+            if (isPageLoading) {
+               requestStopLoading();
+            } else {
+               requestPageReload();
+            }
          };
 
          mbPill.appendChild(mbPillTrigger);
@@ -16415,15 +16708,50 @@
 
             const spBodyNotes = document.createElement('div');
             spBodyNotes.className = 'fnx-sp-body fnx-sp-notes-wrap hidden';
+            const spNotesTop = document.createElement('div');
+            spNotesTop.style.cssText =
+               'display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px 4px;';
+            const spNotesLabel = document.createElement('span');
+            spNotesLabel.style.cssText =
+               'font-size: 11.5px; font-weight: 600; color: var(--fnx-secondary);';
+            spNotesLabel.textContent = zh ? '随手笔记（已同步至笔记中心）' : 'Quick Note (synced with Notes)';
+            const spOpenNotesBtn = document.createElement('button');
+            spOpenNotesBtn.type = 'button';
+            spOpenNotesBtn.className = 'fnx-pop-btn';
+            spOpenNotesBtn.style.cssText = 'height: 26px; padding: 0 9px; font-size: 11px;';
+            spOpenNotesBtn.textContent = zh ? '打开全部笔记' : 'All Notes';
+            spOpenNotesBtn.onclick = () => {
+               toggleSidePanel(false);
+               triggerProgress();
+               sendIpc({ type: 'NAVIGATE', url: 'fynexo://notes' });
+            };
+            spNotesTop.appendChild(spNotesLabel);
+            spNotesTop.appendChild(spOpenNotesBtn);
+            spBodyNotes.appendChild(spNotesTop);
+
             const spTextarea = document.createElement('textarea');
             spTextarea.className = 'fnx-sp-textarea';
             spTextarea.placeholder = zh
-               ? '在这里写随手笔记、代码片段… 浏览器会自动本地保存。'
-               : 'Type quick notes, scratchpad, code snippets here... Auto-saved locally.';
+               ? '在这里写随手笔记、代码片段… 自动本地保存并同步到 fynexo://notes。'
+               : 'Type quick notes, scratchpad, code snippets here... Auto-saved to fynexo://notes.';
+            const spQuickNoteId = 'mobile-quick-note';
+            let spQuickNoteMeta = null;
             try {
-               spTextarea.value =
-                  window.localStorage.getItem('__fnx_side_notes__') || '';
+               const existingNotes = Array.isArray(bootPayload && bootPayload.notes)
+                  ? bootPayload.notes
+                  : [];
+               const syncedQuick = existingNotes.find(
+                  (n) => n && n.id === spQuickNoteId,
+               );
+               if (syncedQuick && typeof syncedQuick.content === 'string') {
+                  spQuickNoteMeta = syncedQuick;
+                  spTextarea.value = syncedQuick.content;
+               } else {
+                  spTextarea.value =
+                     window.localStorage.getItem('__fnx_side_notes__') || '';
+               }
             } catch (_) {}
+            let spNoteTimer = null;
             spTextarea.oninput = () => {
                try {
                   window.localStorage.setItem(
@@ -16431,6 +16759,24 @@
                      spTextarea.value,
                   );
                } catch (_) {}
+               if (spNoteTimer) clearTimeout(spNoteTimer);
+               spNoteTimer = setTimeout(() => {
+                  spNoteTimer = null;
+                  const val = spTextarea.value || '';
+                  sendIpc({
+                     type: 'UPSERT_NOTE',
+                     id: spQuickNoteId,
+                     title:
+                        (spQuickNoteMeta && spQuickNoteMeta.title) ||
+                        (zh ? '随手笔记' : 'Quick Note'),
+                     content: val,
+                     site_host: (spQuickNoteMeta && spQuickNoteMeta.site_host) || '',
+                     site_url: (spQuickNoteMeta && spQuickNoteMeta.site_url) || '',
+                     tags: Array.isArray(spQuickNoteMeta && spQuickNoteMeta.tags)
+                        ? spQuickNoteMeta.tags
+                        : [],
+                  });
+               }, 380);
             };
             spBodyNotes.appendChild(spTextarea);
 

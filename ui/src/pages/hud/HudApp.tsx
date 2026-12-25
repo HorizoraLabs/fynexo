@@ -7,24 +7,28 @@ import {
    ExternalLink,
    Pin,
    RotateCw,
+   X,
 } from 'lucide-react';
 import { SiteEmblem } from '@/components/SiteEmblem';
 import UI_DEFAULTS from '@/lib/defaults.json';
 import { formatHost } from '@/lib/ipc';
 import { translate } from '@/lib/i18n';
 import { BookmarksBar } from './components/BookmarksBar';
-import { NavBar } from './components/NavBar';
+import { BrandLogoButton, NavBar } from './components/NavBar';
 import { Overlays } from './components/Overlays';
 import { Popovers } from './components/Popovers';
 import { SidePanel } from './components/SidePanel';
 import { TabStrip, WindowControls } from './components/TabStrip';
 import { HudProvider, hudIpc, useHud } from './HudContext';
+import { HUD_Z, SHELL_METRICS } from './ui/shellMetrics';
 
 const HudShellInner: React.FC = () => {
    const {
+      boot,
       styles,
       config,
       activeTab,
+      splitTabId,
       zh,
       canBack,
       canForward,
@@ -48,6 +52,8 @@ const HudShellInner: React.FC = () => {
       dismissAllOverlays,
       focusOmnibox,
       setActiveModal,
+      setSideRailOpen,
+      setSidePanelOpen,
       requestLayoutSync,
    } = useHud();
 
@@ -62,6 +68,15 @@ const HudShellInner: React.FC = () => {
    const [topbarHeight, setTopbarHeight] = useState(104);
    const [navAnchorTop, setNavAnchorTop] = useState(80);
    const [vertInsetWidth, setVertInsetWidth] = useState(0);
+   const [viewportWidth, setViewportWidth] = useState(
+      () => window.innerWidth || 1280,
+   );
+
+   useEffect(() => {
+      const onResize = () => setViewportWidth(window.innerWidth || 1280);
+      window.addEventListener('resize', onResize);
+      return () => window.removeEventListener('resize', onResize);
+   }, []);
 
    const topbar = (styles.topbar ?? {}) as Record<string, unknown>;
    const visibleDesktop = topbar.visible_on_desktop !== false;
@@ -69,6 +84,9 @@ const HudShellInner: React.FC = () => {
       topbar.layout || UI_DEFAULTS.topbar.layout,
    ).toLowerCase();
    const isVertical = layout === 'vertical';
+   const wantsSingleRow = layout === 'single' || layout === 'compact';
+   // Stay single-row at all widths (narrow/overflow tabs collapse gracefully into "[Active Tab] + [N v]")
+   const isSingleRow = wantsSingleRow;
    const dockBottom =
       String(
          topbar.dock_position || UI_DEFAULTS.topbar.dock_position,
@@ -82,14 +100,14 @@ const HudShellInner: React.FC = () => {
       topbar.vertical_width || UI_DEFAULTS.topbar.vertical_width,
    );
    const titlebarHeight = String(
-      topbar.titlebar_height || UI_DEFAULTS.topbar.titlebar_height,
+      topbar.titlebar_height || (!isVertical && !isSingleRow ? '34px' : UI_DEFAULTS.topbar.titlebar_height),
    );
    const winControlsLeft =
       String(
          styles.tokens?.window_controls_position ||
             UI_DEFAULTS.tokens.window_controls_position,
       ).toLowerCase() === 'left';
-   const spSide = String(config.side_panel_side || 'right').toLowerCase();
+   const spSide = String(config.side_panel_side || 'left').toLowerCase();
 
    const overlayActive =
       omniboxFocused ||
@@ -105,6 +123,7 @@ const HudShellInner: React.FC = () => {
       !visibleDesktop ||
       (isFullscreen && !fullscreenPeek && !overlayActive) ||
       (autoHide && !autoHideHover && !overlayActive);
+   const frameActive = visibleDesktop && !isFullscreen && !autoHide && !appMode;
 
    useEffect(() => {
       const el = topbarRef.current;
@@ -125,7 +144,15 @@ const HudShellInner: React.FC = () => {
       const ro = new ResizeObserver(measure);
       ro.observe(el);
       return () => ro.disconnect();
-   }, [chromeHidden, layout, dockBottom, topbar.bookmarks_bar, appMode, requestLayoutSync]);
+   }, [
+      chromeHidden,
+      layout,
+      isSingleRow,
+      dockBottom,
+      topbar.bookmarks_bar,
+      appMode,
+      requestLayoutSync,
+   ]);
 
    useEffect(() => {
       if (!isVertical) setVertHidden(false);
@@ -159,9 +186,53 @@ const HudShellInner: React.FC = () => {
 
    // Global keyboard shortcuts when HUD webview has focus
    useEffect(() => {
+      const matchesCombo = (e: KeyboardEvent, comboRaw?: string) => {
+         const combo = String(comboRaw || '').trim();
+         if (!combo) return false;
+         const parts = combo
+            .split('+')
+            .map((p) => p.trim().toLowerCase())
+            .filter(Boolean);
+         if (parts.length === 0) return false;
+         let needCtrl = false;
+         let needAlt = false;
+         let needShift = false;
+         let keyToken = '';
+         for (const p of parts) {
+            if (p === 'ctrl' || p === 'control' || p === 'cmd' || p === 'meta')
+               needCtrl = true;
+            else if (p === 'alt' || p === 'option') needAlt = true;
+            else if (p === 'shift') needShift = true;
+            else keyToken = p;
+         }
+         if (!keyToken) return false;
+         const hasCtrl = e.ctrlKey || e.metaKey;
+         if (hasCtrl !== needCtrl || e.altKey !== needAlt || e.shiftKey !== needShift)
+            return false;
+         const evKey = e.key.toLowerCase();
+         const evCode = (e.code || '').toLowerCase();
+         if (evKey === keyToken) return true;
+         if (keyToken.length === 1 && evCode === `key${keyToken}`) return true;
+         return false;
+      };
       const onKeyDown = (e: KeyboardEvent) => {
          if (e.key === 'Escape') {
             dismissAllOverlays();
+            return;
+         }
+         const sidePanelCombo = boot.keybinds?.toggle_side_panel || 'Alt+S';
+         const spMode = String(config.side_panel_mode || 'on')
+            .trim()
+            .toLowerCase();
+         if (spMode !== 'off' && matchesCombo(e, sidePanelCombo)) {
+            e.preventDefault();
+            setSideRailOpen((prevRail) => {
+               if (prevRail) {
+                  setSidePanelOpen(false);
+                  return false;
+               }
+               return true;
+            });
             return;
          }
          if ((e.ctrlKey || e.metaKey) && !e.altKey) {
@@ -192,18 +263,26 @@ const HudShellInner: React.FC = () => {
       };
       window.addEventListener('keydown', onKeyDown);
       return () => window.removeEventListener('keydown', onKeyDown);
-   }, [dismissAllOverlays, focusOmnibox, setActiveModal]);
+   }, [
+      boot.keybinds?.toggle_side_panel,
+      config.side_panel_mode,
+      dismissAllOverlays,
+      focusOmnibox,
+      setActiveModal,
+      setSideRailOpen,
+      setSidePanelOpen,
+   ]);
 
    const hasBackdropDismiss = Boolean(
       activePopover ||
-         activeModal ||
-         tabCtxMenu ||
-         pageCtxMenu ||
-         bmCtxMenu ||
-         bmFolderCtxMenu ||
-         bmBarCtxMenu ||
-         bmModal ||
-         omniboxFocused,
+      activeModal ||
+      tabCtxMenu ||
+      pageCtxMenu ||
+      bmCtxMenu ||
+      bmFolderCtxMenu ||
+      bmBarCtxMenu ||
+      bmModal ||
+      omniboxFocused,
    );
 
    const handleTitlebarMouseDown = (e: React.MouseEvent) => {
@@ -211,7 +290,7 @@ const HudShellInner: React.FC = () => {
       const target = e.target as HTMLElement | null;
       if (
          target?.closest(
-            'button, input, textarea, select, a, [role="button"], [data-fnx="omnibox"], [data-fnx="tab-item"], [data-hud-region="overlay"]',
+            'button, input, textarea, select, a, [role="button"], [data-fnx="omnibox"], [data-fnx="tab-item"], [data-fnx="compact-active-tab"], [data-hud-region="overlay"]',
          )
       ) {
          return;
@@ -255,6 +334,21 @@ const HudShellInner: React.FC = () => {
       // eslint-disable-next-line react-hooks/exhaustive-deps
    }, [overlayActive, autoHide, isFullscreen]);
 
+   // Render translucent modal backdrop inside the Content WebView2 itself (so Windows child HWND
+   // never covers the webpage with an opaque parent background).
+   const modalOpen = activeModal !== null || bmModal !== null;
+   useEffect(() => {
+      const scrim =
+         getComputedStyle(document.documentElement)
+            .getPropertyValue('--fnx-scrim')
+            .trim() || 'rgba(5, 6, 10, 0.54)';
+      hudIpc({
+         type: 'CONTENT_ACTION',
+         action: 'set_modal_scrim',
+         payload: { active: modalOpen, scrim },
+      });
+   }, [modalOpen, activeTab?.id, splitTabId, styles.colors, boot.active_theme]);
+
    return (
       <div
          className="pointer-events-none fixed inset-0 overflow-hidden"
@@ -262,11 +356,48 @@ const HudShellInner: React.FC = () => {
             if (fullscreenPeek || autoHideHover) scheduleHideChrome();
          }}
       >
-         {/* Full-window transparent click-away catcher when any overlay/menu is open */}
-         {hasBackdropDismiss && (
+         {/* Edge-style continuous window frame wrapping left/right/bottom + rounded viewport cutout */}
+         {frameActive && (
+            <div
+               style={{ zIndex: HUD_Z.viewportFrame }}
+               className="pointer-events-none fixed inset-0 overflow-hidden"
+            >
+               <div
+                  data-fnx="viewport-frame"
+                  style={{
+                     top: 'var(--fnx-frame-top, 40px)',
+                     left: `var(--fnx-frame-left, ${SHELL_METRICS.frameInset}px)`,
+                     right: `var(--fnx-frame-right, ${SHELL_METRICS.frameInset}px)`,
+                     bottom: `var(--fnx-frame-bottom, ${SHELL_METRICS.frameInset}px)`,
+                     borderRadius: `${SHELL_METRICS.frameRadius}px`,
+                     border: '1px solid var(--fnx-border)',
+                     boxShadow:
+                        '0 0 0 9999px var(--fnx-bg), inset 0 0 0 0.5px var(--fnx-border)',
+                  }}
+                  className="pointer-events-none fixed"
+               />
+            </div>
+         )}
+
+         {/* Full-window transparent click-away catcher when any popover/menu is open */}
+         {hasBackdropDismiss && !modalOpen && (
             <div
                onMouseDown={() => dismissAllOverlays()}
-               className="pointer-events-auto fixed inset-0 z-20"
+               style={{ zIndex: HUD_Z.backdropDismiss }}
+               className="pointer-events-auto fixed inset-0"
+            />
+         )}
+
+         {/* Dim HUD chrome (topbar/sidebar/sidepanel) while Content WebView2 renders its own translucent scrim */}
+         {modalOpen && (
+            <div
+               data-fnx="modal-backdrop"
+               onMouseDown={() => dismissAllOverlays()}
+               style={{
+                  backgroundColor: 'var(--fnx-scrim, rgba(5, 6, 10, 0.54))',
+                  zIndex: HUD_Z.modalBackdrop,
+               }}
+               className="fnx-anim-fade pointer-events-auto fixed inset-0 backdrop-blur-[2px]"
             />
          )}
 
@@ -278,7 +409,8 @@ const HudShellInner: React.FC = () => {
                   if (isFullscreen) setFullscreenPeek(true);
                   if (autoHide) setAutoHideHover(true);
                }}
-               className={`pointer-events-auto fixed inset-x-0 z-40 flex h-[6px] items-center justify-center ${
+               style={{ zIndex: HUD_Z.hoverTrigger }}
+               className={`pointer-events-auto fixed inset-x-0 flex h-[6px] items-center justify-center ${
                   dockBottom ? 'bottom-0' : 'top-0'
                }`}
             >
@@ -305,8 +437,14 @@ const HudShellInner: React.FC = () => {
                      scheduleHideChrome();
                   }
                }}
-               className={`pointer-events-auto fixed inset-x-0 z-30 flex flex-col border-(--fnx-hairline) bg-(--fnx-bg) text-(--fnx-fg) ${
-                  dockBottom ? 'bottom-0 border-t' : 'top-0 border-b'
+               className={`pointer-events-auto fixed inset-x-0 z-30 py-[1.5px] flex flex-col border-(--fnx-hairline) bg-(--fnx-bg) text-(--fnx-fg) ${
+                  frameActive
+                     ? dockBottom
+                        ? 'bottom-0'
+                        : 'top-0'
+                     : dockBottom
+                       ? 'bottom-0 border-t'
+                       : 'top-0 border-b'
                } ${autoHide || isFullscreen ? 'shadow-2xl' : ''}`}
             >
                {appMode ? (
@@ -314,7 +452,7 @@ const HudShellInner: React.FC = () => {
                   <div
                      onMouseDown={handleTitlebarMouseDown}
                      style={{ height: '36px' }}
-                     className="flex w-full items-center justify-between gap-2 bg-(--fnx-panel) px-2 select-none"
+                     className="flex w-full items-center justify-between gap-2 bg-(--fnx-bg) px-2 select-none"
                   >
                      <div className="flex min-w-0 items-center gap-1.5">
                         {winControlsLeft && <WindowControls />}
@@ -324,7 +462,7 @@ const HudShellInner: React.FC = () => {
                               disabled={!canBack}
                               onClick={() => hudIpc({ type: 'GO_BACK' })}
                               title={translate(zh, 'hud.nav.back_alt_left')}
-                              className="flex size-6.5 cursor-pointer items-center justify-center rounded-(--r-sm) text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg) disabled:opacity-30"
+                              className="flex size-6 cursor-pointer items-center justify-center rounded-(--r-sm) text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg) disabled:opacity-30"
                            >
                               <ChevronLeft className="size-3.5" />
                            </button>
@@ -333,14 +471,16 @@ const HudShellInner: React.FC = () => {
                               disabled={!canForward}
                               onClick={() => hudIpc({ type: 'GO_FORWARD' })}
                               title={translate(zh, 'hud.nav.forward_alt_right')}
-                              className="flex size-6.5 cursor-pointer items-center justify-center rounded-(--r-sm) text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg) disabled:opacity-30"
+                              className="flex size-6 cursor-pointer items-center justify-center rounded-(--r-sm) text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg) disabled:opacity-30"
                            >
                               <ChevronRight className="size-3.5" />
                            </button>
                            <button
                               type="button"
                               onClick={(e) => {
-                                 if (e.shiftKey) {
+                                 if (progress.active && progress.pct < 100) {
+                                    hudIpc({ type: 'STOP_LOADING' });
+                                 } else if (e.shiftKey) {
                                     hudIpc({
                                        type: 'HARD_RELOAD',
                                        clear_site_data: false,
@@ -349,10 +489,21 @@ const HudShellInner: React.FC = () => {
                                     hudIpc({ type: 'RELOAD' });
                                  }
                               }}
-                              title={translate(zh, 'hud.nav.reload_ctrl_r_hint')}
-                              className="flex size-6.5 cursor-pointer items-center justify-center rounded-(--r-sm) text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
+                              title={
+                                 progress.active && progress.pct < 100
+                                    ? translate(zh, 'hud.nav.stop_loading')
+                                    : translate(
+                                         zh,
+                                         'hud.nav.reload_ctrl_r_hint',
+                                      )
+                              }
+                              className="flex size-6 cursor-pointer items-center justify-center rounded-(--r-sm) text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
                            >
-                              <RotateCw className="size-3" />
+                              {progress.active && progress.pct < 100 ? (
+                                 <X className="size-3.5" />
+                              ) : (
+                                 <RotateCw className="size-3" />
+                              )}
                            </button>
                         </div>
                         <span className="h-3.5 w-px bg-(--fnx-hairline)" />
@@ -380,9 +531,9 @@ const HudShellInner: React.FC = () => {
                               })
                            }
                            title={translate(zh, 'hud.window.always_on_top')}
-                           className={`flex size-6.5 cursor-pointer items-center justify-center rounded-(--r-sm) transition-colors ${
+                           className={`flex size-6 cursor-pointer items-center justify-center rounded-(--r-sm) transition-colors ${
                               alwaysOnTop
-                                 ? 'bg-(--fnx-accent-bg) text-(--fnx-accent)'
+                                 ? 'bg-(--fnx-accent-bg) text-(--fnx-accent-text)'
                                  : 'text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)'
                            }`}
                         >
@@ -430,7 +581,10 @@ const HudShellInner: React.FC = () => {
                         >
                            <ExternalLink className="size-3" />
                            <span className="hidden sm:inline">
-                              {translate(zh, 'hud.webapp.open_in_browser_short')}
+                              {translate(
+                                 zh,
+                                 'hud.webapp.open_in_browser_short',
+                              )}
                            </span>
                         </button>
                         <button
@@ -446,16 +600,17 @@ const HudShellInner: React.FC = () => {
                   </div>
                ) : (
                   <>
-                     {/* Row 1: Titlebar with TabStrip (Deck mode) */}
-                     {!isVertical && (
+                     {/* Row 1: Compact Tab Bar (Deck / Zen mode — Brand Logo top-left + sleek editor tabs) */}
+                     {!isVertical && !isSingleRow && (
                         <div
                            onMouseDown={handleTitlebarMouseDown}
                            style={{ height: titlebarHeight }}
-                           className={`flex w-full pt-1 ${dockBottom ? 'items-center' : 'items-stretch'}`}
+                           className="flex w-full items-center pl-2"
                         >
                            {winControlsLeft && <WindowControls />}
+                           <BrandLogoButton />
                            {config.incognito && (
-                              <span className="ml-2 self-center rounded-full bg-[var(--fnx-incog-accent,#8b5cf6)]/18 px-2 py-0.5 text-[10.5px] font-medium text-[var(--fnx-incog-accent,#8b5cf6)]">
+                              <span className="ml-1.5 self-center rounded-full bg-[var(--fnx-incog-accent,#8b5cf6)]/18 px-2 py-0.5 text-[10.5px] font-medium text-[var(--fnx-incog-accent,#8b5cf6)]">
                                  InPrivate
                               </span>
                            )}
@@ -464,24 +619,27 @@ const HudShellInner: React.FC = () => {
                         </div>
                      )}
 
-                     {/* Deck or Vertical mode NavBar */}
+                     {/* NavBar (Deck, Vertical, or Minimal Single-Row mode) */}
                      <div
-                        onMouseDown={
-                           isVertical ? handleTitlebarMouseDown : undefined
-                        }
-                        className={`flex w-full items-center ${
-                           !isVertical && !dockBottom ? 'bg-(--fnx-panel)' : ''
-                        }`}
+                        onMouseDown={handleTitlebarMouseDown}
+                        className="flex w-full items-center"
                      >
-                        {isVertical && winControlsLeft && <WindowControls />}
+                        {(isVertical || isSingleRow) && winControlsLeft && (
+                           <WindowControls />
+                        )}
                         <div className="min-w-0 flex-1">
                            <NavBar
                               showVertToggle={isVertical}
                               vertHidden={vertHidden}
-                              onToggleVertHidden={() => setVertHidden((v) => !v)}
+                              onToggleVertHidden={() =>
+                                 setVertHidden((v) => !v)
+                              }
+                              inlineTabs={isSingleRow}
+                              dualRow={!isVertical && !isSingleRow}
+                              viewportWidth={viewportWidth}
                            />
                         </div>
-                        {isVertical && !winControlsLeft && (
+                        {(isVertical || isSingleRow) && !winControlsLeft && (
                            <WindowControls withDivider />
                         )}
                      </div>
@@ -494,17 +652,42 @@ const HudShellInner: React.FC = () => {
                      />
                   </>
                )}
-
-               {/* Progress bar shimmer */}
-               {progress.active && (
-                  <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] overflow-hidden bg-transparent">
-                     <div
-                        className="h-full bg-(--fnx-accent) transition-all duration-200"
-                        style={{ width: `${progress.pct}%` }}
-                     />
-                  </div>
-               )}
             </header>
+         )}
+
+         {/* Slim loading progress line flush with the rounded viewport frame edges */}
+         {progress.active && (
+            <div
+               style={
+                  frameActive
+                     ? {
+                          top: 'calc(var(--fnx-frame-top, 40px) + 1px)',
+                          left: `var(--fnx-frame-left, ${SHELL_METRICS.frameInset}px)`,
+                          right: `var(--fnx-frame-right, ${SHELL_METRICS.frameInset}px)`,
+                          height: `${SHELL_METRICS.frameRadius}px`,
+                          borderTopLeftRadius: `${SHELL_METRICS.frameRadius}px`,
+                          borderTopRightRadius: `${SHELL_METRICS.frameRadius}px`,
+                          zIndex: HUD_Z.progressFramed,
+                       }
+                     : {
+                          top: 'var(--fnx-frame-top, 40px)',
+                          left: 0,
+                          right: 0,
+                          height: '2px',
+                          zIndex: HUD_Z.progressFlat,
+                       }
+               }
+               className="pointer-events-none fixed overflow-hidden"
+            >
+               <div
+                  data-hud-region="passive"
+                  data-hud-radius="0"
+                  className={`h-[2px] bg-(--fnx-accent) transition-[width] duration-200 ease-out ${
+                     progress.pct < 99 ? 'rounded-r-full' : ''
+                  }`}
+                  style={{ width: `${progress.pct}%` }}
+               />
+            </div>
          )}
 
          {/* Vertical Sidebar (when layout === 'vertical' and not hidden) */}
@@ -523,15 +706,22 @@ const HudShellInner: React.FC = () => {
                }}
                onTransitionEnd={() => requestLayoutSync()}
                style={{
-                  top: dockBottom ? 0 : topbarHeight,
-                  height: `calc(100vh - ${topbarHeight}px)`,
+                  top: dockBottom
+                     ? frameActive
+                        ? SHELL_METRICS.frameInset
+                        : 0
+                     : topbarHeight,
+                  height: `calc(100vh - ${topbarHeight + (frameActive ? SHELL_METRICS.frameInset : 0)}px)`,
                   width: vertAutoExpand && !vertHover ? '52px' : vertWidth,
                   [vertSide === 'right' ? 'right' : 'left']: 0,
+                  zIndex: HUD_Z.shellRail,
                }}
-               className={`pointer-events-auto fixed z-30 flex flex-col bg-(--fnx-bg) text-(--fnx-fg) transition-[width] duration-150 ${
-                  vertSide === 'right'
-                     ? 'border-l border-(--fnx-hairline-hover)'
-                     : 'border-r border-(--fnx-hairline-hover)'
+               className={`pointer-events-auto fixed flex flex-col bg-(--fnx-bg) text-(--fnx-fg) transition-[width] duration-150 ${
+                  frameActive
+                     ? ''
+                     : vertSide === 'right'
+                       ? 'border-l border-(--fnx-hairline-hover)'
+                       : 'border-r border-(--fnx-hairline-hover)'
                }`}
             >
                <TabStrip vertical collapsed={vertAutoExpand && !vertHover} />
@@ -541,13 +731,31 @@ const HudShellInner: React.FC = () => {
          {/* Side Panel */}
          <div className="pointer-events-auto">
             <SidePanel
-               topOffset={chromeHidden || dockBottom ? 0 : topbarHeight}
-               bottomOffset={chromeHidden || !dockBottom ? 0 : topbarHeight}
+               topOffset={
+                  chromeHidden
+                     ? 0
+                     : dockBottom
+                       ? frameActive
+                          ? SHELL_METRICS.frameInset
+                          : 0
+                       : topbarHeight
+               }
+               bottomOffset={
+                  chromeHidden
+                     ? 0
+                     : dockBottom
+                       ? topbarHeight
+                       : frameActive
+                         ? SHELL_METRICS.frameInset
+                         : 0
+               }
                sideOffset={
                   !chromeHidden && isVertical && vertSide === spSide
                      ? vertInsetWidth
                      : 0
                }
+               frameActive={frameActive}
+               chromeHidden={chromeHidden || Boolean(appMode)}
             />
          </div>
 
@@ -570,7 +778,8 @@ const HudShellInner: React.FC = () => {
             <div
                data-hud-region="passive"
                data-hud-radius="10"
-               className="pointer-events-none fixed right-5 bottom-5 z-50 max-w-sm rounded-(--r-md) border border-[var(--fnx-border-hover)] bg-(--fnx-panel) px-3.5 py-2 text-[12.5px] font-medium text-(--fnx-fg) shadow-xl"
+               style={{ zIndex: HUD_Z.toast }}
+               className="pointer-events-none fixed right-5 bottom-5 max-w-sm rounded-(--r-md) border border-[var(--fnx-border-hover)] bg-(--fnx-panel) px-3.5 py-2 text-[12.5px] font-medium text-(--fnx-fg) shadow-xl"
             >
                {toast.msg}
             </div>

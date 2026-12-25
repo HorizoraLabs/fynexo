@@ -131,7 +131,7 @@ export const AccountSection: React.FC = () => {
 
          {/* Cloud Sync Credentials & Controls (when enabled) */}
          {syncProvider !== '' && (
-            <div className="mt-4 space-y-3 rounded-(--r-lg) border border-(--fnx-hairline) bg-(--fnx-surface)/40 p-4">
+            <div className="mt-4 space-y-3 rounded-[10px] border border-(--fnx-hairline) bg-(--fnx-panel)/88 p-4">
                <div className="flex items-center gap-2 text-[13px] font-medium text-(--fnx-fg)">
                   <Cloud className="h-4 w-4 text-(--fnx-accent)" />
                   <span>
@@ -378,7 +378,7 @@ export const AccountSection: React.FC = () => {
                <GroupLabel>
                   {translate(zh, 'settings.account.import_from_chrome_edge_brave_firefox')}
                </GroupLabel>
-               <div className="border-t border-b border-(--fnx-hairline)">
+               <div className="rounded-[10px] border border-(--fnx-hairline) bg-(--fnx-panel)/88 px-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 py-3.5">
                      <div className="flex flex-wrap items-center gap-4 text-[12.5px] text-(--fnx-secondary)">
                         <label className="inline-flex cursor-pointer items-center gap-1.5">
@@ -490,7 +490,7 @@ export const AccountSection: React.FC = () => {
                <GroupLabel>
                   {translate(zh, 'settings.account.browser_profiles')}
                </GroupLabel>
-               <div className="divide-y divide-(--fnx-hairline) border-t border-b border-(--fnx-hairline)">
+               <div className="divide-y divide-(--fnx-hairline) rounded-[10px] border border-(--fnx-hairline) bg-(--fnx-panel)/88 px-4">
                   {profiles.map((p) => (
                      <div
                         key={p.id}
@@ -508,7 +508,7 @@ export const AccountSection: React.FC = () => {
                               {p.name}
                            </span>
                            {p.id === activeProfileId && (
-                              <span className="rounded-full bg-(--fnx-accent-bg) px-2 py-0.5 text-[10.5px] font-medium text-(--fnx-accent)">
+                              <span className="rounded-full bg-(--fnx-accent-bg) px-2 py-0.5 text-[10.5px] font-medium text-(--fnx-accent-text)">
                                  {translate(zh, 'settings.account.active')}
                               </span>
                            )}

@@ -7,7 +7,7 @@
       "resolveJsonModule": true,
       "jsx": "react-jsx",
       "strict": true,
-      "noUnusedLocals": false,
+      "noUnusedLocals": true,
       "noUnusedParameters": false,
       "noFallthroughCasesInSwitch": true,
       "skipLibCheck": true,

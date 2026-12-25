@@ -83,7 +83,7 @@ export const SearchSection: React.FC = () => {
          />
 
          <GroupLabel>{translate(zh, 'settings.search.search_engines')}</GroupLabel>
-         <div className="divide-y divide-(--fnx-hairline) border-t border-b border-(--fnx-hairline)">
+         <div className="divide-y divide-(--fnx-hairline) rounded-[10px] border border-(--fnx-hairline) bg-(--fnx-panel)/88 px-4">
             {engines.map((eng) => {
                const isDefault = eng.id === activeEngineId;
                return (
@@ -97,7 +97,7 @@ export const SearchSection: React.FC = () => {
                               {eng.name}
                            </span>
                            {isDefault && (
-                              <span className="shrink-0 rounded-full bg-(--fnx-accent-bg) px-2 py-0.5 text-[10.5px] font-medium text-(--fnx-accent)">
+                              <span className="shrink-0 rounded-full bg-(--fnx-accent-bg) px-2 py-0.5 text-[10.5px] font-medium text-(--fnx-accent-text)">
                                  {translate(zh, 'settings.search.default')}
                               </span>
                            )}
@@ -160,7 +160,7 @@ export const SearchSection: React.FC = () => {
          </div>
 
          <GroupLabel>{translate(zh, 'settings.search.bang_triggers')}</GroupLabel>
-         <div className="divide-y divide-(--fnx-hairline) border-t border-b border-(--fnx-hairline)">
+         <div className="divide-y divide-(--fnx-hairline) rounded-[10px] border border-(--fnx-hairline) bg-(--fnx-panel)/88 px-4">
             {bangs.map((b) => (
                <div
                   key={b.trigger}
@@ -168,7 +168,7 @@ export const SearchSection: React.FC = () => {
                >
                   <div className="min-w-0 flex-1">
                      <div className="flex items-center gap-2">
-                        <span className="shrink-0 rounded bg-(--fnx-accent-bg) px-1.5 py-0.5 font-mono text-[11.5px] font-semibold text-(--fnx-accent)">
+                        <span className="shrink-0 rounded bg-(--fnx-accent-bg) px-1.5 py-0.5 font-mono text-[11.5px] font-semibold text-(--fnx-accent-text)">
                            {b.trigger}
                         </span>
                         <span className="truncate text-[12.5px] font-medium text-(--fnx-fg)">

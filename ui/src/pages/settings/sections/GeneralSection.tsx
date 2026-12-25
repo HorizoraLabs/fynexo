@@ -935,24 +935,45 @@ export const GeneralSection: React.FC = () => {
                </div>
 
                {/* Side Panel Web Panels */}
-               <div className="rounded-(--r-lg) border border-(--fnx-hairline) bg-(--fnx-surface)/40 p-3.5">
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                     <div className="text-[13px] font-medium text-(--fnx-fg)">
-                        {translate(zh, 'settings.general.side_panel_custom_web_panels_dock_side')}
+               {(!isMobile || config.ext_side_panel) && (
+                  <div className="rounded-(--r-lg) border border-(--fnx-hairline) bg-(--fnx-surface)/40 p-3.5">
+                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-[13px] font-medium text-(--fnx-fg)">
+                           {isMobile
+                              ? zh
+                                 ? '侧边栏自定义网页面板'
+                                 : 'Side Panel Custom Web Panels'
+                              : translate(zh, 'settings.general.side_panel_custom_web_panels_dock_side')}
+                        </div>
+                        {!isMobile && (
+                           <div className="flex flex-wrap items-center gap-2.5">
+                              <Switch
+                                 checked={
+                                    String(config.side_panel_mode || 'on')
+                                       .trim()
+                                       .toLowerCase() !== 'off'
+                                 }
+                                 onChange={(next) =>
+                                    updateConfig({
+                                       side_panel_mode: next ? 'on' : 'off',
+                                    })
+                                 }
+                              />
+                              <SegmentedControl
+                                 value={
+                                    (config.side_panel_side || 'left') as
+                                       | 'left'
+                                       | 'right'
+                                 }
+                                 options={[
+                                    { value: 'left', label: translate(zh, 'settings.general.left') },
+                                    { value: 'right', label: translate(zh, 'settings.general.right') },
+                                 ]}
+                                 onChange={(v) => updateConfig({ side_panel_side: v })}
+                              />
+                           </div>
+                        )}
                      </div>
-                     <SegmentedControl
-                        value={
-                           (config.side_panel_side || 'right') as
-                              | 'left'
-                              | 'right'
-                        }
-                        options={[
-                           { value: 'left', label: translate(zh, 'settings.general.left') },
-                           { value: 'right', label: translate(zh, 'settings.general.right') },
-                        ]}
-                        onChange={(v) => updateConfig({ side_panel_side: v })}
-                     />
-                  </div>
                   <div className="space-y-1.5">
                      {webPanels.map((wp) => (
                         <div
@@ -1017,6 +1038,7 @@ export const GeneralSection: React.FC = () => {
                      </Button>
                   </div>
                </div>
+               )}
 
                {/* Command Chains (desktop only) */}
                {!isMobile && (

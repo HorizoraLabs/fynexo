@@ -7,7 +7,8 @@ use super::rules::{default_site_rules, SiteRule};
 use super::styles::ComponentStyles;
 use super::themes::{ThemeColors, ThemePreset};
 use super::userdata::{
-    default_shortcuts, BookmarkItem, HistoryItem, ReadingListItem, SharedTabItem, WebAppItem,
+    default_shortcuts, BookmarkItem, HistoryItem, NoteItem, ReadingListItem, SharedTabItem,
+    WebAppItem,
 };
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -60,6 +61,8 @@ pub struct RuntimePayload {
     pub shared_tabs: Vec<SharedTabItem>,
     #[serde(default)]
     pub reading_list: Vec<ReadingListItem>,
+    #[serde(default)]
+    pub notes: Vec<NoteItem>,
     #[serde(default)]
     pub web_apps: Vec<WebAppItem>,
     pub site_rules: Vec<SiteRule>,
@@ -140,6 +143,8 @@ pub struct HudBootPayload<'a> {
     pub shared_tabs: &'a [SharedTabItem],
     #[serde(skip_serializing_if = "<[ReadingListItem]>::is_empty")]
     pub reading_list: &'a [ReadingListItem],
+    #[serde(skip_serializing_if = "<[NoteItem]>::is_empty")]
+    pub notes: &'a [NoteItem],
     #[serde(skip_serializing_if = "<[WebAppItem]>::is_empty")]
     pub web_apps: &'a [WebAppItem],
     #[serde(skip_serializing_if = "<[String]>::is_empty")]
@@ -193,6 +198,7 @@ impl<'a> HudBootPayload<'a> {
             active_profile_id: &payload.active_profile_id,
             shared_tabs: &payload.shared_tabs,
             reading_list: &payload.reading_list,
+            notes: &payload.notes,
             web_apps: &payload.web_apps,
             adblock_whitelist: &payload.adblock.whitelisted_domains,
             site_blacklist: &payload.adblock.site_blacklist,
@@ -263,6 +269,15 @@ pub struct DownloadsBootPayload<'a> {
     pub active_theme: &'a ThemeColors,
     pub downloads: &'a [DownloadEntry],
     pub downloads_dir: String,
+}
+
+/// Notes manager boot payload for `fynexo://notes`.
+#[derive(Serialize, Clone, Debug)]
+pub struct NotesBootPayload<'a> {
+    pub config: &'a AppConfig,
+    pub styles: &'a ComponentStyles,
+    pub active_theme: &'a ThemeColors,
+    pub notes: &'a [NoteItem],
 }
 
 impl<'a> NewTabBootPayload<'a> {

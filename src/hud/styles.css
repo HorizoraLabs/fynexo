@@ -369,7 +369,7 @@
                     font-size: 10px;
                     font-weight: 600;
                     background: color-mix(in srgb, var(--fnx-accent) 16%, transparent);
-                    color: var(--fnx-accent);
+                    color: var(--fnx-accent-text, var(--fnx-accent));
                     border: 1px solid color-mix(in srgb, var(--fnx-accent) 32%, transparent);
                 }
                 .fnx-tab-monogram {
@@ -1171,7 +1171,7 @@
                 }
                 .fnx-pop-switch.on::after {
                     transform: translateX(13px);
-                    background: #ffffff;
+                    background: var(--fnx-on-accent, #ffffff);
                 }
                 .fnx-pop-switch:disabled {
                     opacity: 0.36;
@@ -1900,7 +1900,7 @@
                 #__fynexo_mobile_drawer__ {
                     position: fixed;
                     inset: 0;
-                    background: rgba(0, 0, 0, 0.66);
+                    background: var(--fnx-scrim, rgba(5, 6, 10, 0.56));
                     z-index: 2147483647;
                     display: none;
                     flex-direction: column;
@@ -3072,7 +3072,7 @@
                 .fnx-prompt-btn.primary {
                     background: var(--fnx-accent);
                     border-color: var(--fnx-accent);
-                    color: var(--fnx-on-accent, #0b0e17);
+                    color: var(--fnx-on-accent, #ffffff);
                 }
                 .fnx-prompt-btn.primary:hover {
                     filter: brightness(1.08);

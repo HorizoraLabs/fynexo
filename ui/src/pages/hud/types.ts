@@ -5,6 +5,7 @@ import type {
   ComponentStyles,
   DownloadItem,
   HistoryItem,
+  NoteItem,
   PerfTelemetry,
   ReadingListItem,
   SharedTabItem,
@@ -96,6 +97,7 @@ export interface HudBootPayload {
   active_profile_id?: string;
   shared_tabs?: SharedTabItem[];
   reading_list?: ReadingListItem[];
+  notes?: NoteItem[];
   web_apps?: WebAppItem[];
   adblock_whitelist?: string[];
   site_blacklist?: string[];
@@ -161,6 +163,8 @@ export interface PopupBlockedPayload {
 export type ActivePopover =
   | null
   | 'main_menu'
+  | 'tabs_overflow'
+  | 'bookmark'
   | 'shield'
   | 'site_info'
   | 'downloads'
@@ -215,6 +219,22 @@ export type BookmarkModalState =
   | { kind: 'group'; bookmarks: BookmarkItem[] }
   | { kind: 'new_folder' }
   | { kind: 'rename_folder'; folder: string };
+
+export type SplitSide = 'left' | 'right' | 'top' | 'bottom';
+
+export type SplitNode =
+  | {
+      kind: 'leaf';
+      tab_id: number;
+    }
+  | {
+      kind: 'split';
+      id: number;
+      axis: 'horizontal' | 'vertical';
+      ratio: number;
+      first: SplitNode;
+      second: SplitNode;
+    };
 
 export interface PageContextMenuState {
   tab_id: number;

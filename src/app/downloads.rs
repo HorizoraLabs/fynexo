@@ -786,6 +786,44 @@ pub fn attach_windows_fullscreen(
     }
 }
 
+#[cfg(target_os = "windows")]
+pub fn attach_windows_audio_state(
+    webview: &wry::WebView,
+    win_id: usize,
+    bound_tab_id: Arc<std::sync::atomic::AtomicUsize>,
+    proxy: EventLoopProxy<UserEvent>,
+) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_8;
+    use webview2_com::IsDocumentPlayingAudioChangedEventHandler;
+    let core_wv = webview.webview();
+    unsafe {
+        if let Ok(wv8) = core_wv.cast::<ICoreWebView2_8>() {
+            let mut token: i64 = 0;
+            let _ = wv8.add_IsDocumentPlayingAudioChanged(
+                &IsDocumentPlayingAudioChangedEventHandler::create(Box::new(move |sender, _| {
+                    let tid = bound_tab_id.load(Ordering::Acquire);
+                    if tid != 0 {
+                        if let Some(wv_ref) = sender {
+                            if let Ok(wv8_ref) = wv_ref.cast::<ICoreWebView2_8>() {
+                                let mut playing = windows::core::BOOL(0);
+                                if wv8_ref.IsDocumentPlayingAudio(&mut playing).is_ok() {
+                                    let _ = proxy.send_event(UserEvent::TabAudioStateChanged {
+                                        win_id,
+                                        tab_id: tid,
+                                        playing: playing.as_bool(),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            );
+        }
+    }
+}
+
 /// Disable WebView2's built-in context menu on the HUD chrome WebView so right-clicking
 /// empty toolbar/sidebar space never flashes a mismatched system menu.
 #[cfg(target_os = "windows")]

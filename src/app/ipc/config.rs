@@ -3,8 +3,9 @@ use crate::adblock;
 use crate::config::data_dir;
 use crate::config::{
     create_profile, delete_profile, delete_theme_preset, launch_profile_process, load_all_themes,
-    load_profiles, save_theme_preset, themes_stamp, AppConfig, ComponentStyles, KeybindsConfig,
-    SetupBundle, SitePermissionsStore, SiteRule, SiteRulesStore, ThemePreset, UserData,
+    load_profiles, save_theme_preset, themes_stamp, AppConfig, BookmarkToggleResult,
+    ComponentStyles, KeybindsConfig, SetupBundle, SitePermissionsStore, SiteRule, SiteRulesStore,
+    ThemePreset, UserData,
 };
 use crate::util::LockExt;
 
@@ -33,20 +34,41 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 let folder = val["folder"].as_str().unwrap_or("");
                 let mut locked = app_state.lock_safe();
                 let zh = is_zh_lang(&locked.config.language);
-                let added = locked
+                let outcome = locked
                     .userdata
                     .toggle_bookmark_in_folder(title, &norm_url, folder);
-                locked.shortcuts_mtime = UserData::shortcuts_mtime();
-                locked.sync_dirty_since = Some(std::time::Instant::now());
-                drop(locked);
-                let _ = proxy.send_event(UserEvent::SyncConfig);
-                let _ = proxy.send_event(UserEvent::Toast(
-                    if added {
-                        if zh { "已保存到快捷方式".to_string() } else { "Saved to shortcuts".to_string() }
-                    } else {
-                        if zh { "已移除快捷方式".to_string() } else { "Removed shortcut".to_string() }
-                    },
-                ));
+                match outcome {
+                    BookmarkToggleResult::Added => {
+                        locked.shortcuts_mtime = UserData::shortcuts_mtime();
+                        locked.sync_dirty_since = Some(std::time::Instant::now());
+                        drop(locked);
+                        let _ = proxy.send_event(UserEvent::SyncConfig);
+                        let _ = proxy.send_event(UserEvent::Toast(if zh {
+                            "已添加书签".to_string()
+                        } else {
+                            "Bookmark added".to_string()
+                        }));
+                    }
+                    BookmarkToggleResult::Removed => {
+                        locked.shortcuts_mtime = UserData::shortcuts_mtime();
+                        locked.sync_dirty_since = Some(std::time::Instant::now());
+                        drop(locked);
+                        let _ = proxy.send_event(UserEvent::SyncConfig);
+                        let _ = proxy.send_event(UserEvent::Toast(if zh {
+                            "已移除书签".to_string()
+                        } else {
+                            "Bookmark removed".to_string()
+                        }));
+                    }
+                    BookmarkToggleResult::Unsupported => {
+                        drop(locked);
+                        let _ = proxy.send_event(UserEvent::Toast(if zh {
+                            "无法收藏内部页面".to_string()
+                        } else {
+                            "Cannot bookmark internal pages".to_string()
+                        }));
+                    }
+                }
             }
         }
         "ADD_BOOKMARK" => {
@@ -57,21 +79,33 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 }
                 let title = val["title"].as_str().unwrap_or("");
                 let folder = val["folder"].as_str().unwrap_or("");
+                let silent = val["silent"].as_bool().unwrap_or(false);
+                let tags: Vec<String> = val["tags"]
+                    .as_array()
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                            .take(16)
+                            .collect()
+                    })
+                    .unwrap_or_default();
                 let mut locked = app_state.lock_safe();
                 let zh = is_zh_lang(&locked.config.language);
                 if locked
                     .userdata
-                    .add_bookmark_in_folder(title, &norm_url, folder)
+                    .add_bookmark_in_folder(title, &norm_url, folder, &tags)
                 {
                     locked.shortcuts_mtime = UserData::shortcuts_mtime();
                     locked.sync_dirty_since = Some(std::time::Instant::now());
                     drop(locked);
                     let _ = proxy.send_event(UserEvent::SyncConfig);
-                    let _ = proxy.send_event(UserEvent::Toast(if zh {
-                        "已添加快捷方式".to_string()
-                    } else {
-                        "Shortcut added".to_string()
-                    }));
+                    if !silent {
+                        let _ = proxy.send_event(UserEvent::Toast(if zh {
+                            "已添加书签".to_string()
+                        } else {
+                            "Bookmark added".to_string()
+                        }));
+                    }
                 }
             }
         }
@@ -96,20 +130,35 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 }
                 let title = val["title"].as_str().unwrap_or("");
                 let folder = val["folder"].as_str().unwrap_or("");
+                let silent = val["silent"].as_bool().unwrap_or(false);
+                let tags_opt: Option<Vec<String>> = val.get("tags").and_then(|v| {
+                    v.as_array().map(|arr| {
+                        arr.iter()
+                            .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                            .take(16)
+                            .collect()
+                    })
+                });
                 let mut locked = app_state.lock_safe();
                 let zh = is_zh_lang(&locked.config.language);
-                if locked
-                    .userdata
-                    .edit_bookmark(orig_url, title, &norm_new, folder)
-                {
+                if locked.userdata.edit_bookmark(
+                    orig_url,
+                    title,
+                    &norm_new,
+                    folder,
+                    tags_opt.as_deref(),
+                ) {
                     locked.shortcuts_mtime = UserData::shortcuts_mtime();
+                    locked.sync_dirty_since = Some(std::time::Instant::now());
                     drop(locked);
                     let _ = proxy.send_event(UserEvent::SyncConfig);
-                    let _ = proxy.send_event(UserEvent::Toast(if zh {
-                        "已更新书签".to_string()
-                    } else {
-                        "Bookmark updated".to_string()
-                    }));
+                    if !silent {
+                        let _ = proxy.send_event(UserEvent::Toast(if zh {
+                            "已更新书签".to_string()
+                        } else {
+                            "Bookmark updated".to_string()
+                        }));
+                    }
                 }
             }
         }
@@ -122,9 +171,9 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     drop(locked);
                     let _ = proxy.send_event(UserEvent::SyncConfig);
                     let _ = proxy.send_event(UserEvent::Toast(if zh {
-                        "已移除快捷方式".to_string()
+                        "已移除书签".to_string()
                     } else {
-                        "Shortcut removed".to_string()
+                        "Bookmark removed".to_string()
                     }));
                 }
             }
@@ -378,6 +427,96 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     } else {
                         "Removed from Reading List".to_string()
                     }));
+                }
+            }
+        }
+        "UPSERT_NOTE" => {
+            let id = val["id"].as_str().map(str::trim).filter(|s| !s.is_empty());
+            let title = val["title"].as_str().unwrap_or("");
+            let content = val["content"].as_str().unwrap_or("");
+            let site_host = val["site_host"].as_str().unwrap_or("");
+            let site_url = val["site_url"].as_str().unwrap_or("");
+            let tags: Vec<String> = val
+                .get("tags")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|x| x.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let pinned = val.get("pinned").and_then(|v| v.as_bool());
+            {
+                let mut locked = app_state.lock_safe();
+                locked.userdata.upsert_note(
+                    id,
+                    title,
+                    content,
+                    site_host,
+                    site_url,
+                    &tags,
+                    pinned,
+                );
+                locked.sync_dirty_since = Some(std::time::Instant::now());
+            }
+            let _ = proxy.send_event(UserEvent::SyncConfig);
+        }
+        "DELETE_NOTE" => {
+            let id = val["id"].as_str().unwrap_or("");
+            if !id.trim().is_empty() {
+                let (removed, zh) = {
+                    let mut locked = app_state.lock_safe();
+                    let zh = is_zh_lang(&locked.config.language);
+                    let r = locked.userdata.delete_note(id);
+                    if r {
+                        locked.sync_dirty_since = Some(std::time::Instant::now());
+                    }
+                    (r, zh)
+                };
+                if removed {
+                    let _ = proxy.send_event(UserEvent::SyncConfig);
+                    let silent = val["silent"].as_bool().unwrap_or(false);
+                    if !silent {
+                        let _ = proxy.send_event(UserEvent::Toast(if zh {
+                            "已删除笔记".to_string()
+                        } else {
+                            "Note deleted".to_string()
+                        }));
+                    }
+                }
+            }
+        }
+        "TOGGLE_PIN_NOTE" => {
+            let id = val["id"].as_str().unwrap_or("");
+            if !id.trim().is_empty() {
+                let explicit = val.get("pinned").and_then(|v| v.as_bool());
+                let changed = {
+                    let mut locked = app_state.lock_safe();
+                    let c = locked.userdata.toggle_pin_note(id, explicit).is_some();
+                    if c {
+                        locked.sync_dirty_since = Some(std::time::Instant::now());
+                    }
+                    c
+                };
+                if changed {
+                    let _ = proxy.send_event(UserEvent::SyncConfig);
+                }
+            }
+        }
+        "SYNC_SYSTEM_THEME" => {
+            #[cfg(not(target_os = "windows"))]
+            if let Some(dark) = val["dark"].as_bool() {
+                if super::super::os_integration::set_system_dark_mode(dark) {
+                    let needs_sync = {
+                        let locked = app_state.lock_safe();
+                        locked
+                            .config
+                            .theme_schedule_mode
+                            .eq_ignore_ascii_case("system")
+                    };
+                    if needs_sync {
+                        let _ = proxy.send_event(UserEvent::SyncConfig);
+                    }
                 }
             }
         }
@@ -1276,6 +1415,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         &st.userdata.history,
                         &st.userdata.shared_tabs,
                         &st.userdata.reading_list,
+                        &st.userdata.notes,
                         &st.site_rules,
                         &st.themes,
                         &st.adblock,
@@ -1363,6 +1503,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         &st.userdata.history,
                         &st.userdata.shared_tabs,
                         &st.userdata.reading_list,
+                        &st.userdata.notes,
                         &st.site_rules,
                         &st.themes,
                         &st.adblock,
@@ -2389,9 +2530,18 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     st.sync_dirty_since = Some(std::time::Instant::now());
                     !was_present
                 };
+                adblock::clear_blocked_hosts_for_page(&host);
+                let _ = proxy.send_event(UserEvent::PageBlockedHostsResult {
+                    win_id: source_win_id,
+                    host: host.clone(),
+                    items: Vec::new(),
+                });
                 let _ = proxy.send_event(UserEvent::SyncAdblockFilters);
                 let _ = proxy.send_event(UserEvent::SyncConfig);
-                let _ = proxy.send_event(UserEvent::Reload(source_win_id));
+                let _ = proxy.send_event(UserEvent::HardReload {
+                    win_id: source_win_id,
+                    clear_site_data: false,
+                });
                 let _ = proxy.send_event(UserEvent::Toast(if added {
                     if zh {
                         format!("已将 {} 加入广告白名单（不再拦截）", host)
@@ -2600,10 +2750,18 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 }
                 if !page_host.is_empty() {
                     adblock::clear_blocked_hosts_for_page(&page_host);
+                    let _ = proxy.send_event(UserEvent::PageBlockedHostsResult {
+                        win_id: source_win_id,
+                        host: page_host.clone(),
+                        items: Vec::new(),
+                    });
                 }
                 let _ = proxy.send_event(UserEvent::SyncAdblockFilters);
                 let _ = proxy.send_event(UserEvent::SyncConfig);
-                let _ = proxy.send_event(UserEvent::Reload(source_win_id));
+                let _ = proxy.send_event(UserEvent::HardReload {
+                    win_id: source_win_id,
+                    clear_site_data: false,
+                });
                 let _ = proxy.send_event(UserEvent::Toast(if zh {
                     format!("已单独放行第三方域名：{}", target_host)
                 } else {
@@ -2759,6 +2917,19 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     c
                 };
                 if changed {
+                    #[cfg(target_os = "android")]
+                    {
+                        crate::util::flush_pending_writes();
+                        let tok_js = serde_json::to_string(security::bridge_token())
+                            .unwrap_or_else(|_| "\"\"".to_string());
+                        let _ = proxy.send_event(UserEvent::EvalScript {
+                            win_id: source_win_id,
+                            script: format!(
+                                "window.__fynexo_android_sync_settings__ && window.__fynexo_android_sync_settings__({});",
+                                tok_js
+                            ),
+                        });
+                    }
                     let _ = proxy.send_event(UserEvent::SyncConfig);
                 }
             }
@@ -2777,6 +2948,19 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 (c, is_zh_lang(&locked.config.language))
             };
             if changed {
+                #[cfg(target_os = "android")]
+                {
+                    crate::util::flush_pending_writes();
+                    let tok_js = serde_json::to_string(security::bridge_token())
+                        .unwrap_or_else(|_| "\"\"".to_string());
+                    let _ = proxy.send_event(UserEvent::EvalScript {
+                        win_id: source_win_id,
+                        script: format!(
+                            "window.__fynexo_android_sync_settings__ && window.__fynexo_android_sync_settings__({});",
+                            tok_js
+                        ),
+                    });
+                }
                 let _ = proxy.send_event(UserEvent::SyncConfig);
                 let _ = proxy.send_event(UserEvent::Toast(if zh {
                     "已重置网站权限".to_string()
@@ -3187,13 +3371,136 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         }
                     }
                 }
+                if let Some(arr) = val.get("toolbar_items").and_then(|v| v.as_array()) {
+                    let mut cleaned: Vec<String> = Vec::new();
+                    for item in arr {
+                        if let Some(raw_k) = item.as_str() {
+                            let k = raw_k.trim().to_ascii_lowercase();
+                            if matches!(
+                                k.as_str(),
+                                "shield" | "vault" | "downloads" | "extensions" | "split"
+                            ) && !cleaned.contains(&k)
+                            {
+                                cleaned.push(k);
+                            }
+                        }
+                    }
+                    if locked.styles.topbar.toolbar_items != cleaned {
+                        locked.styles.topbar.toolbar_items = cleaned;
+                        styles_dirty = true;
+                    }
+                }
+                if let Some(arr) = val.get("side_panel_items").and_then(|v| v.as_array()) {
+                    let mut cleaned: Vec<String> = Vec::new();
+                    for item in arr {
+                        if let Some(raw_k) = item.as_str() {
+                            let k = raw_k.trim().to_ascii_lowercase();
+                            if matches!(
+                                k.as_str(),
+                                "notes" | "reading" | "bookmarks" | "history"
+                            ) && !cleaned.contains(&k)
+                            {
+                                cleaned.push(k);
+                            }
+                        }
+                    }
+                    if locked.config.side_panel_items != cleaned {
+                        locked.config.side_panel_items = cleaned;
+                        config_dirty = true;
+                    }
+                }
+                if let Some(arr) = val.get("web_panels").and_then(|v| v.as_array()) {
+                    let mut cleaned: Vec<crate::config::WebPanelItem> = Vec::new();
+                    for (idx, item) in arr.iter().enumerate() {
+                        if cleaned.len() >= 20 {
+                            break;
+                        }
+                        let raw_url = item
+                            .get("url")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .trim();
+                        if !security::is_safe_external_http_url(raw_url) {
+                            continue;
+                        }
+                        let raw_label = item
+                            .get("label")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .trim();
+                        let label: String = raw_label
+                            .chars()
+                            .filter(|c| !c.is_control())
+                            .take(60)
+                            .collect();
+                        let raw_id = item
+                            .get("id")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .trim();
+                        let id: String = if raw_id.is_empty() {
+                            format!("wp-{}-{}", crate::config::now_unix_secs(), idx)
+                        } else {
+                            raw_id
+                                .chars()
+                                .filter(|c| !c.is_control())
+                                .take(64)
+                                .collect()
+                        };
+                        let url: String = raw_url
+                            .chars()
+                            .filter(|c| !c.is_control())
+                            .take(2048)
+                            .collect();
+                        let final_label = if label.is_empty() {
+                            adblock::extract_host(&url)
+                                .unwrap_or("Web Panel")
+                                .to_string()
+                        } else {
+                            label
+                        };
+                        if !cleaned.iter().any(|x| x.id == id) {
+                            cleaned.push(crate::config::WebPanelItem {
+                                id,
+                                label: final_label,
+                                url,
+                            });
+                        }
+                    }
+                    if locked.config.web_panels != cleaned {
+                        locked.config.web_panels = cleaned;
+                        config_dirty = true;
+                    }
+                }
+                if let Some(side_raw) = val["side_panel_side"].as_str() {
+                    let norm_side = if side_raw.trim().eq_ignore_ascii_case("right") {
+                        "right"
+                    } else {
+                        "left"
+                    };
+                    if locked.config.side_panel_side != norm_side {
+                        locked.config.side_panel_side = norm_side.to_string();
+                        config_dirty = true;
+                    }
+                }
+                if let Some(mode_raw) = val["side_panel_mode"].as_str() {
+                    let norm_mode = if mode_raw.trim().eq_ignore_ascii_case("off") {
+                        "off"
+                    } else {
+                        "on"
+                    };
+                    if locked.config.side_panel_mode != norm_mode {
+                        locked.config.side_panel_mode = norm_mode.to_string();
+                        config_dirty = true;
+                    }
+                }
                 if let Some(layout_raw) = val["topbar_layout"]
                     .as_str()
                     .or_else(|| val["layout"].as_str())
                 {
                     let norm_l = match layout_raw.trim().to_ascii_lowercase().as_str() {
                         "deck" => Some("deck"),
-                        "compact" => Some("compact"),
+                        "single" | "compact" => Some("single"),
                         "vertical" => Some("vertical"),
                         _ => None,
                     };
@@ -3220,7 +3527,12 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                                 config_dirty = true;
                             }
                             if locked.styles.colors.use_custom_colors {
-                                locked.styles.colors.use_custom_colors = false;
+                                let preserved_accent = locked.styles.colors.accent.trim().to_string();
+                                locked.styles.colors = Default::default();
+                                if !preserved_accent.is_empty() {
+                                    locked.styles.colors.use_custom_colors = true;
+                                    locked.styles.colors.accent = preserved_accent;
+                                }
                                 styles_dirty = true;
                             }
                             if let Some(ref bundle) = found_theme.styles {
@@ -3236,24 +3548,9 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         && acc.starts_with('#')
                         && acc[1..].chars().all(|c| c.is_ascii_hexdigit());
                     if is_hex {
-                        if !locked.styles.colors.use_custom_colors {
-                            let active = locked.resolve_active_theme();
-                            locked.styles.colors.bg = active.bg;
-                            locked.styles.colors.panel = active.panel;
-                            locked.styles.colors.surface = active.surface;
-                            locked.styles.colors.elevated = active.elevated;
-                            locked.styles.colors.border = active.border;
-                            locked.styles.colors.border_hover = active.border_hover;
-                            locked.styles.colors.fg = active.fg;
-                            locked.styles.colors.secondary = active.secondary;
-                            locked.styles.colors.muted = active.muted;
-                            locked.styles.colors.hover = active.hover;
-                            locked.styles.colors.tab_active = active.tab_active;
-                            locked.styles.colors.tab_inactive = active.tab_inactive;
-                            locked.styles.colors.use_custom_colors = true;
-                        }
+                        locked.styles.colors.use_custom_colors = true;
                         locked.styles.colors.accent = acc.to_string();
-                        locked.styles.colors.accent_bg = format!("{}26", acc);
+                        locked.styles.colors.accent_bg.clear();
                         styles_dirty = true;
                     }
                 }
@@ -3261,12 +3558,12 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     match preset_raw.trim().to_ascii_lowercase().as_str() {
                         "compact" => {
                             locked.styles.topbar.layout = "compact".to_string();
-                            locked.styles.topbar.height = "42px".to_string();
-                            locked.styles.topbar.titlebar_height = "44px".to_string();
+                            locked.styles.topbar.height = "40px".to_string();
+                            locked.styles.topbar.titlebar_height = "36px".to_string();
                             locked.styles.topbar.button_radius = "7px".to_string();
-                            locked.styles.topbar.background = "var(--fnx-panel)".to_string();
+                            locked.styles.topbar.background = "var(--fnx-bg)".to_string();
                             locked.styles.topbar.custom_css.clear();
-                            locked.styles.tabs.height = "32px".to_string();
+                            locked.styles.tabs.height = "30px".to_string();
                             locked.styles.tabs.border_radius = "7px".to_string();
                             locked.styles.tabs.gap = "4px".to_string();
                             locked.styles.address_bar.border_radius = "7px".to_string();
@@ -3275,50 +3572,50 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         }
                         "deck" => {
                             locked.styles.topbar.layout = "deck".to_string();
-                            locked.styles.topbar.height = "42px".to_string();
-                            locked.styles.topbar.titlebar_height = "44px".to_string();
+                            locked.styles.topbar.height = "36px".to_string();
+                            locked.styles.topbar.titlebar_height = "36px".to_string();
                             locked.styles.topbar.button_radius = "7px".to_string();
-                            locked.styles.topbar.background = "var(--fnx-panel)".to_string();
+                            locked.styles.topbar.background = "var(--fnx-bg)".to_string();
                             locked.styles.topbar.custom_css.clear();
-                            locked.styles.tabs.height = "32px".to_string();
-                            locked.styles.tabs.border_radius = "8px".to_string();
+                            locked.styles.tabs.height = "28px".to_string();
+                            locked.styles.tabs.border_radius = "7px".to_string();
                             locked.styles.tabs.gap = "4px".to_string();
-                            locked.styles.address_bar.border_radius = "8px".to_string();
-                            locked.styles.address_bar.height = "30px".to_string();
+                            locked.styles.address_bar.border_radius = "7px".to_string();
+                            locked.styles.address_bar.height = "28px".to_string();
                             styles_dirty = true;
                         }
                         "pill" => {
                             locked.styles.topbar.layout = "deck".to_string();
-                            locked.styles.topbar.height = "42px".to_string();
-                            locked.styles.topbar.titlebar_height = "44px".to_string();
+                            locked.styles.topbar.height = "36px".to_string();
+                            locked.styles.topbar.titlebar_height = "36px".to_string();
                             locked.styles.topbar.button_radius = "999px".to_string();
-                            locked.styles.tabs.height = "32px".to_string();
+                            locked.styles.tabs.height = "28px".to_string();
                             locked.styles.tabs.border_radius = "999px".to_string();
                             locked.styles.tabs.gap = "6px".to_string();
                             locked.styles.address_bar.border_radius = "999px".to_string();
-                            locked.styles.address_bar.height = "30px".to_string();
+                            locked.styles.address_bar.height = "28px".to_string();
                             styles_dirty = true;
                         }
                         "vertical" => {
                             locked.styles.topbar.layout = "vertical".to_string();
                             locked.styles.topbar.vertical_width = "216px".to_string();
-                            locked.styles.topbar.height = "42px".to_string();
-                            locked.styles.topbar.titlebar_height = "44px".to_string();
-                            locked.styles.tabs.height = "32px".to_string();
-                            locked.styles.tabs.border_radius = "8px".to_string();
+                            locked.styles.topbar.height = "40px".to_string();
+                            locked.styles.topbar.titlebar_height = "36px".to_string();
+                            locked.styles.tabs.height = "30px".to_string();
+                            locked.styles.tabs.border_radius = "7px".to_string();
                             locked.styles.tabs.gap = "4px".to_string();
-                            locked.styles.address_bar.border_radius = "8px".to_string();
+                            locked.styles.address_bar.border_radius = "7px".to_string();
                             locked.styles.address_bar.height = "30px".to_string();
                             styles_dirty = true;
                         }
                         "glass" => {
-                            locked.styles.topbar.height = "42px".to_string();
-                            locked.styles.topbar.titlebar_height = "44px".to_string();
+                            locked.styles.topbar.height = "40px".to_string();
+                            locked.styles.topbar.titlebar_height = "36px".to_string();
                             locked.styles.topbar.background =
                                 "color-mix(in srgb, var(--fnx-panel) 76%, transparent)".to_string();
                             locked.styles.topbar.custom_css =
                                 "backdrop-filter: blur(16px) saturate(140%); -webkit-backdrop-filter: blur(16px) saturate(140%);".to_string();
-                            locked.styles.tabs.height = "32px".to_string();
+                            locked.styles.tabs.height = "30px".to_string();
                             locked.styles.tabs.border_radius = "10px".to_string();
                             locked.styles.address_bar.border_radius = "10px".to_string();
                             locked.styles.address_bar.height = "30px".to_string();
@@ -3381,6 +3678,10 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     }
                     if let Some(v) = nt_obj.get("show_history").and_then(|v| v.as_bool()) {
                         locked.styles.newtab.show_history = v;
+                        styles_dirty = true;
+                    }
+                    if let Some(v) = nt_obj.get("show_bangs").and_then(|v| v.as_bool()) {
+                        locked.styles.newtab.show_bangs = v;
                         styles_dirty = true;
                     }
                     if let Some(v) = nt_obj.get("background_image").and_then(|v| v.as_str()) {
@@ -3630,6 +3931,16 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             }
 
             if adblock_filters_dirty {
+                let active_url = tab_manager.lock_safe().active_url();
+                if let Some(h) = adblock::extract_host(&active_url) {
+                    let norm_h = h.to_ascii_lowercase();
+                    adblock::clear_blocked_hosts_for_page(&norm_h);
+                    let _ = proxy.send_event(UserEvent::PageBlockedHostsResult {
+                        win_id: source_win_id,
+                        host: norm_h,
+                        items: Vec::new(),
+                    });
+                }
                 let _ = proxy.send_event(UserEvent::SyncAdblockFilters);
             }
             if clear_local_certs {
@@ -4218,10 +4529,10 @@ fn sanitize_saved_config(cfg: &mut AppConfig) {
         _ => "none",
     }
     .to_string();
-    cfg.side_panel_side = if cfg.side_panel_side.trim().eq_ignore_ascii_case("left") {
-        "left".to_string()
-    } else {
+    cfg.side_panel_side = if cfg.side_panel_side.trim().eq_ignore_ascii_case("right") {
         "right".to_string()
+    } else {
+        "left".to_string()
     };
     cfg.theme_schedule_mode = match cfg.theme_schedule_mode.trim().to_ascii_lowercase().as_str() {
         "system" => "system",
@@ -4235,9 +4546,9 @@ fn sanitize_saved_config(cfg: &mut AppConfig) {
     cfg.web_panels.retain(|p| {
         !p.label.trim().is_empty() && security::is_safe_external_http_url(p.url.trim())
     });
-    cfg.web_panels.truncate(12);
+    cfg.web_panels.truncate(20);
     for p in &mut cfg.web_panels {
-        p.label = p.label.trim().chars().take(24).collect();
+        p.label = p.label.trim().chars().take(60).collect();
         p.url = p.url.trim().to_string();
     }
     cfg.selection_actions.retain(|a| {

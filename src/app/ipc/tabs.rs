@@ -66,6 +66,11 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     || target_url.eq_ignore_ascii_case("about:downloads")
                 {
                     "fynexo://downloads".to_string()
+                } else if target_url.eq_ignore_ascii_case("fynexo:notes")
+                    || target_url.eq_ignore_ascii_case("notes")
+                    || target_url.eq_ignore_ascii_case("about:notes")
+                {
+                    "fynexo://notes".to_string()
                 } else if !target_url.starts_with("http://")
                     && !target_url.starts_with("https://")
                 {
@@ -112,6 +117,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 };
                 let nav_url_with_frag = if formatted_url == "fynexo://settings"
                     || formatted_url == "fynexo://bookmarks"
+                    || formatted_url == "fynexo://notes"
                 {
                     if let Some(hash_idx) = target_url.find('#') {
                         format!("{}{}", formatted_url, &target_url[hash_idx..])
@@ -139,6 +145,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         || formatted_url == "fynexo://history"
                         || formatted_url == "fynexo://bookmarks"
                         || formatted_url == "fynexo://downloads"
+                        || formatted_url == "fynexo://notes"
                     {
                         if let Some(existing_id) = tm.find_tab_by_logical_url(&formatted_url) {
                             if existing_id != target_tid {
@@ -272,11 +279,10 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
         "DETACH_TAB" => {
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             {
-                let (is_multi, default_url, zh) = {
+                let (is_multi, zh) = {
                     let st = app_state.lock_safe();
                     (
                         st.config.is_multi_window(),
-                        st.config.homepage.clone(),
                         is_zh_lang(&st.config.language),
                     )
                 };
@@ -298,38 +304,11 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                             source_tab_id
                         }
                     });
-                let (tab_url, tab_incog, tab_container, can_close) = {
-                    let tm = tab_manager.lock_safe();
-                    let url = tm.url_and_scroll_for(target_tid).0;
-                    let c = tm.tab_container(target_tid);
-                    (
-                        url,
-                        tm.is_incognito() || tm.is_tab_private_ephemeral(target_tid),
-                        if c.is_empty() { None } else { Some(c) },
-                        tm.tabs.len() > 1,
-                    )
-                };
-                if can_close {
-                    let outcome =
-                        tab_manager
-                            .lock_safe()
-                            .close_tab(target_tid, &default_url, true);
-                    if let Ok(Some(next_url)) = outcome {
-                        let next_id = tab_manager.lock_safe().active_id;
-                        if next_id != target_tid {
-                            let _ = proxy.send_event(UserEvent::SwitchTab {
-                                win_id: source_win_id,
-                                id: next_id,
-                                url: next_url,
-                            });
-                        }
-                    }
-                    let _ = proxy.send_event(UserEvent::SyncTabs(source_win_id));
-                }
-                let _ = proxy.send_event(UserEvent::NewWindow {
-                    url: Some(tab_url),
-                    incognito: tab_incog,
-                    container: tab_container,
+                let allow_cross_window = val["from_drag"].as_bool().unwrap_or(false);
+                let _ = proxy.send_event(UserEvent::DetachOrMoveTab {
+                    from_win_id: source_win_id,
+                    tab_id: target_tid,
+                    allow_cross_window,
                 });
             }
             #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -395,8 +374,8 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 adblock::set_active_page_url(&target);
                 let (target_id, nav_url) = {
                     let mut tm = tab_manager.lock_safe();
-                    if target == "fynexo://settings" && !want_private {
-                        if let Some(existing_id) = tm.find_tab_by_logical_url("fynexo://settings") {
+                    if (target == "fynexo://settings" || target == "fynexo://notes") && !want_private {
+                        if let Some(existing_id) = tm.find_tab_by_logical_url(&target) {
                             let url = tm
                                 .switch_tab(existing_id)
                                 .unwrap_or_else(|| target.clone());
@@ -416,7 +395,10 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                         (id, url)
                     }
                 };
-                let switch_url = if nav_url == "fynexo://settings" || nav_url == "fynexo://bookmarks" {
+                let switch_url = if nav_url == "fynexo://settings"
+                    || nav_url == "fynexo://bookmarks"
+                    || nav_url == "fynexo://notes"
+                {
                     if let Some(hash_idx) = raw_target.find('#') {
                         format!("{}{}", nav_url, &raw_target[hash_idx..])
                     } else {
@@ -437,9 +419,14 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             if let (Some(from_id), Some(to_id)) =
                 (val["from_id"].as_u64(), val["to_id"].as_u64())
             {
+                let edge = match val["edge"].as_str() {
+                    Some("before") => Some("before"),
+                    Some("after") => Some("after"),
+                    _ => None,
+                };
                 if tab_manager
                     .lock_safe()
-                    .reorder_tab(from_id as usize, to_id as usize)
+                    .reorder_tab_with_edge(from_id as usize, to_id as usize, edge)
                 {
                     let _ = proxy.send_event(UserEvent::SyncTabs(source_win_id));
                 }
@@ -541,6 +528,7 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                     from_win_id: source_win_id,
                     tab_id: tab_id as usize,
                     to_win_id: to_win_id as usize,
+                    insert_frac: None,
                 });
             }
         }
@@ -889,15 +877,22 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
             }
         }
         "UPDATE_TAB_MEDIA_STATE" => {
-            if source_tab_id == 0 {
-                return true;
+            #[cfg(target_os = "windows")]
+            {
+                let _ = source_tab_id;
             }
-            if let Some(playing) = val["playing"].as_bool() {
-                let mut tm = tab_manager.lock_safe();
-                let tab_url = tm.url_and_scroll_for(source_tab_id).0;
-                let effective_playing = playing && !security::is_internal_origin(&tab_url);
-                if tm.set_tab_playing_audio(source_tab_id, effective_playing) {
-                    let _ = proxy.send_event(UserEvent::SyncTabs(source_win_id));
+            #[cfg(not(target_os = "windows"))]
+            {
+                if source_tab_id == 0 {
+                    return true;
+                }
+                if let Some(playing) = val["playing"].as_bool() {
+                    let mut tm = tab_manager.lock_safe();
+                    let tab_url = tm.url_and_scroll_for(source_tab_id).0;
+                    let effective_playing = playing && !security::is_internal_origin(&tab_url);
+                    if tm.set_tab_playing_audio(source_tab_id, effective_playing) {
+                        let _ = proxy.send_event(UserEvent::SyncTabs(source_win_id));
+                    }
                 }
             }
         }
@@ -1107,6 +1102,9 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
         }
         "RELOAD" => {
             let _ = proxy.send_event(UserEvent::Reload(source_win_id));
+        }
+        "STOP_LOADING" => {
+            let _ = proxy.send_event(UserEvent::StopLoading(source_win_id));
         }
         "HARD_RELOAD" => {
             let clear_site_data = val["clear_site_data"].as_bool().unwrap_or(false);
@@ -1355,11 +1353,17 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 }
             }
             let has_overlay = val["has_overlay"].as_bool().unwrap_or(false);
+            let frame_radius = val["frame_radius"]
+                .as_f64()
+                .filter(|v| v.is_finite())
+                .unwrap_or(0.0)
+                .clamp(0.0, 32.0);
             let _ = proxy.send_event(UserEvent::SyncHudLayout {
                 win_id: source_win_id,
                 inset,
                 regions,
                 has_overlay,
+                frame_radius,
             });
         }
         "CONTENT_ACTION" => {
@@ -1476,12 +1480,42 @@ pub(super) fn try_handle(cmd: &str, val: &serde_json::Value, ctx: &IpcCtx<'_>) -
                 tab_id,
             });
         }
+        "SPLIT_DROP_TAB" => {
+            let source_tab_id = val["source_tab_id"].as_u64().unwrap_or(0) as usize;
+            let target_tab_id = val["target_tab_id"].as_u64().unwrap_or(0) as usize;
+            let side = match val["side"].as_str().unwrap_or("right") {
+                "left" => "left".to_string(),
+                "top" => "top".to_string(),
+                "bottom" => "bottom".to_string(),
+                _ => "right".to_string(),
+            };
+            if source_tab_id != 0 && target_tab_id != 0 && source_tab_id != target_tab_id {
+                let _ = proxy.send_event(UserEvent::SplitDropTab {
+                    win_id: source_win_id,
+                    source_tab_id,
+                    target_tab_id,
+                    side,
+                });
+            }
+        }
+        "REMOVE_SPLIT_TAB" => {
+            if let Some(tab_id) = val["tab_id"].as_u64().map(|v| v as usize) {
+                if tab_id != 0 {
+                    let _ = proxy.send_event(UserEvent::RemoveSplitTab {
+                        win_id: source_win_id,
+                        tab_id,
+                    });
+                }
+            }
+        }
         "SET_SPLIT_RATIO" => {
             if let Some(ratio) = val["ratio"].as_f64() {
                 if ratio.is_finite() {
+                    let node_id = val["node_id"].as_u64().map(|v| v as u32);
                     let _ = proxy.send_event(UserEvent::SetSplitRatio {
                         win_id: source_win_id,
-                        ratio: ratio.clamp(0.25, 0.75),
+                        node_id,
+                        ratio: ratio.clamp(0.15, 0.85),
                     });
                 }
             }

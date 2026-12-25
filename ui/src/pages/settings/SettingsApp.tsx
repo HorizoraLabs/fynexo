@@ -175,7 +175,8 @@ const NAV_ITEMS: NavItem[] = [
       group: 'system',
       labelZh: '快捷键与手势',
       labelEn: 'Shortcuts & Gestures',
-      keywords: 'keybind shortcut hotkey keyboard ctrl alt mouse gesture 快捷键 键位 鼠标手势 手势',
+      keywords:
+         'keybind shortcut hotkey keyboard ctrl alt mouse gesture 快捷键 键位 鼠标手势 手势',
       desktopOnly: true,
       icon: Keyboard,
    },
@@ -207,7 +208,10 @@ const DESKTOP_ONLY_SECTIONS = new Set<SectionId>(
 
 function initialSectionFromHash(isMobile: boolean): SectionId {
    const raw = window.location.hash.replace(/^#/, '') as SectionId;
-   if (VALID_SECTIONS.has(raw) && !(isMobile && DESKTOP_ONLY_SECTIONS.has(raw))) {
+   if (
+      VALID_SECTIONS.has(raw) &&
+      !(isMobile && DESKTOP_ONLY_SECTIONS.has(raw))
+   ) {
       return raw;
    }
    return 'sec-general';
@@ -226,7 +230,10 @@ const RESTART_KEYS: Record<string, { zh: string; en: string }> = {
    enable_quic: { zh: 'QUIC (HTTP/3) 协议', en: 'QUIC (HTTP/3) protocol' },
    parallel_downloads: { zh: '多线程下载加速', en: 'Parallel downloads' },
    window_mode: { zh: '窗口架构模式', en: 'Window architecture' },
-   devtools_mode: { zh: '开发者工具 (F12) 模式', en: 'Developer Tools (F12) mode' },
+   devtools_mode: {
+      zh: '开发者工具 (F12) 模式',
+      en: 'Developer Tools (F12) mode',
+   },
    doh_mode: { zh: '安全 DNS (DoH)', en: 'DNS-over-HTTPS (DoH)' },
    doh_custom_url: { zh: '自定义 DoH 地址', en: 'Custom DoH endpoint' },
    webrtc_ip_policy: { zh: 'WebRTC 防 IP 泄漏', en: 'WebRTC IP leak guard' },
@@ -241,6 +248,20 @@ export const SettingsApp: React.FC = () => {
    const [searchQuery, setSearchQuery] = useState('');
    const [searchIdx, setSearchIdx] = useState(0);
    const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+   useEffect(() => {
+      if (!mobileMenuOpen) return;
+      const prevOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      const onKey = (e: KeyboardEvent) => {
+         if (e.key === 'Escape') setMobileMenuOpen(false);
+      };
+      window.addEventListener('keydown', onKey);
+      return () => {
+         document.body.style.overflow = prevOverflow;
+         window.removeEventListener('keydown', onKey);
+      };
+   }, [mobileMenuOpen]);
    const [restartItems, setRestartItems] = useState<string[]>([]);
    const [pendingJump, setPendingJump] = useState<{
       section: SectionId;
@@ -253,7 +274,9 @@ export const SettingsApp: React.FC = () => {
    );
    const [vaultEntries, setVaultEntries] = useState<VaultEntry[]>([]);
    const [vaultNeverHosts, setVaultNeverHosts] = useState<string[]>([]);
-   const [autofillProfiles, setAutofillProfiles] = useState<AutofillProfile[]>([]);
+   const [autofillProfiles, setAutofillProfiles] = useState<AutofillProfile[]>(
+      [],
+   );
    const [vaultLoaded, setVaultLoaded] = useState(false);
    const [generatedPassword, setGeneratedPassword] = useState('');
    const [detectedBrowsers, setDetectedBrowsers] = useState<
@@ -744,10 +767,10 @@ export const SettingsApp: React.FC = () => {
                            setActiveSection(item.id);
                            if (searchQuery) setSearchQuery('');
                         }}
-                        className={`flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--r-md)] px-2.5 py-2 text-left text-xs transition-colors ${
+                        className={`flex w-full cursor-pointer items-center gap-2.5 rounded-lg border px-2.5 py-[7px] text-left text-[12.5px] transition-colors ${
                            active
-                              ? 'bg-(--fnx-hover) font-medium text-(--fnx-fg)'
-                              : 'font-normal text-(--fnx-secondary) hover:bg-(--fnx-hover)/65 hover:text-(--fnx-fg)'
+                              ? 'border-(--fnx-hairline-hover) bg-(--fnx-panel) font-medium text-(--fnx-fg) shadow-[inset_0_1px_0_color-mix(in_srgb,var(--fnx-fg)_6%,transparent)]'
+                              : 'border-transparent font-normal text-(--fnx-muted) hover:bg-(--fnx-panel)/60 hover:text-(--fnx-fg)'
                         }`}
                      >
                         <Icon
@@ -759,7 +782,7 @@ export const SettingsApp: React.FC = () => {
                            {zh ? item.labelZh : item.labelEn}
                         </span>
                         {badge !== null && badge > 0 && (
-                           <span className="rounded-full bg-(--fnx-surface) px-1.5 py-0.5 font-mono text-[10.5px] text-(--fnx-muted)">
+                           <span className="rounded-full border border-(--fnx-hairline) bg-(--fnx-surface) px-1.5 py-0.5 font-mono text-[10px] text-(--fnx-muted)">
                               {badge}
                            </span>
                         )}
@@ -778,14 +801,14 @@ export const SettingsApp: React.FC = () => {
          <div
             id="__fynexo_settings_app__"
             data-fnx="settings-shell"
-            className="flex min-h-screen bg-(--fnx-bg) text-(--fnx-fg)"
+            className="flex min-h-[calc(100dvh-var(--fnx-host-top-offset,0px)-var(--fnx-host-bottom-offset,0px))] bg-(--fnx-surface) text-(--fnx-fg)"
          >
             {/* Mobile header bar */}
-            <div className="fixed inset-x-0 top-[var(--fnx-host-top-offset,0px)] z-50 flex h-12 items-center justify-between border-b border-(--fnx-hairline) bg-(--fnx-panel) px-3 md:hidden">
+            <div className="fixed inset-x-0 top-[var(--fnx-host-top-offset,0px)] z-50 flex h-12 items-center justify-between border-b border-(--fnx-hairline) bg-(--fnx-panel) px-2 md:hidden">
                <button
                   type="button"
                   onClick={() => setMobileMenuOpen((v) => !v)}
-                  className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-(--r-md) text-(--fnx-fg) hover:bg-(--fnx-hover)"
+                  className="inline-flex size-10 cursor-pointer items-center justify-center rounded-(--r-md) text-(--fnx-fg) hover:bg-(--fnx-hover)"
                   aria-label="Toggle navigation"
                >
                   {mobileMenuOpen ? (
@@ -797,7 +820,7 @@ export const SettingsApp: React.FC = () => {
                <span className="text-sm font-semibold">
                   {translate(zh, 'settings.preferences')}
                </span>
-               <span className="w-8" />
+               <span className="w-10" />
             </div>
 
             {/* Sidebar */}
@@ -807,10 +830,10 @@ export const SettingsApp: React.FC = () => {
                   mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
                }`}
             >
-               <div className="flex flex-1 flex-col overflow-y-auto p-4 pt-8">
+               <div className="flex flex-1 flex-col overflow-y-auto px-3.5 pt-6 pb-4">
                   {/* Search */}
-                  <div className="relative mb-6.5">
-                     <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3 -translate-y-1/2 text-(--fnx-muted)" />
+                  <div className="relative mb-5">
+                     <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-(--fnx-muted)" />
                      <input
                         ref={searchInputRef}
                         type="text"
@@ -843,7 +866,7 @@ export const SettingsApp: React.FC = () => {
                            }
                         }}
                         placeholder={translate(zh, 'settings.search_settings')}
-                        className="h-8 w-full rounded-(--r-md) border border-(--fnx-hairline) bg-(--fnx-surface) px-7.5 text-[11px] text-(--fnx-fg) placeholder:text-(--fnx-muted) outline-none focus:border-(--fnx-accent) focus:ring-2 focus:ring-(--fnx-accent)/20"
+                        className="h-8 w-full rounded-lg border border-(--fnx-hairline) bg-(--fnx-surface) pr-7 pl-8 text-xs text-(--fnx-fg) placeholder:text-(--fnx-muted) outline-none transition-colors focus:border-(--fnx-accent)/80 focus:ring-1 focus:ring-(--fnx-accent)/25"
                      />
                      {searchQuery ? (
                         <button
@@ -942,11 +965,11 @@ export const SettingsApp: React.FC = () => {
             <main
                ref={mainRef}
                data-fnx="settings-workspace"
-               className="min-w-0 flex-1 overflow-y-auto px-6 pt-16 pb-20 sm:px-10 md:pt-8.5"
+               className="min-w-0 flex-1 overflow-y-auto bg-(--fnx-surface) px-4 py-16 sm:px-12 md:pt-6.5"
             >
                <div
                   key={activeSection}
-                  className={`fnx-anim-section ${fullWidth ? 'mx-auto w-full max-w-[960px]' : 'mx-auto max-w-185'}`}
+                  className={`fnx-anim-section ${fullWidth ? 'mx-auto w-full max-w-[960px]' : 'mx-auto max-w-[780px]'}`}
                >
                   {renderSection()}
                </div>
@@ -955,7 +978,9 @@ export const SettingsApp: React.FC = () => {
                   <div
                      role="status"
                      className={`fnx-anim-pop-up sticky bottom-[calc(var(--fnx-host-bottom-offset,0px)+16px)] z-20 mt-6 flex items-center justify-between gap-3 rounded-(--r-lg) border border-(--fnx-accent)/40 bg-(--fnx-panel) px-4 py-2.5 shadow-lg ${
-                        fullWidth ? 'mx-auto w-full max-w-[960px]' : 'mx-auto max-w-[740px]'
+                        fullWidth
+                           ? 'mx-auto w-full max-w-[960px]'
+                           : 'mx-auto max-w-[740px]'
                      }`}
                   >
                      <div className="flex min-w-0 items-center gap-2.5 text-[12.5px] text-(--fnx-fg)">

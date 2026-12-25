@@ -33,14 +33,14 @@ import {
 import { translate } from '@/lib/i18n';
 
 const ACCENT_PRESETS: Array<{ hex: string; nameEn: string; nameZh: string }> = [
+   { hex: '#5e6ad2', nameEn: 'Electric Indigo', nameZh: '电光靛蓝' },
    { hex: '#818cf8', nameEn: 'Iris', nameZh: '鸢尾紫' },
    { hex: '#3b82f6', nameEn: 'Blue', nameZh: '钴蓝' },
    { hex: '#06b6d4', nameEn: 'Cyan', nameZh: '青蓝' },
-   { hex: '#10b981', nameEn: 'Emerald', nameZh: '翡翠绿' },
-   { hex: '#22c55e', nameEn: 'Green', nameZh: '翠绿' },
+   { hex: '#22c55e', nameEn: 'Active Green', nameZh: '翡翠绿' },
    { hex: '#eab308', nameEn: 'Amber', nameZh: '琥珀黄' },
    { hex: '#f97316', nameEn: 'Orange', nameZh: '暖橙' },
-   { hex: '#f43f5e', nameEn: 'Rose', nameZh: '玫红' },
+   { hex: '#ff5449', nameEn: 'Coral Red', nameZh: '珊瑚红' },
    { hex: '#a855f7', nameEn: 'Purple', nameZh: '紫罗兰' },
 ];
 
@@ -65,86 +65,41 @@ const COLOR_TOKENS: Array<{
    { key: 'tab_inactive', labelEn: 'Inactive Tab', labelZh: '非激活标签页' },
 ];
 
-function mixHex(hexA: string, hexB: string, weightA: number): string {
-   const parse = (h: string) => {
-      const m = /^#?([0-9a-f]{6})$/i.exec(h.trim());
-      if (!m) return [30, 34, 48];
-      const n = parseInt(m[1], 16);
-      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-   };
-   const [r1, g1, b1] = parse(hexA);
-   const [r2, g2, b2] = parse(hexB);
-   const w = Math.max(0, Math.min(1, weightA));
-   const ch = (a: number, b: number) =>
-      Math.round(a * w + b * (1 - w))
-         .toString(16)
-         .padStart(2, '0');
-   return `#${ch(r1, r2)}${ch(g1, g2)}${ch(b1, b2)}`;
-}
-
 const LayoutPreviewCard: React.FC<{
    active: boolean;
    label: string;
-   variant: 'deck' | 'vertical' | 'zen';
+   desc: string;
    onClick: () => void;
-}> = ({ active, label, variant, onClick }) => (
+}> = ({ active, label, desc, onClick }) => (
    <button
       type="button"
       onClick={onClick}
-      className={`group flex flex-col rounded-(--r-lg) border p-2.5 text-left cursor-pointer transition-all ${
+      className={`group flex flex-col justify-start rounded-[10px] border p-3.5 text-left cursor-pointer transition-all ${
          active
-            ? 'border-(--fnx-accent) bg-(--fnx-surface) ring-1 ring-(--fnx-accent)/55'
-            : 'border-(--fnx-hairline) bg-(--fnx-surface)/40 hover:border-(--fnx-hairline-hover) hover:bg-(--fnx-surface)/75'
+            ? 'border-(--fnx-accent)/80 bg-(--fnx-panel) shadow-[inset_0_1px_0_color-mix(in_srgb,var(--fnx-accent)_16%,transparent)]'
+            : 'border-(--fnx-hairline) bg-(--fnx-panel)/55 hover:border-(--fnx-hairline-hover) hover:bg-(--fnx-panel)'
       }`}
    >
-      {/* Miniature wireframe browser window */}
-      <div className="mb-2.5 flex h-[72px] w-full overflow-hidden rounded-(--r-sm) border border-(--fnx-hairline) bg-(--fnx-bg)">
-         {variant === 'deck' && (
-            <div className="flex w-full flex-col">
-               <div className="flex items-end gap-1 bg-(--fnx-bg) px-1.5 pt-1.5">
-                  <span className="h-2.5 w-8 rounded-t-[3px] bg-(--fnx-elevated)" />
-                  <span className="h-2 w-7 rounded-t-[3px] bg-(--fnx-panel)/70" />
-                  <span className="h-2 w-6 rounded-t-[3px] bg-(--fnx-panel)/50" />
-               </div>
-               <div className="flex h-3.5 items-center gap-1 border-b border-(--fnx-hairline) bg-(--fnx-panel) px-1.5">
-                  <span className="h-1.5 w-full rounded-full bg-(--fnx-surface)" />
-               </div>
-               <div className="flex-1 bg-(--fnx-bg)/60" />
-            </div>
-         )}
-         {variant === 'vertical' && (
-            <div className="flex w-full">
-               <div className="flex w-[32%] flex-col gap-1 border-r border-(--fnx-hairline) bg-(--fnx-panel)/70 p-1.5">
-                  <span className="h-2 w-full rounded-[2px] bg-(--fnx-elevated)" />
-                  <span className="h-1.5 w-4/5 rounded-[2px] bg-(--fnx-muted)/35" />
-                  <span className="h-1.5 w-3/4 rounded-[2px] bg-(--fnx-muted)/25" />
-               </div>
-               <div className="flex flex-1 flex-col">
-                  <div className="flex h-3.5 items-center border-b border-(--fnx-hairline) bg-(--fnx-panel)/50 px-1.5">
-                     <span className="h-1.5 w-full rounded-full bg-(--fnx-surface)" />
-                  </div>
-                  <div className="flex-1 bg-(--fnx-bg)/60" />
-               </div>
-            </div>
-         )}
-         {variant === 'zen' && (
-            <div className="relative flex w-full flex-col bg-(--fnx-bg)/60">
-               <div className="flex h-3 items-center justify-center border-b border-dashed border-(--fnx-hairline-hover) bg-(--fnx-panel)/35">
-                  <span className="h-[3px] w-9 rounded-full bg-(--fnx-accent)/70" />
-               </div>
-               <div className="flex flex-1 items-center justify-center px-3">
-                  <span className="h-7 w-full rounded-[3px] border border-(--fnx-hairline)/60 bg-(--fnx-surface)/30" />
-               </div>
-            </div>
-         )}
+      <div className="flex w-full items-center justify-between gap-2">
+         <span
+            className={`text-[13px] font-semibold tracking-[-0.01em] ${
+               active ? 'text-(--fnx-fg)' : 'text-(--fnx-secondary) group-hover:text-(--fnx-fg)'
+            }`}
+         >
+            {label}
+         </span>
+         <span
+            aria-hidden="true"
+            className={`size-2 shrink-0 rounded-full transition-colors ${
+               active
+                  ? 'bg-(--fnx-accent) shadow-[0_0_8px_color-mix(in_srgb,var(--fnx-accent)_75%,transparent)]'
+                  : 'bg-(--fnx-muted)/30 group-hover:bg-(--fnx-muted)/55'
+            }`}
+         />
       </div>
-      <span
-         className={`text-[12.5px] font-medium ${
-            active ? 'text-(--fnx-fg)' : 'text-(--fnx-secondary)'
-         }`}
-      >
-         {label}
-      </span>
+      <p className="mt-1.5 text-[12px] leading-relaxed text-(--fnx-muted)">
+         {desc}
+      </p>
    </button>
 );
 
@@ -182,11 +137,19 @@ export const AppearanceSection: React.FC = () => {
       : '__custom__';
 
    const themes = payload.themes ?? [];
-   const activeColors: ThemeColors = {
-      ...(payload.active_theme ?? {}),
-      ...(styles.colors?.use_custom_colors ? styles.colors : {}),
-   };
+   const customColors = styles.colors?.use_custom_colors ? styles.colors : undefined;
+   const activeColors: ThemeColors = { ...(payload.active_theme ?? {}) };
+   if (customColors) {
+      for (const [k, v] of Object.entries(customColors)) {
+         if (k !== 'use_custom_colors' && typeof v === 'string' && v.trim()) {
+            (activeColors as Record<string, unknown>)[k] = v;
+         }
+      }
+   }
    const customEnabled = Boolean(styles.colors?.use_custom_colors);
+   const preservedCustomAccent = customEnabled
+      ? String(styles.colors?.accent || '').trim()
+      : '';
    const schedMode = (config.theme_schedule_mode || 'system') as
       | 'manual'
       | 'system'
@@ -206,11 +169,15 @@ export const AppearanceSection: React.FC = () => {
    const currentLayout = String(
       topbar.layout || UI_DEFAULTS.topbar.layout,
    ).toLowerCase();
-   const layoutKind: 'deck' | 'vertical' | 'zen' = Boolean(topbar.auto_hide)
+   const layoutKind: 'deck' | 'single' | 'vertical' | 'zen' = Boolean(
+      topbar.auto_hide,
+   )
       ? 'zen'
       : currentLayout === 'vertical'
         ? 'vertical'
-        : 'deck';
+        : currentLayout === 'single' || currentLayout === 'compact'
+          ? 'single'
+          : 'deck';
 
    const bmBarVal =
       String(topbar.bookmarks_bar || UI_DEFAULTS.topbar.bookmarks_bar) ===
@@ -218,17 +185,29 @@ export const AppearanceSection: React.FC = () => {
          ? 'hidden'
          : String(topbar.bookmarks_bar || UI_DEFAULTS.topbar.bookmarks_bar);
 
+   const clearCustomSurfacesPreserveAccent = () => {
+      if (!customEnabled) return;
+      if (preservedCustomAccent) {
+         updateStyles((prev) => ({
+            ...prev,
+            colors: {
+               use_custom_colors: true,
+               accent: preservedCustomAccent,
+            },
+         }));
+      } else {
+         updateStyles((prev) => ({
+            ...prev,
+            colors: {
+               use_custom_colors: false,
+            },
+         }));
+      }
+   };
+
    const setAppearanceMode = (mode: 'system' | 'light' | 'dark') => {
+      clearCustomSurfacesPreserveAccent();
       if (mode === 'system') {
-         if (customEnabled) {
-            updateStyles((prev) => ({
-               ...prev,
-               colors: {
-                  ...(prev.colors ?? {}),
-                  use_custom_colors: false,
-               },
-            }));
-         }
          updateConfig(
             { theme_schedule_mode: 'system' },
             translate(zh, 'settings.appearance.appearance_set_to_system'),
@@ -239,36 +218,6 @@ export const AppearanceSection: React.FC = () => {
          mode === 'light'
             ? config.theme_light_id || 'light'
             : config.theme_dark_id || 'dark';
-      const targetPreset = themes.find((t) => t.id === targetThemeId);
-      if (customEnabled && targetPreset?.colors) {
-         const nextBg = String(targetPreset.colors.bg || '#111318');
-         const nextLight = isLightHex(nextBg);
-         const preservedAccent = String(
-            styles.colors?.accent || targetPreset.colors.accent || '#818cf8',
-         );
-         updateStyles((prev) => ({
-            ...prev,
-            colors: {
-               ...(prev.colors ?? {}),
-               ...targetPreset.colors,
-               use_custom_colors: true,
-               accent: preservedAccent,
-               accent_bg: mixHex(
-                  preservedAccent,
-                  nextBg,
-                  nextLight ? 0.16 : 0.22,
-               ),
-            },
-         }));
-      } else if (customEnabled) {
-         updateStyles((prev) => ({
-            ...prev,
-            colors: {
-               ...(prev.colors ?? {}),
-               use_custom_colors: false,
-            },
-         }));
-      }
       updateConfig(
          { theme_schedule_mode: 'manual', theme: targetThemeId },
          mode === 'light'
@@ -278,25 +227,18 @@ export const AppearanceSection: React.FC = () => {
    };
 
    const applyAccentColor = (hex: string) => {
-      const baseThemeColors =
-         (schedMode === 'manual'
-            ? themes.find((t) => t.id === config.theme)?.colors
-            : undefined) ??
-         payload.active_theme ??
-         {};
-      const base = customEnabled ? activeColors : baseThemeColors;
-      const baseBg = String(base.bg || '#111318');
-      const accentBg = mixHex(hex, baseBg, isLightHex(baseBg) ? 0.16 : 0.22);
-      updateStyles((prev) => ({
-         ...prev,
-         colors: {
-            ...(prev.colors ?? {}),
-            ...base,
-            use_custom_colors: true,
-            accent: hex,
-            accent_bg: accentBg,
-         },
-      }));
+      updateStyles((prev) => {
+         const prevCustom = prev.colors?.use_custom_colors ? prev.colors : {};
+         return {
+            ...prev,
+            colors: {
+               ...prevCustom,
+               use_custom_colors: true,
+               accent: hex,
+               accent_bg: '',
+            },
+         };
+      });
    };
 
    const resetAccentToTheme = () => {
@@ -304,7 +246,6 @@ export const AppearanceSection: React.FC = () => {
          (prev) => ({
             ...prev,
             colors: {
-               ...(prev.colors ?? {}),
                use_custom_colors: false,
             },
          }),
@@ -312,22 +253,29 @@ export const AppearanceSection: React.FC = () => {
       );
    };
 
-   const applyLayout = (next: 'deck' | 'vertical' | 'zen') => {
+   const applyLayout = (next: 'deck' | 'single' | 'vertical' | 'zen') => {
       updateStyles(
          (prev) => ({
             ...prev,
             topbar: {
                ...(prev.topbar ?? {}),
-               layout: next === 'vertical' ? 'vertical' : 'deck',
+               layout:
+                  next === 'vertical'
+                     ? 'vertical'
+                     : next === 'single'
+                       ? 'single'
+                       : 'deck',
                auto_hide: next === 'zen',
                vertical_auto_expand: false,
             },
          }),
          next === 'deck'
             ? translate(zh, 'settings.appearance.switched_to_tabs_on_top')
-            : next === 'vertical'
-              ? translate(zh, 'settings.appearance.switched_to_tabs_on_the_side')
-              : translate(zh, 'settings.appearance.switched_to_zen_auto_hide'),
+            : next === 'single'
+              ? translate(zh, 'settings.appearance.switched_to_single_row')
+              : next === 'vertical'
+                ? translate(zh, 'settings.appearance.switched_to_tabs_on_the_side')
+                : translate(zh, 'settings.appearance.switched_to_zen_auto_hide'),
       );
    };
 
@@ -386,8 +334,49 @@ export const AppearanceSection: React.FC = () => {
 
    return (
       <div>
-         <SectionHeader title={translate(zh, 'settings.appearance.appearance')} />
+         <SectionHeader
+            title={translate(zh, 'settings.appearance.appearance_shell_title')}
+            subtitle={translate(zh, 'settings.appearance.appearance_shell_subtitle')}
+         />
 
+         {/* Toolbar Architecture Picker (Desktop — prominent top cards matching Obsidian spec) */}
+         {!isMobile && (
+            <div className="mb-6">
+               <GroupLabel>
+                  {translate(zh, 'settings.appearance.toolbar_architecture')}
+               </GroupLabel>
+               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <LayoutPreviewCard
+                     active={layoutKind === 'single'}
+                     label={translate(zh, 'settings.appearance.single_row_minimal')}
+                     desc={translate(zh, 'settings.appearance.single_row_desc')}
+                     onClick={() => applyLayout('single')}
+                  />
+                  <LayoutPreviewCard
+                     active={layoutKind === 'deck'}
+                     label={translate(zh, 'settings.appearance.tabs_on_top')}
+                     desc={translate(zh, 'settings.appearance.deck_desc')}
+                     onClick={() => applyLayout('deck')}
+                  />
+                  <LayoutPreviewCard
+                     active={layoutKind === 'vertical'}
+                     label={translate(zh, 'settings.appearance.tabs_on_the_side')}
+                     desc={translate(zh, 'settings.appearance.vertical_desc')}
+                     onClick={() => applyLayout('vertical')}
+                  />
+                  <LayoutPreviewCard
+                     active={layoutKind === 'zen'}
+                     label={translate(zh, 'settings.appearance.zen_auto_hide')}
+                     desc={translate(zh, 'settings.appearance.zen_desc')}
+                     onClick={() => applyLayout('zen')}
+                  />
+               </div>
+            </div>
+         )}
+
+         <GroupLabel>
+            {translate(zh, 'settings.appearance.surface_and_display')}
+         </GroupLabel>
          <SettingCard>
             {/* 1. System / Light / Dark */}
             <SettingRow label={translate(zh, 'settings.appearance.color_mode')}>
@@ -489,35 +478,6 @@ export const AppearanceSection: React.FC = () => {
                />
             </SettingRow>
 
-            {/* 4. Visual Layout Picker (Desktop) */}
-            {!isMobile && (
-               <div className="border-b border-(--fnx-hairline) py-4">
-                  <div className="mb-3 text-[13.5px] font-medium text-(--fnx-fg)">
-                     {translate(zh, 'settings.appearance.layout')}
-                  </div>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                     <LayoutPreviewCard
-                        variant="deck"
-                        active={layoutKind === 'deck'}
-                        label={translate(zh, 'settings.appearance.tabs_on_top')}
-                        onClick={() => applyLayout('deck')}
-                     />
-                     <LayoutPreviewCard
-                        variant="vertical"
-                        active={layoutKind === 'vertical'}
-                        label={translate(zh, 'settings.appearance.tabs_on_the_side')}
-                        onClick={() => applyLayout('vertical')}
-                     />
-                     <LayoutPreviewCard
-                        variant="zen"
-                        active={layoutKind === 'zen'}
-                        label={translate(zh, 'settings.appearance.zen_auto_hide')}
-                        onClick={() => applyLayout('zen')}
-                     />
-                  </div>
-               </div>
-            )}
-
             {/* 5. Show bookmarks bar */}
             {!isMobile && (
                <SettingRow label={translate(zh, 'settings.appearance.show_bookmarks_bar')}>
@@ -542,6 +502,58 @@ export const AppearanceSection: React.FC = () => {
                   </Select>
                </SettingRow>
             )}
+
+            {/* 5b. Side panel enabled (On / Off; use Alt+S to show/hide when enabled) */}
+            {!isMobile && (
+               <SettingRow
+                  label={translate(zh, 'settings.appearance.side_panel')}
+                  hint={translate(zh, 'settings.appearance.side_panel_hint')}
+               >
+                  <Switch
+                     checked={
+                        String(config.side_panel_mode || 'on')
+                           .trim()
+                           .toLowerCase() !== 'off'
+                     }
+                     onChange={(next) =>
+                        updateConfig({ side_panel_mode: next ? 'on' : 'off' })
+                     }
+                  />
+               </SettingRow>
+            )}
+
+            {/* 5c. Side panel dock position (Left / Right) */}
+            {!isMobile &&
+               String(config.side_panel_mode || 'on')
+                  .trim()
+                  .toLowerCase() !== 'off' && (
+                  <SettingRow
+                     label={translate(
+                        zh,
+                        'settings.appearance.side_panel_position',
+                     )}
+                  >
+                     <SegmentedControl
+                        value={
+                           (String(config.side_panel_side || 'left').toLowerCase() ===
+                           'right'
+                              ? 'right'
+                              : 'left') as 'left' | 'right'
+                        }
+                        onChange={(v) => updateConfig({ side_panel_side: v })}
+                        options={[
+                           {
+                              value: 'left',
+                              label: translate(zh, 'settings.general.left'),
+                           },
+                           {
+                              value: 'right',
+                              label: translate(zh, 'settings.general.right'),
+                           },
+                        ]}
+                     />
+                  </SettingRow>
+               )}
 
             {/* 6. Default page zoom */}
             <SettingRow label={translate(zh, 'settings.appearance.default_page_zoom')}>
@@ -591,7 +603,7 @@ export const AppearanceSection: React.FC = () => {
                                     curFont || "'LXGW WenKai', sans-serif",
                               });
                         }}
-                        className="flex-1"
+                        className="min-w-0 flex-1"
                      >
                         <option value="">
                            {translate(zh, 'settings.general.site_default')}
@@ -665,15 +677,7 @@ export const AppearanceSection: React.FC = () => {
                const c = t.colors || {};
                const activateTheme = () => {
                   setDesignerOpen(false);
-                  if (customEnabled) {
-                     updateStyles((prev) => ({
-                        ...prev,
-                        colors: {
-                           ...(prev.colors ?? {}),
-                           use_custom_colors: false,
-                        },
-                     }));
-                  }
+                  clearCustomSurfacesPreserveAccent();
                   updateConfig(
                      { theme: t.id, theme_schedule_mode: 'manual' },
                      translate(zh, 'settings.appearance.switched_theme', { v0: t.name }),
@@ -692,10 +696,10 @@ export const AppearanceSection: React.FC = () => {
                            activateTheme();
                         }
                      }}
-                     className={`group relative cursor-pointer rounded-(--r-lg) border p-2.5 outline-none transition-all focus-visible:ring-2 focus-visible:ring-(--fnx-accent) ${
+                     className={`group relative cursor-pointer rounded-[10px] border p-2.5 outline-none transition-all focus-visible:ring-2 focus-visible:ring-(--fnx-accent) ${
                         selected
-                           ? 'border-(--fnx-accent) bg-(--fnx-surface) ring-1 ring-(--fnx-accent)/55'
-                           : 'border-(--fnx-hairline) bg-(--fnx-surface)/40 hover:border-(--fnx-hairline-hover) hover:bg-(--fnx-surface)/75'
+                           ? 'border-(--fnx-accent)/80 bg-(--fnx-panel) shadow-[inset_0_1px_0_color-mix(in_srgb,var(--fnx-accent)_16%,transparent)]'
+                           : 'border-(--fnx-hairline) bg-(--fnx-panel)/55 hover:border-(--fnx-hairline-hover) hover:bg-(--fnx-panel)'
                      }`}
                   >
                      <div
@@ -808,7 +812,7 @@ export const AppearanceSection: React.FC = () => {
 
          {/* Inline Theme Customizer Panel (opens directly when clicking "+ Customize") */}
          {designerOpen && (
-            <div className="fnx-anim-pop mt-4 space-y-3.5 rounded-(--r-lg) border border-(--fnx-hairline-hover) bg-(--fnx-surface)/55 p-4">
+            <div className="fnx-anim-pop mt-4 space-y-3.5 rounded-[10px] border border-(--fnx-hairline-hover) bg-(--fnx-panel)/88 p-4">
                <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
                      <div className="flex items-center gap-2">

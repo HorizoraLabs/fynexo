@@ -253,7 +253,7 @@ export const ExtensionsSection: React.FC = () => {
          {/* Tab 1: Chrome Native Extensions */}
          {tab === 'chrome' && !isMobile && (
             <div className="space-y-4">
-               <div className="rounded-(--r-lg) border border-(--fnx-hairline) bg-(--fnx-surface)/40 p-4 space-y-3">
+               <div className="space-y-3 rounded-[10px] border border-(--fnx-hairline) bg-(--fnx-panel)/88 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                      <div>
                         <div className="text-[13px] font-medium text-(--fnx-fg)">
@@ -347,7 +347,7 @@ export const ExtensionsSection: React.FC = () => {
                   </div>
                </div>
 
-               <div className="divide-y divide-(--fnx-hairline) border-t border-b border-(--fnx-hairline)">
+               <div className="divide-y divide-(--fnx-hairline) rounded-[10px] border border-(--fnx-hairline) bg-(--fnx-panel)/88 px-4">
                   {chromeExts.length === 0 ? (
                      <div className="py-10 text-center text-[13px] text-(--fnx-muted)">
                         {translate(zh, 'settings.extensions.no_chrome_extensions_installed_yet')}
@@ -466,18 +466,24 @@ export const ExtensionsSection: React.FC = () => {
             <SettingCard>
                {BUILTIN_MODULES.filter(
                   (m) => !(isMobile && m.key === 'ext_mouse_gestures'),
-               ).map((m) => (
-                  <SettingRow
-                     key={m.key}
-                     label={zh ? m.nameZh : m.nameEn}
-                     hint={zh ? m.descZh : m.descEn}
-                  >
-                     <Switch
-                        checked={Boolean(config[m.key])}
-                        onChange={(v) => updateConfig({ [m.key]: v })}
-                     />
-                  </SettingRow>
-               ))}
+               ).map((m) => {
+                  const rawHint = zh ? m.descZh : m.descEn;
+                  const hint = isMobile
+                     ? rawHint.replace(/\s*[（(]Alt\+[SR][）)]/g, '')
+                     : rawHint;
+                  return (
+                     <SettingRow
+                        key={m.key}
+                        label={zh ? m.nameZh : m.nameEn}
+                        hint={hint}
+                     >
+                        <Switch
+                           checked={Boolean(config[m.key])}
+                           onChange={(v) => updateConfig({ [m.key]: v })}
+                        />
+                     </SettingRow>
+                  );
+               })}
             </SettingCard>
          )}
 
@@ -543,7 +549,7 @@ export const ExtensionsSection: React.FC = () => {
                </div>
 
                {editingRule && (
-                  <div className="space-y-3 rounded-(--r-lg) border border-(--fnx-accent)/50 bg-(--fnx-surface)/60 p-4">
+                  <div className="space-y-3 rounded-[10px] border border-(--fnx-accent)/50 bg-(--fnx-panel)/88 p-4">
                      <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-3">
                         <label className="flex flex-col gap-1">
                            <span className="text-[11.5px] font-medium text-(--fnx-muted)">
@@ -669,7 +675,7 @@ export const ExtensionsSection: React.FC = () => {
                   </div>
                )}
 
-               <div className="divide-y divide-(--fnx-hairline) border-t border-b border-(--fnx-hairline)">
+               <div className="divide-y divide-(--fnx-hairline) rounded-[10px] border border-(--fnx-hairline) bg-(--fnx-panel)/88 px-4">
                   {siteRules.length === 0 ? (
                      <div className="py-8 text-center text-[13px] text-(--fnx-muted)">
                         {translate(zh, 'settings.extensions.no_custom_userscripts_or_site_rules_yet')}

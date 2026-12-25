@@ -14,6 +14,32 @@ pub struct BookmarkItem {
     pub url: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub folder: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+}
+
+pub fn sanitize_bookmark_tags(raw: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for t in raw {
+        let cleaned: String = t
+            .trim()
+            .trim_start_matches('#')
+            .trim()
+            .chars()
+            .filter(|c| !c.is_control() && !c.is_whitespace())
+            .take(24)
+            .collect();
+        if cleaned.is_empty() {
+            continue;
+        }
+        if !out.iter().any(|x| x.eq_ignore_ascii_case(&cleaned)) {
+            out.push(cleaned);
+            if out.len() >= 12 {
+                break;
+            }
+        }
+    }
+    out
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -48,6 +74,42 @@ pub struct ReadingListItem {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(default)]
+pub struct NoteItem {
+    pub id: String,
+    pub title: String,
+    pub content: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub site_host: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub site_url: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub created_at: u64,
+    #[serde(default)]
+    pub updated_at: u64,
+}
+
+impl Default for NoteItem {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            title: String::new(),
+            content: String::new(),
+            site_host: String::new(),
+            site_url: String::new(),
+            tags: Vec::new(),
+            pinned: false,
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(default)]
 pub struct WebAppItem {
     pub id: String,
     pub name: String,
@@ -75,34 +137,52 @@ impl Default for WebAppItem {
 pub fn default_shortcuts() -> Vec<BookmarkItem> {
     vec![
         BookmarkItem {
-            title: "Google".to_string(),
-            url: "https://www.google.com".to_string(),
-            folder: String::new(),
-        },
-        BookmarkItem {
             title: "GitHub".to_string(),
             url: "https://github.com".to_string(),
             folder: String::new(),
+            tags: Vec::new(),
         },
         BookmarkItem {
             title: "YouTube".to_string(),
             url: "https://www.youtube.com".to_string(),
             folder: String::new(),
+            tags: Vec::new(),
+        },
+        BookmarkItem {
+            title: "Google".to_string(),
+            url: "https://www.google.com".to_string(),
+            folder: String::new(),
+            tags: Vec::new(),
         },
         BookmarkItem {
             title: "Bilibili".to_string(),
             url: "https://www.bilibili.com".to_string(),
             folder: String::new(),
+            tags: Vec::new(),
         },
         BookmarkItem {
-            title: "Wikipedia".to_string(),
-            url: "https://www.wikipedia.org".to_string(),
+            title: "ChatGPT".to_string(),
+            url: "https://chatgpt.com".to_string(),
             folder: String::new(),
+            tags: Vec::new(),
         },
         BookmarkItem {
-            title: "DuckDuckGo".to_string(),
-            url: "https://duckduckgo.com".to_string(),
+            title: "Figma".to_string(),
+            url: "https://www.figma.com".to_string(),
             folder: String::new(),
+            tags: Vec::new(),
+        },
+        BookmarkItem {
+            title: "MDN Docs".to_string(),
+            url: "https://developer.mozilla.org".to_string(),
+            folder: String::new(),
+            tags: Vec::new(),
+        },
+        BookmarkItem {
+            title: "Localhost:3000".to_string(),
+            url: "http://localhost:3000".to_string(),
+            folder: String::new(),
+            tags: Vec::new(),
         },
     ]
 }
@@ -118,6 +198,8 @@ pub struct UserData {
     #[serde(default)]
     pub reading_list: Vec<ReadingListItem>,
     #[serde(default)]
+    pub notes: Vec<NoteItem>,
+    #[serde(default)]
     pub web_apps: Vec<WebAppItem>,
 }
 
@@ -129,6 +211,7 @@ impl Default for UserData {
             recent_searches: Vec::new(),
             shared_tabs: Vec::new(),
             reading_list: Vec::new(),
+            notes: Vec::new(),
             web_apps: Vec::new(),
         }
     }
@@ -293,6 +376,7 @@ fn parse_netscape_bookmarks_html(raw: &str) -> Vec<BookmarkItem> {
                             title,
                             url: u_trim.to_string(),
                             folder: sanitize_folder_name(&folder),
+                            tags: Vec::new(),
                         });
                     }
                 }
@@ -366,10 +450,18 @@ pub fn parse_shortcuts_flexible(raw: &str) -> Result<Vec<BookmarkItem>, String> 
                 title,
                 url: full_url,
                 folder: sanitize_folder_name(&item.folder),
+                tags: sanitize_bookmark_tags(&item.tags),
             });
         }
     }
     Ok(cleaned)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BookmarkToggleResult {
+    Added,
+    Removed,
+    Unsupported,
 }
 
 impl UserData {
@@ -403,6 +495,10 @@ impl UserData {
 
     pub fn reading_list_path() -> PathBuf {
         data_dir().join("fynexo_reading_list.json")
+    }
+
+    pub fn notes_path() -> PathBuf {
+        data_dir().join("fynexo_notes.json")
     }
 
     pub fn web_apps_path() -> PathBuf {
@@ -516,6 +612,17 @@ impl UserData {
             Vec::new()
         };
 
+        let notes_path = Self::notes_path();
+        let mut notes = if notes_path.exists() {
+            fs::read_to_string(&notes_path)
+                .ok()
+                .and_then(|raw| serde_json::from_str::<Vec<NoteItem>>(&raw).ok())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        notes.sort_by(|a, b| b.pinned.cmp(&a.pinned).then_with(|| b.updated_at.cmp(&a.updated_at)));
+
         let wa_path = Self::web_apps_path();
         let web_apps = if wa_path.exists() {
             fs::read_to_string(&wa_path)
@@ -532,6 +639,7 @@ impl UserData {
             recent_searches,
             shared_tabs,
             reading_list,
+            notes,
             web_apps,
         }
     }
@@ -627,18 +735,23 @@ impl UserData {
             .any(|b| normalize_url_key(&b.url).eq_ignore_ascii_case(key))
     }
 
-    pub fn toggle_bookmark(&mut self, title: &str, url: &str) -> bool {
+    pub fn toggle_bookmark(&mut self, title: &str, url: &str) -> BookmarkToggleResult {
         self.toggle_bookmark_in_folder(title, url, "")
     }
 
-    pub fn toggle_bookmark_in_folder(&mut self, title: &str, url: &str, folder: &str) -> bool {
+    pub fn toggle_bookmark_in_folder(
+        &mut self,
+        title: &str,
+        url: &str,
+        folder: &str,
+    ) -> BookmarkToggleResult {
         let trimmed_url = url.trim();
         if trimmed_url.is_empty()
             || trimmed_url.starts_with("fynexo://")
             || trimmed_url.starts_with("http://fynexo.")
             || trimmed_url.starts_with("about:")
         {
-            return false;
+            return BookmarkToggleResult::Unsupported;
         }
         let key = normalize_url_key(trimmed_url);
         if let Some(pos) = self
@@ -648,7 +761,7 @@ impl UserData {
         {
             self.bookmarks.remove(pos);
             self.save_shortcuts();
-            false
+            BookmarkToggleResult::Removed
         } else {
             let clean_title = if title.trim().is_empty() {
                 trimmed_url
@@ -661,18 +774,21 @@ impl UserData {
                     title: clean_title.to_string(),
                     url: trimmed_url.to_string(),
                     folder: sanitize_folder_name(folder),
+                    tags: Vec::new(),
                 },
             );
             self.save_shortcuts();
-            true
+            BookmarkToggleResult::Added
         }
     }
 
-    pub fn add_bookmark(&mut self, title: &str, url: &str) -> bool {
-        self.add_bookmark_in_folder(title, url, "")
-    }
-
-    pub fn add_bookmark_in_folder(&mut self, title: &str, url: &str, folder: &str) -> bool {
+    pub fn add_bookmark_in_folder(
+        &mut self,
+        title: &str,
+        url: &str,
+        folder: &str,
+        tags: &[String],
+    ) -> bool {
         let trimmed_url = url.trim();
         if trimmed_url.is_empty() {
             return false;
@@ -706,6 +822,7 @@ impl UserData {
                 title: clean_title,
                 url: full_url,
                 folder: sanitize_folder_name(folder),
+                tags: sanitize_bookmark_tags(tags),
             },
         );
         self.save_shortcuts();
@@ -735,6 +852,7 @@ impl UserData {
         title: &str,
         new_url: &str,
         folder: &str,
+        tags: Option<&[String]>,
     ) -> bool {
         let trimmed_url = new_url.trim();
         if trimmed_url.is_empty() {
@@ -766,6 +884,9 @@ impl UserData {
         bm.title = clean_title;
         bm.url = full_url;
         bm.folder = clean_folder;
+        if let Some(t) = tags {
+            bm.tags = sanitize_bookmark_tags(t);
+        }
         self.save_shortcuts();
         true
     }
@@ -1260,6 +1381,7 @@ impl UserData {
                     },
                     url: trimmed.to_string(),
                     folder: sanitize_folder_name(&item.folder),
+                    tags: sanitize_bookmark_tags(&item.tags),
                 });
                 added += 1;
             }
@@ -1357,6 +1479,143 @@ impl UserData {
             self.save_shared_tabs();
         }
         newly_received
+    }
+
+    pub fn save_notes(&self) {
+        let slice = &self.notes[..self.notes.len().min(500)];
+        if let Ok(json) = serde_json::to_string(slice) {
+            crate::util::schedule_atomic_write(
+                Self::notes_path(),
+                json.into_bytes(),
+                std::time::Duration::ZERO,
+            );
+            #[cfg(test)]
+            crate::util::flush_pending_writes();
+        }
+    }
+
+    pub fn upsert_note(
+        &mut self,
+        id: Option<&str>,
+        title: &str,
+        content: &str,
+        site_host: &str,
+        site_url: &str,
+        tags: &[String],
+        pinned: Option<bool>,
+    ) -> NoteItem {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NOTE_SEQ: AtomicU64 = AtomicU64::new(1);
+
+        let now = now_unix_secs();
+        let clean_title: String = title
+            .chars()
+            .filter(|c| !c.is_control())
+            .collect::<String>()
+            .trim()
+            .chars()
+            .take(160)
+            .collect();
+        let clean_content: String = content.chars().take(100_000).collect();
+        let clean_host: String = site_host
+            .trim()
+            .to_ascii_lowercase()
+            .chars()
+            .filter(|c| !c.is_control() && !c.is_whitespace())
+            .take(120)
+            .collect();
+        let clean_url: String = {
+            let trimmed = site_url.trim();
+            if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+                trimmed
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(2048)
+                    .collect()
+            } else {
+                String::new()
+            }
+        };
+        let clean_tags = sanitize_bookmark_tags(tags);
+        let req_id = id.map(str::trim).filter(|s| !s.is_empty());
+
+        let result = if let Some(target_id) = req_id.and_then(|rid| {
+            self.notes
+                .iter_mut()
+                .find(|n| n.id == rid)
+        }) {
+            target_id.title = clean_title;
+            target_id.content = clean_content;
+            target_id.site_host = clean_host;
+            target_id.site_url = clean_url;
+            target_id.tags = clean_tags;
+            if let Some(p) = pinned {
+                target_id.pinned = p;
+            }
+            target_id.updated_at = now;
+            target_id.clone()
+        } else {
+            let seq = NOTE_SEQ.fetch_add(1, Ordering::Relaxed);
+            let new_id = req_id
+                .map(|s| s.chars().filter(|c| !c.is_control()).take(64).collect())
+                .unwrap_or_else(|| format!("note-{}-{:x}", now, seq));
+            let item = NoteItem {
+                id: new_id,
+                title: clean_title,
+                content: clean_content,
+                site_host: clean_host,
+                site_url: clean_url,
+                tags: clean_tags,
+                pinned: pinned.unwrap_or(false),
+                created_at: now,
+                updated_at: now,
+            };
+            self.notes.insert(0, item.clone());
+            item
+        };
+
+        self.notes.sort_by(|a, b| {
+            b.pinned
+                .cmp(&a.pinned)
+                .then_with(|| b.updated_at.cmp(&a.updated_at))
+        });
+        if self.notes.len() > 500 {
+            self.notes.truncate(500);
+        }
+        self.save_notes();
+        result
+    }
+
+    pub fn delete_note(&mut self, id: &str) -> bool {
+        let needle = id.trim();
+        if needle.is_empty() {
+            return false;
+        }
+        let before = self.notes.len();
+        self.notes.retain(|n| n.id != needle);
+        if self.notes.len() != before {
+            self.save_notes();
+            return true;
+        }
+        false
+    }
+
+    pub fn toggle_pin_note(&mut self, id: &str, explicit: Option<bool>) -> Option<bool> {
+        let needle = id.trim();
+        if needle.is_empty() {
+            return None;
+        }
+        let item = self.notes.iter_mut().find(|n| n.id == needle)?;
+        let next = explicit.unwrap_or(!item.pinned);
+        item.pinned = next;
+        item.updated_at = now_unix_secs();
+        self.notes.sort_by(|a, b| {
+            b.pinned
+                .cmp(&a.pinned)
+                .then_with(|| b.updated_at.cmp(&a.updated_at))
+        });
+        self.save_notes();
+        Some(next)
     }
 
     pub fn save_reading_list(&self) {
@@ -1621,6 +1880,87 @@ impl UserData {
         }
         changed
     }
+
+    /// Merge remote notes into local list (newer `updated_at` wins per note ID).
+    pub fn merge_notes(&mut self, remote: &[NoteItem]) -> usize {
+        let mut changed = 0usize;
+        for item in remote {
+            let rid = item.id.trim();
+            if rid.is_empty()
+                || (item.title.trim().is_empty() && item.content.trim().is_empty())
+            {
+                continue;
+            }
+            let clean_title: String = item
+                .title
+                .chars()
+                .filter(|c| !c.is_control())
+                .collect::<String>()
+                .trim()
+                .chars()
+                .take(160)
+                .collect();
+            let clean_content: String = item.content.chars().take(100_000).collect();
+            let clean_host: String = item
+                .site_host
+                .trim()
+                .to_ascii_lowercase()
+                .chars()
+                .filter(|c| !c.is_control() && !c.is_whitespace())
+                .take(120)
+                .collect();
+            let clean_url: String = {
+                let trimmed = item.site_url.trim();
+                if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+                    trimmed
+                        .chars()
+                        .filter(|c| !c.is_control())
+                        .take(2048)
+                        .collect()
+                } else {
+                    String::new()
+                }
+            };
+            let clean_tags = sanitize_bookmark_tags(&item.tags);
+            if let Some(existing) = self.notes.iter_mut().find(|n| n.id == rid) {
+                if item.updated_at > existing.updated_at {
+                    existing.title = clean_title;
+                    existing.content = clean_content;
+                    existing.site_host = clean_host;
+                    existing.site_url = clean_url;
+                    existing.tags = clean_tags;
+                    existing.pinned = item.pinned;
+                    existing.updated_at = item.updated_at;
+                    changed += 1;
+                }
+            } else {
+                self.notes.push(NoteItem {
+                    id: rid.chars().filter(|c| !c.is_control()).take(64).collect(),
+                    title: clean_title,
+                    content: clean_content,
+                    site_host: clean_host,
+                    site_url: clean_url,
+                    tags: clean_tags,
+                    pinned: item.pinned,
+                    created_at: item.created_at,
+                    updated_at: item.updated_at,
+                });
+                changed += 1;
+            }
+        }
+        if changed > 0 {
+            self.notes.sort_by(|a, b| {
+                b.pinned
+                    .cmp(&a.pinned)
+                    .then_with(|| b.updated_at.cmp(&a.updated_at))
+            });
+            if self.notes.len() > 500 {
+                self.notes.truncate(500);
+            }
+            self.save_notes();
+        }
+        changed
+    }
 }
 
 #[cfg(test)]
@@ -1636,6 +1976,7 @@ mod tests {
             recent_searches: Vec::new(),
             shared_tabs: Vec::new(),
             reading_list: Vec::new(),
+            notes: Vec::new(),
             web_apps: Vec::new(),
         };
         assert!(ud.record_visit("Video A", "https://example.com/watch?v=1"));
@@ -1753,5 +2094,19 @@ mod tests {
         assert_eq!(ud.history.len(), 1);
         assert_eq!(ud.history[0].url, "https://github.com/horizoralabs/fynexo");
         assert_eq!(ud.recent_searches, vec!["rust serde"]);
+
+        // Internal pages report Unsupported instead of Removed
+        assert_eq!(
+            ud.toggle_bookmark("Settings", "fynexo://settings"),
+            BookmarkToggleResult::Unsupported
+        );
+        assert_eq!(
+            ud.toggle_bookmark("Example", "https://example.org/docs"),
+            BookmarkToggleResult::Added
+        );
+        assert_eq!(
+            ud.toggle_bookmark("Example", "https://example.org/docs"),
+            BookmarkToggleResult::Removed
+        );
     }
 }

@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { isZhLocale, resolveSiteOverrideKey, sendIpc } from '@/lib/ipc';
+import { isZhLocale, normalizeUrlKey, resolveSiteOverrideKey, sendIpc } from '@/lib/ipc';
 import { applyThemeAndTokens } from '@/lib/theme';
+import { SHELL_METRICS } from './ui/shellMetrics';
 import type { AppConfig, ComponentStyles, DownloadItem, ModeProfile } from '@/lib/types';
 import type {
   ActiveModal,
@@ -20,6 +21,7 @@ import type {
   PageMetaData,
   PopupBlockedPayload,
   SiteCookieItem,
+  SplitNode,
   TabContextMenuState,
   TabItem,
   TabPreviewInfo,
@@ -51,6 +53,8 @@ function mergeHudBoot(prev: HudBootPayload, next: HudBootPayload): HudBootPayloa
     ...prev,
     adblock_whitelist: [],
     reading_list: [],
+    notes: [],
+    profiles: [],
     chrome_extensions: [],
     downloads: [],
     shared_tabs: [],
@@ -158,8 +162,12 @@ export interface HudContextValue {
   progress: { active: boolean; pct: number };
   downloads: DownloadItem[];
   splitTabId: number;
+  splitTabs: number[];
+  splitGroupTabs: number[];
+  splitTree: SplitNode | null;
   splitRatio: number;
   setSplitRatioLocal: (ratio: number) => void;
+  setSplitTreeLocal: React.Dispatch<React.SetStateAction<SplitNode | null>>;
   devtoolsOpen: boolean;
   devtoolsDockSide: 'right' | 'bottom';
   devtoolsRatio: number;
@@ -198,6 +206,8 @@ export interface HudContextValue {
   setPopoverAnchorRight: (x: number) => void;
   activeModal: ActiveModal;
   setActiveModal: (m: ActiveModal) => void;
+  sideRailOpen: boolean;
+  setSideRailOpen: React.Dispatch<React.SetStateAction<boolean>>;
   sidePanelOpen: boolean;
   setSidePanelOpen: React.Dispatch<React.SetStateAction<boolean>>;
   sidePanelTab: 'notes' | 'reading' | 'bookmarks' | 'history' | 'web';
@@ -227,6 +237,7 @@ export interface HudContextValue {
   dismissAllOverlays: () => void;
   requestLayoutSync: () => void;
   patchConfigOptimistic: (patch: Partial<AppConfig>) => void;
+  patchTopbarOptimistic: (patch: Record<string, unknown>) => void;
 }
 
 const HudContext = createContext<HudContextValue | null>(null);
@@ -240,15 +251,18 @@ export function useHud(): HudContextValue {
 export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [boot, setBoot] = useState<HudBootPayload>(() => parseBoot());
   const [tabsState, setTabsState] = useState<TabState>(
-    () => parseBoot().tabs ?? { tabs: [], active_id: 0, closed_count: 0, groups: [] }
+    () => boot.tabs ?? { tabs: [], active_id: 0, closed_count: 0, groups: [] }
   );
   const [canBack, setCanBack] = useState(false);
   const [canForward, setCanForward] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [fullscreenPeek, setFullscreenPeek] = useState(false);
   const [progress, setProgress] = useState<{ active: boolean; pct: number }>({ active: false, pct: 0 });
-  const [downloads, setDownloads] = useState<DownloadItem[]>(() => parseBoot().downloads ?? []);
+  const [downloads, setDownloads] = useState<DownloadItem[]>(() => boot.downloads ?? []);
   const [splitTabId, setSplitTabId] = useState(0);
+  const [splitTabs, setSplitTabs] = useState<number[]>([]);
+  const [splitGroupTabs, setSplitGroupTabs] = useState<number[]>([]);
+  const [splitTree, setSplitTreeLocal] = useState<SplitNode | null>(null);
   const [splitRatio, setSplitRatioLocal] = useState(0.5);
   const [devtoolsOpen, setDevtoolsOpen] = useState(false);
   const [devtoolsDockSide, setDevtoolsDockSide] = useState<'right' | 'bottom'>('right');
@@ -275,23 +289,151 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [vaultSavePrompt, setVaultSavePrompt] = useState<VaultSavePromptPayload | null>(null);
   const [popupBlocked, setPopupBlocked] = useState<PopupBlockedPayload | null>(null);
 
-  const [activePopover, setActivePopover] = useState<ActivePopover>(null);
+  const [activePopover, setActivePopoverRaw] = useState<ActivePopover>(null);
   const [openFolderName, setOpenFolderName] = useState<string | null>(null);
   const [folderAnchorX, setFolderAnchorX] = useState(120);
   const [popoverAnchorRight, setPopoverAnchorRight] = useState(0);
-  const [activeModal, setActiveModal] = useState<ActiveModal>(null);
+  const [activeModal, setActiveModalRaw] = useState<ActiveModal>(null);
+  const [sideRailOpen, setSideRailOpen] = useState(true);
   const [sidePanelOpen, setSidePanelOpen] = useState(false);
   const [sidePanelTab, setSidePanelTab] = useState<'notes' | 'reading' | 'bookmarks' | 'history' | 'web'>('notes');
-  const [omniboxFocused, setOmniboxFocused] = useState(false);
+  const [omniboxFocused, setOmniboxFocusedRaw] = useState(false);
   const [omniboxTriggerSeq, setOmniboxTriggerSeq] = useState(0);
-  const [tabCtxMenu, setTabCtxMenu] = useState<TabContextMenuState | null>(null);
-  const [pageCtxMenu, setPageCtxMenu] = useState<PageContextMenuState | null>(null);
-  const [bmCtxMenu, setBmCtxMenu] = useState<BookmarkContextMenuState | null>(null);
-  const [bmFolderCtxMenu, setBmFolderCtxMenu] = useState<BookmarkFolderContextMenuState | null>(null);
-  const [bmBarCtxMenu, setBmBarCtxMenu] = useState<BookmarkBarContextMenuState | null>(null);
+  const [tabCtxMenu, setTabCtxMenuRaw] = useState<TabContextMenuState | null>(null);
+  const [pageCtxMenu, setPageCtxMenuRaw] = useState<PageContextMenuState | null>(null);
+  const [bmCtxMenu, setBmCtxMenuRaw] = useState<BookmarkContextMenuState | null>(null);
+  const [bmFolderCtxMenu, setBmFolderCtxMenuRaw] = useState<BookmarkFolderContextMenuState | null>(null);
+  const [bmBarCtxMenu, setBmBarCtxMenuRaw] = useState<BookmarkBarContextMenuState | null>(null);
   const [bmModal, setBmModal] = useState<BookmarkModalState | null>(null);
   const [hoverCard, setHoverCard] = useState<HoverTabCardState | null>(null);
   const [tabPreviews, setTabPreviews] = useState<Record<number, TabPreviewInfo>>({});
+  const tabPreviewOrderRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    try {
+      delete (window as unknown as Record<string, unknown>).__FNX_BOOT__;
+    } catch {
+      // ignore non-configurable host properties
+    }
+  }, []);
+
+  // Mutual exclusion: opening any popover, context menu, modal, or omnibox closes all other floating menus
+  const setActivePopover = useCallback((next: React.SetStateAction<ActivePopover>) => {
+    setActivePopoverRaw((prev) => {
+      const resolved = typeof next === 'function' ? next(prev) : next;
+      if (resolved !== null) {
+        setActiveModalRaw(null);
+        setTabCtxMenuRaw(null);
+        setPageCtxMenuRaw(null);
+        setBmCtxMenuRaw(null);
+        setBmFolderCtxMenuRaw(null);
+        setBmBarCtxMenuRaw(null);
+        setHoverCard(null);
+        setOmniboxFocusedRaw(false);
+      }
+      return resolved;
+    });
+  }, []);
+
+  const setActiveModal = useCallback((next: React.SetStateAction<ActiveModal>) => {
+    setActiveModalRaw((prev) => {
+      const resolved = typeof next === 'function' ? next(prev) : next;
+      if (resolved !== null) {
+        setActivePopoverRaw(null);
+        setTabCtxMenuRaw(null);
+        setPageCtxMenuRaw(null);
+        setBmCtxMenuRaw(null);
+        setBmFolderCtxMenuRaw(null);
+        setBmBarCtxMenuRaw(null);
+        setHoverCard(null);
+        setOmniboxFocusedRaw(false);
+      }
+      return resolved;
+    });
+  }, []);
+
+  const setOmniboxFocused = useCallback((next: boolean) => {
+    if (next) {
+      setActivePopoverRaw(null);
+      setTabCtxMenuRaw(null);
+      setPageCtxMenuRaw(null);
+      setBmCtxMenuRaw(null);
+      setBmFolderCtxMenuRaw(null);
+      setBmBarCtxMenuRaw(null);
+      setHoverCard(null);
+    }
+    setOmniboxFocusedRaw(next);
+  }, []);
+
+  const setTabCtxMenu = useCallback((next: TabContextMenuState | null) => {
+    if (next !== null) {
+      setActivePopoverRaw(null);
+      setActiveModalRaw(null);
+      setPageCtxMenuRaw(null);
+      setBmCtxMenuRaw(null);
+      setBmFolderCtxMenuRaw(null);
+      setBmBarCtxMenuRaw(null);
+      setHoverCard(null);
+      setOmniboxFocusedRaw(false);
+    }
+    setTabCtxMenuRaw(next);
+  }, []);
+
+  const setPageCtxMenu = useCallback((next: PageContextMenuState | null) => {
+    if (next !== null) {
+      setActivePopoverRaw(null);
+      setActiveModalRaw(null);
+      setTabCtxMenuRaw(null);
+      setBmCtxMenuRaw(null);
+      setBmFolderCtxMenuRaw(null);
+      setBmBarCtxMenuRaw(null);
+      setHoverCard(null);
+      setOmniboxFocusedRaw(false);
+    }
+    setPageCtxMenuRaw(next);
+  }, []);
+
+  const setBmCtxMenu = useCallback((next: BookmarkContextMenuState | null) => {
+    if (next !== null) {
+      setActivePopoverRaw(null);
+      setActiveModalRaw(null);
+      setTabCtxMenuRaw(null);
+      setPageCtxMenuRaw(null);
+      setBmFolderCtxMenuRaw(null);
+      setBmBarCtxMenuRaw(null);
+      setHoverCard(null);
+      setOmniboxFocusedRaw(false);
+    }
+    setBmCtxMenuRaw(next);
+  }, []);
+
+  const setBmFolderCtxMenu = useCallback((next: BookmarkFolderContextMenuState | null) => {
+    if (next !== null) {
+      setActivePopoverRaw(null);
+      setActiveModalRaw(null);
+      setTabCtxMenuRaw(null);
+      setPageCtxMenuRaw(null);
+      setBmCtxMenuRaw(null);
+      setBmBarCtxMenuRaw(null);
+      setHoverCard(null);
+      setOmniboxFocusedRaw(false);
+    }
+    setBmFolderCtxMenuRaw(next);
+  }, []);
+
+  const setBmBarCtxMenu = useCallback((next: BookmarkBarContextMenuState | null) => {
+    if (next !== null) {
+      setActivePopoverRaw(null);
+      setActiveModalRaw(null);
+      setTabCtxMenuRaw(null);
+      setPageCtxMenuRaw(null);
+      setBmCtxMenuRaw(null);
+      setBmFolderCtxMenuRaw(null);
+      setHoverCard(null);
+      setOmniboxFocusedRaw(false);
+    }
+    setBmBarCtxMenuRaw(next);
+  }, []);
 
   const [toast, setToast] = useState<{ msg: string; visible: boolean }>({ msg: '', visible: false });
   const toastTimerRef = useRef<number | null>(null);
@@ -398,6 +540,19 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setBoot((prev) => ({ ...prev, config: { ...(prev.config ?? {}), ...patch } }));
   }, []);
 
+  const patchTopbarOptimistic = useCallback((patch: Record<string, unknown>) => {
+    setBoot((prev) => ({
+      ...prev,
+      styles: {
+        ...(prev.styles ?? {}),
+        topbar: {
+          ...((prev.styles?.topbar as Record<string, unknown> | undefined) ?? {}),
+          ...patch,
+        },
+      },
+    }));
+  }, []);
+
   // Apply theme CSS vars + userChrome.css (tokens.chrome_css)
   useEffect(() => {
     const modeTheme = activeMode?.theme ? boot.mode_themes?.[activeMode.theme] : undefined;
@@ -426,19 +581,23 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return null;
       }
       const rAttr = el.getAttribute('data-hud-radius');
-      const r =
+      const rawR =
         rAttr !== null
           ? Number(rAttr) || 0
           : fallbackRadius >= 0
             ? fallbackRadius
             : parseFloat(cs.borderTopLeftRadius || '0') || 0;
-      return {
-        x: Math.max(0, Math.round(rect.left)),
-        y: Math.max(0, Math.round(rect.top)),
-        w: Math.min(vw, Math.round(rect.width)),
-        h: Math.min(vh, Math.round(rect.height)),
-        r: Math.max(0, Math.round(r)),
-      };
+      const isFloating = fallbackRadius < 0;
+      const bleed = isFloating && rawR > 0 ? 2 : isFloating ? 1 : 0;
+      const left = Math.max(0, Math.floor(rect.left) - bleed);
+      const top = Math.max(0, Math.floor(rect.top) - bleed);
+      const right = Math.min(vw, Math.ceil(rect.right) + bleed);
+      const bottom = Math.min(vh, Math.ceil(rect.bottom) + bleed);
+      const w = Math.max(0, right - left);
+      const h = Math.max(0, bottom - top);
+      if (w < 1 || h < 1) return null;
+      const r = rawR > 0 ? Math.round(rawR) + bleed : 0;
+      return { x: left, y: top, w, h, r };
     };
 
     const topbarEl = document.querySelector('[data-hud-chrome="topbar"]');
@@ -450,22 +609,35 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const spRect = measure(spEl, 0);
 
     const topbar = (styles.topbar ?? {}) as Record<string, unknown>;
+    const visibleDesktop = topbar.visible_on_desktop !== false;
     const dockBottom = String(topbar.dock_position || 'top').toLowerCase() === 'bottom';
     const autoHide = Boolean(topbar.auto_hide);
     const vertSide = String(topbar.vertical_side || 'left').toLowerCase();
     const vertAutoExpand = Boolean(topbar.vertical_auto_expand);
-    const spSideLeft = String(config.side_panel_side || 'right').toLowerCase() === 'left';
+    const spSideLeft = String(config.side_panel_side || 'left').toLowerCase() === 'left';
+    const frameActive = visibleDesktop && !isFullscreen && !autoHide && !appMode;
+    const frameInset = frameActive ? SHELL_METRICS.frameInset : 0;
+    const frame_radius = frameActive ? SHELL_METRICS.frameRadius : 0;
 
     const vertInsetW = vertRect ? (vertAutoExpand ? Math.min(52, vertRect.w) : vertRect.w) : 0;
     const spLeftW = spRect && spSideLeft ? spRect.w : 0;
     const spRightW = spRect && !spSideLeft ? spRect.w : 0;
 
+    const leftChrome = (vertSide === 'right' ? 0 : vertInsetW) + spLeftW;
+    const rightChrome = (vertSide === 'right' ? vertInsetW : 0) + spRightW;
+
     const content_inset = {
-      top: isFullscreen || dockBottom || autoHide ? 0 : tbRect ? tbRect.y + tbRect.h : 0,
-      left: isFullscreen ? 0 : (vertSide === 'right' ? 0 : vertInsetW) + spLeftW,
-      right: isFullscreen ? 0 : (vertSide === 'right' ? vertInsetW : 0) + spRightW,
-      bottom: isFullscreen || !dockBottom || autoHide ? 0 : tbRect ? tbRect.h : 0,
+      top: isFullscreen || autoHide ? 0 : dockBottom ? frameInset : tbRect ? tbRect.y + tbRect.h : 0,
+      left: isFullscreen ? 0 : leftChrome > 0 ? leftChrome : frameInset,
+      right: isFullscreen ? 0 : rightChrome > 0 ? rightChrome : frameInset,
+      bottom: isFullscreen || autoHide ? 0 : dockBottom ? (tbRect ? tbRect.h : 0) : frameInset,
     };
+
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty('--fnx-frame-top', `${content_inset.top}px`);
+    rootStyle.setProperty('--fnx-frame-left', `${content_inset.left}px`);
+    rootStyle.setProperty('--fnx-frame-right', `${content_inset.right}px`);
+    rootStyle.setProperty('--fnx-frame-bottom', `${content_inset.bottom}px`);
 
     const regions: HudRegionRect[] = [];
     if (tbRect) {
@@ -511,6 +683,7 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       content_inset,
       regions,
       has_overlay,
+      frame_radius,
     };
     const serialized = JSON.stringify(payload);
     if (serialized === lastLayoutJsonRef.current) return;
@@ -520,6 +693,7 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     styles.topbar,
     config.side_panel_side,
     isFullscreen,
+    appMode,
     activePopover,
     activeModal,
     tabCtxMenu,
@@ -544,13 +718,18 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Sync layout on mount, resize, state changes, and DOM mutations
   useEffect(() => {
     requestLayoutSync();
-    const t = window.setTimeout(requestLayoutSync, 60);
-    return () => window.clearTimeout(t);
+    const t1 = window.setTimeout(requestLayoutSync, 60);
+    const t2 = window.setTimeout(requestLayoutSync, 220);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
   }, [
     requestLayoutSync,
     activePopover,
     openFolderName,
     activeModal,
+    sideRailOpen,
     sidePanelOpen,
     omniboxFocused,
     tabCtxMenu,
@@ -562,6 +741,8 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     hoverCard,
     toast.visible,
     splitTabId,
+    splitTabs,
+    splitTree,
     splitRatio,
     devtoolsOpen,
     devtoolsDockSide,
@@ -576,6 +757,8 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     vaultSavePrompt,
     popupBlocked,
     styles,
+    config.side_panel_mode,
+    config.side_panel_side,
     tabsState.active_id,
     tabsState.tabs.length,
   ]);
@@ -587,15 +770,31 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     window.addEventListener('resize', onResize);
     const onAnimEnd = () => requestLayoutSync();
-    const mo = new MutationObserver(() => requestLayoutSync());
+    const ro = new ResizeObserver(() => requestLayoutSync());
+    const reobserveFloating = () => {
+      ro.disconnect();
+      document
+        .querySelectorAll('[data-hud-region="overlay"], [data-hud-region="passive"]')
+        .forEach((el) => ro.observe(el));
+    };
+    const mo = new MutationObserver(() => {
+      reobserveFloating();
+      requestLayoutSync();
+    });
     const rootEl = document.getElementById('root');
     if (rootEl) {
+      reobserveFloating();
       mo.observe(rootEl, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'data-hud-region'] });
       rootEl.addEventListener('animationend', onAnimEnd);
+      rootEl.addEventListener('transitionend', onAnimEnd);
     }
     return () => {
       window.removeEventListener('resize', onResize);
-      if (rootEl) rootEl.removeEventListener('animationend', onAnimEnd);
+      if (rootEl) {
+        rootEl.removeEventListener('animationend', onAnimEnd);
+        rootEl.removeEventListener('transitionend', onAnimEnd);
+      }
+      ro.disconnect();
       mo.disconnect();
     };
   }, [requestLayoutSync]);
@@ -645,7 +844,30 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     expose('__fynexo_set_tabs__', (state) => {
       if (state && typeof state === 'object') {
-        setTabsState(state as TabState);
+        const nextTabs = state as TabState;
+        setTabsState(nextTabs);
+        const liveIds = new Set(
+          Array.isArray(nextTabs.tabs) ? nextTabs.tabs.map((t) => Number(t.id)) : [],
+        );
+        tabPreviewOrderRef.current = tabPreviewOrderRef.current.filter((id) => liveIds.has(id));
+        setTabPreviews((prev) => {
+          const keys = Object.keys(prev);
+          if (keys.length === 0) return prev;
+          let pruned = false;
+          for (const k of keys) {
+            if (!liveIds.has(Number(k))) {
+              pruned = true;
+              break;
+            }
+          }
+          if (!pruned) return prev;
+          const next: Record<number, TabPreviewInfo> = {};
+          for (const k of keys) {
+            const num = Number(k);
+            if (liveIds.has(num)) next[num] = prev[num];
+          }
+          return next;
+        });
       }
     });
 
@@ -657,6 +879,8 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     expose('__fynexo_set_fullscreen__', (full) => {
       setIsFullscreen(Boolean(full));
       if (!full) setFullscreenPeek(false);
+      lastLayoutJsonRef.current = '';
+      requestLayoutSync();
     });
 
     expose('__fynexo_trigger_progress__', () => {
@@ -687,10 +911,25 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (Array.isArray(list)) setDownloads(list as DownloadItem[]);
     });
 
-    expose('__fynexo_set_split_state__', (sid, ratio) => {
+    expose('__fynexo_set_split_state__', (sid, ratio, activeTabs, groupTabs, treeObj) => {
       setSplitTabId(Number(sid) || 0);
       const r = Number(ratio);
-      if (Number.isFinite(r) && r >= 0.2 && r <= 0.8) setSplitRatioLocal(r);
+      if (Number.isFinite(r) && r >= 0.15 && r <= 0.85) setSplitRatioLocal(r);
+      if (Array.isArray(activeTabs)) {
+        setSplitTabs(activeTabs.map((v) => Number(v) || 0).filter((v) => v > 0));
+      } else if (!sid) {
+        setSplitTabs([]);
+      }
+      if (Array.isArray(groupTabs)) {
+        setSplitGroupTabs(groupTabs.map((v) => Number(v) || 0).filter((v) => v > 0));
+      } else if (!sid) {
+        setSplitGroupTabs([]);
+      }
+      if (treeObj && typeof treeObj === 'object' && 'kind' in (treeObj as Record<string, unknown>)) {
+        setSplitTreeLocal(treeObj as SplitNode);
+      } else {
+        setSplitTreeLocal(null);
+      }
     });
 
     expose('__fynexo_set_devtools_state__', (open, side, ratio) => {
@@ -736,10 +975,14 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             icon_path: d.icon_path ? String(d.icon_path) : undefined,
             created_at: Number(d.created_at) || 0,
           });
+          lastLayoutJsonRef.current = '';
+          requestLayoutSync();
           return;
         }
       }
       setAppMode(null);
+      lastLayoutJsonRef.current = '';
+      requestLayoutSync();
     });
 
     expose('__fynexo_set_window_pin__', (pinned, opacity) => {
@@ -802,9 +1045,17 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const info = data as TabPreviewInfo;
         const tid = Number(info.tab_id);
         if (!tid) return;
+        const order = tabPreviewOrderRef.current.filter((id) => id !== tid);
+        order.push(tid);
+        const evicted: number[] = [];
+        while (order.length > 12) {
+          const old = order.shift();
+          if (old !== undefined) evicted.push(old);
+        }
+        tabPreviewOrderRef.current = order;
         setTabPreviews((prev) => {
           const existing = prev[tid];
-          return {
+          const next: Record<number, TabPreviewInfo> = {
             ...prev,
             [tid]: {
               ...existing,
@@ -816,6 +1067,10 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   : existing?.image_data_url ?? null,
             },
           };
+          for (const oldId of evicted) {
+            delete next[oldId];
+          }
+          return next;
         });
       }
     });
@@ -903,8 +1158,7 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     const handleRequestClose = () => {
-      const tabCount = tabsState.tabs.length;
-      if (config.confirm_window_close !== false && tabCount > 1) {
+      if (config.confirm_window_close !== false) {
         setActivePopover(null);
         setActiveModal('confirm_close');
       } else {
@@ -946,21 +1200,92 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setActiveModal('save_workspace');
           break;
         case 'toggle_downloads':
-        case 'open_downloads':
+        case 'open_downloads': {
+          const dlBtn = document.querySelector<HTMLElement>('[data-fnx="downloads-btn"]');
+          if (dlBtn) {
+            setPopoverAnchorRight(Math.round(dlBtn.getBoundingClientRect().right));
+          }
           setActiveModal(null);
-          setActivePopover((p) => (p === 'downloads' ? null : 'downloads'));
+          setActivePopoverRaw((p) => {
+            const next = p === 'downloads' ? null : 'downloads';
+            if (next !== null) {
+              setTabCtxMenuRaw(null);
+              setPageCtxMenuRaw(null);
+              setBmCtxMenuRaw(null);
+              setBmFolderCtxMenuRaw(null);
+              setBmBarCtxMenuRaw(null);
+              setHoverCard(null);
+              setOmniboxFocusedRaw(false);
+            }
+            return next;
+          });
           break;
-        case 'toggle_side_panel':
-          setSidePanelOpen((v) => !v);
+        }
+        case 'toggle_side_panel': {
+          const spMode = String(config.side_panel_mode || 'on')
+            .trim()
+            .toLowerCase();
+          if (spMode === 'off') break;
+          setSideRailOpen((prevRail) => {
+            if (prevRail) {
+              setSidePanelOpen(false);
+              return false;
+            }
+            return true;
+          });
           break;
+        }
         case 'toggle_split_view':
           hudIpc({ type: 'TOGGLE_SPLIT_VIEW' });
           break;
-        case 'toggle_bookmark':
-          if (activeTab?.url) {
-            hudIpc({ type: 'TOGGLE_BOOKMARK', title: activeTab.title || activeTab.url, url: activeTab.url });
+        case 'toggle_bookmark': {
+          const url = activeTab?.url || '';
+          const isInternal =
+            !url ||
+            url.startsWith('fynexo://') ||
+            url.startsWith('http://fynexo.') ||
+            url.startsWith('about:');
+          if (isInternal) {
+            showToast(
+              zh ? '无法收藏内部页面' : 'Cannot bookmark internal pages',
+            );
+            break;
           }
+          const normKey = normalizeUrlKey(url);
+          const alreadySaved = (boot.bookmarks ?? []).some(
+            (b) => normalizeUrlKey(b.url) === normKey,
+          );
+          const bmAnchor =
+            document.querySelector<HTMLElement>('[data-fnx="bookmark-btn"]') ??
+            document.querySelector<HTMLElement>('[data-fnx="omnibox"]');
+          if (bmAnchor) {
+            setPopoverAnchorRight(Math.round(bmAnchor.getBoundingClientRect().right));
+          }
+          if (!alreadySaved) {
+            hudIpc({
+              type: 'ADD_BOOKMARK',
+              title: activeTab?.title || url,
+              url,
+              folder: '',
+              silent: true,
+            });
+          }
+          setActiveModal(null);
+          setActivePopoverRaw((p) => {
+            const next = p === 'bookmark' ? null : 'bookmark';
+            if (next !== null) {
+              setTabCtxMenuRaw(null);
+              setPageCtxMenuRaw(null);
+              setBmCtxMenuRaw(null);
+              setBmFolderCtxMenuRaw(null);
+              setBmBarCtxMenuRaw(null);
+              setHoverCard(null);
+              setOmniboxFocusedRaw(false);
+            }
+            return next;
+          });
           break;
+        }
         case 'toggle_bookmarks_bar': {
           const cur = String(styles.topbar?.bookmarks_bar || 'always').toLowerCase();
           const next = cur === 'hidden' || cur === 'never' ? 'always' : 'hidden';
@@ -1034,9 +1359,11 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, [
     activeTab,
+    boot.bookmarks,
     config.adblock,
     config.confirm_window_close,
     config.force_dark,
+    config.side_panel_mode,
     dismissAllOverlays,
     focusOmnibox,
     requestLayoutSync,
@@ -1085,8 +1412,12 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     progress,
     downloads,
     splitTabId,
+    splitTabs,
+    splitGroupTabs,
+    splitTree,
     splitRatio,
     setSplitRatioLocal,
+    setSplitTreeLocal,
     devtoolsOpen,
     devtoolsDockSide,
     devtoolsRatio,
@@ -1125,6 +1456,8 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setPopoverAnchorRight,
     activeModal,
     setActiveModal,
+    sideRailOpen,
+    setSideRailOpen,
     sidePanelOpen,
     setSidePanelOpen,
     sidePanelTab,
@@ -1154,6 +1487,7 @@ export const HudProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     dismissAllOverlays,
     requestLayoutSync,
     patchConfigOptimistic,
+    patchTopbarOptimistic,
   };
 
   return <HudContext.Provider value={value}>{children}</HudContext.Provider>;

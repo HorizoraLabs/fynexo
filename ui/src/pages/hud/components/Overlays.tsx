@@ -1,21 +1,24 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
    ArrowLeftRight,
-   Command,
    ExternalLink,
    PanelBottom,
    PanelRight,
-   Search,
-   Sparkles,
    Terminal,
    Trash2,
    X,
 } from 'lucide-react';
 import { Button, Input } from '@/components/Primitives';
-import { SiteEmblem } from '@/components/SiteEmblem';
 import { formatHost } from '@/lib/ipc';
 import { hudIpc, useHud } from '../HudContext';
+import {
+   computeSplitGeometry,
+   updateSplitTreeRatio,
+   type SplitSashRect,
+} from '../splitLayout';
 import { translate } from '@/lib/i18n';
+import { ModalShell } from '../ui/HudPrimitives';
+import { CommandPaletteModal } from './CommandPaletteModal';
 import { LinkPeekOverlay } from './LinkPeekOverlay';
 import { QrPreviewModal } from './QrPreviewModal';
 import { ResponsiveStage } from './ResponsiveStage';
@@ -23,7 +26,6 @@ import { WebAppModals } from './WebAppModals';
 
 export const Overlays: React.FC = () => {
    const {
-      boot,
       config,
       styles,
       tabsState,
@@ -34,15 +36,15 @@ export const Overlays: React.FC = () => {
       activeModal,
       setActiveModal,
       splitTabId,
-      splitRatio,
-      setSplitRatioLocal,
+      splitTabs,
+      splitTree,
+      setSplitTreeLocal,
       devtoolsOpen,
       devtoolsDockSide,
       devtoolsRatio,
       setDevtoolsRatioLocal,
       responsiveState,
       setResponsiveStateLocal,
-      alwaysOnTop,
       linkPeekUrl,
       requestLayoutSync,
       showToast,
@@ -124,416 +126,40 @@ export const Overlays: React.FC = () => {
       tabsState.active_id,
    ]);
 
-   const [query, setQuery] = useState('');
-   const [selIdx, setSelIdx] = useState(0);
    const [wsName, setWsName] = useState('');
+   const [dontAskClose, setDontAskClose] = useState(false);
    const [clearRange, setClearRange] = useState('all');
    const [clearHist, setClearHist] = useState(true);
    const [clearSiteData, setClearSiteData] = useState(true);
    const inputRef = useRef<HTMLInputElement | null>(null);
 
    useEffect(() => {
-      setQuery('');
-      setSelIdx(0);
-      if (activeModal) {
+      if (activeModal === 'confirm_close') {
+         setDontAskClose(false);
+      }
+      if (
+         activeModal &&
+         activeModal !== 'command_palette' &&
+         activeModal !== 'tab_search'
+      ) {
          requestAnimationFrame(() => inputRef.current?.focus());
       }
    }, [activeModal]);
-
-   const paletteItems = useMemo(() => {
-      if (activeModal !== 'command_palette' && activeModal !== 'tab_search')
-         return [];
-      const q = query.trim().toLowerCase();
-      const out: Array<{
-         key: string;
-         label: string;
-         sub?: string;
-         url?: string;
-         run: () => void;
-      }> = [];
-
-      for (const tab of tabsState.tabs) {
-         if (
-            !q ||
-            tab.title.toLowerCase().includes(q) ||
-            tab.url.toLowerCase().includes(q)
-         ) {
-            out.push({
-               key: `tab_${tab.id}`,
-               label: tab.title || formatHost(tab.url),
-               sub: tab.url,
-               url: tab.url,
-               run: () => {
-                  hudIpc({ type: 'SWITCH_TAB', id: tab.id });
-                  setActiveModal(null);
-               },
-            });
-         }
-      }
-
-      if (activeModal === 'command_palette') {
-         const cmds: Array<{
-            k: string;
-            zh: string;
-            en: string;
-            opensModal?: boolean;
-            run: () => void;
-         }> = [
-            {
-               k: 'new_tab',
-               zh: '新建标签页',
-               en: 'New Tab',
-               run: () => hudIpc({ type: 'NEW_TAB' }),
-            },
-            {
-               k: 'settings',
-               zh: '打开偏好设置',
-               en: 'Open Preferences',
-               run: () => hudIpc({ type: 'NEW_TAB', url: 'fynexo://settings' }),
-            },
-            {
-               k: 'history',
-               zh: '打开浏览历史',
-               en: 'Open History',
-               run: () => hudIpc({ type: 'NEW_TAB', url: 'fynexo://history' }),
-            },
-            {
-               k: 'bookmarks',
-               zh: '打开书签管理',
-               en: 'Open Bookmarks',
-               run: () =>
-                  hudIpc({ type: 'NEW_TAB', url: 'fynexo://bookmarks' }),
-            },
-            {
-               k: 'downloads',
-               zh: '打开下载管理',
-               en: 'Open Downloads',
-               run: () =>
-                  hudIpc({ type: 'NEW_TAB', url: 'fynexo://downloads' }),
-            },
-            {
-               k: 'split',
-               zh: '切换分屏视图',
-               en: 'Toggle Split View',
-               run: () => hudIpc({ type: 'TOGGLE_SPLIT_VIEW' }),
-            },
-            {
-               k: 'reader',
-               zh: '切换阅读模式',
-               en: 'Toggle Reader Mode',
-               run: () =>
-                  hudIpc({ type: 'CONTENT_ACTION', action: 'toggle_reader' }),
-            },
-            {
-               k: 'dark',
-               zh: '切换智能强制暗黑',
-               en: 'Toggle Smart Force Dark',
-               run: () =>
-                  hudIpc({
-                     type: 'PATCH_HUD_PREFS',
-                     force_dark: !config.force_dark,
-                  }),
-            },
-            {
-               k: 'screenshot',
-               zh: '截取完整长图',
-               en: 'Full-Page Screenshot',
-               run: () => hudIpc({ type: 'CAPTURE_FULL_SCREENSHOT' }),
-            },
-            {
-               k: 'trim',
-               zh: '立即释放闲置内存',
-               en: 'Flush Idle RAM',
-               run: () => hudIpc({ type: 'FORCE_TRIM_MEMORY' }),
-            },
-            {
-               k: 'responsive',
-               zh: '切换响应式设计视图 (Ctrl+Shift+M)',
-               en: 'Toggle Responsive Design Mode (Ctrl+Shift+M)',
-               run: () => hudIpc({ type: 'TOGGLE_RESPONSIVE_MODE' }),
-            },
-            {
-               k: 'hardreload',
-               zh: '强制刷新 / 忽略缓存 (Ctrl+Shift+R)',
-               en: 'Hard Reload / Bypass Cache (Ctrl+Shift+R)',
-               run: () => hudIpc({ type: 'HARD_RELOAD', clear_site_data: false }),
-            },
-            {
-               k: 'emptycache',
-               zh: '清空本站缓存与 Service Worker 并硬刷新',
-               en: 'Empty Cache, Service Workers & Hard Reload',
-               run: () => hudIpc({ type: 'HARD_RELOAD', clear_site_data: true }),
-            },
-            {
-               k: 'viewportshot',
-               zh: '截取当前精准视口图片 (PNG)',
-               en: 'Capture Exact Viewport Screenshot (PNG)',
-               run: () => hudIpc({ type: 'CAPTURE_VIEWPORT_SCREENSHOT' }),
-            },
-            {
-               k: 'eyedropper',
-               zh: '屏幕取色器 (复制 HEX / RGB)',
-               en: 'Screen Color Picker / EyeDropper (HEX / RGB)',
-               run: () => pickScreenColor(),
-            },
-            {
-               k: 'ruler',
-               zh: '切换轻量元素标尺与样式查看',
-               en: 'Toggle Element Ruler & CSS Inspector',
-               run: () =>
-                  hudIpc({
-                     type: 'CONTENT_ACTION',
-                     action: 'toggle_dev_ruler',
-                     payload: {},
-                  }),
-            },
-            {
-               k: 'installapp',
-               zh: '将当前网页安装为独立桌面应用 (PWA)',
-               en: 'Install Current Site as Standalone App (PWA)',
-               opensModal: true,
-               run: () => setActiveModal('install_app'),
-            },
-            {
-               k: 'webapps',
-               zh: '管理已安装的网页应用 (Web Apps)',
-               en: 'Manage Installed Web Apps',
-               opensModal: true,
-               run: () => setActiveModal('web_apps'),
-            },
-            {
-               k: 'pinwindow',
-               zh: alwaysOnTop ? '取消窗口置顶悬浮' : '窗口置顶悬浮 (Always on Top)',
-               en: alwaysOnTop ? 'Unpin Window from Top' : 'Pin Window Always on Top',
-               run: () =>
-                  hudIpc({
-                     type: 'SET_WINDOW_ALWAYS_ON_TOP',
-                     enabled: !alwaysOnTop,
-                  }),
-            },
-            {
-               k: 'tray',
-               zh: '最小化到系统托盘后台运行',
-               en: 'Minimize Window to System Tray',
-               run: () => hudIpc({ type: 'MINIMIZE_TO_TRAY' }),
-            },
-            {
-               k: 'videoframe',
-               zh: '截取当前视频高清帧 (PNG)',
-               en: 'Capture HTML5 Video Frame (PNG)',
-               run: () =>
-                  hudIpc({
-                     type: 'CONTENT_ACTION',
-                     action: 'video_capture_frame',
-                     payload: {},
-                  }),
-            },
-            {
-               k: 'abloop',
-               zh: '切换视频 A-B 区间复读循环',
-               en: 'Cycle Video A-B Loop Point',
-               run: () =>
-                  hudIpc({
-                     type: 'CONTENT_ACTION',
-                     action: 'video_ab_loop',
-                     payload: {},
-                  }),
-            },
-            {
-               k: 'container_work',
-               zh: '新建「工作」多账号容器标签页',
-               en: 'New Work Container Tab (Isolated Session)',
-               run: () =>
-                  hudIpc({ type: 'NEW_CONTAINER_TAB', container: 'work' }),
-            },
-            {
-               k: 'container_dev',
-               zh: '新建「开发测试」多账号容器标签页',
-               en: 'New Dev Container Tab (Isolated Session)',
-               run: () =>
-                  hudIpc({ type: 'NEW_CONTAINER_TAB', container: 'dev' }),
-            },
-         ];
-         for (const c of cmds) {
-            const label = zh ? c.zh : c.en;
-            if (
-               !q ||
-               label.toLowerCase().includes(q) ||
-               c.en.toLowerCase().includes(q) ||
-               c.k.includes(q)
-            ) {
-               out.push({
-                  key: `cmd_${c.k}`,
-                  label,
-                  sub: translate(zh, 'hud.overlays.command'),
-                  run: () => {
-                     c.run();
-                     if (!c.opensModal) setActiveModal(null);
-                  },
-               });
-            }
-         }
-
-         for (const ch of config.command_chains ?? []) {
-            if (!q || ch.name.toLowerCase().includes(q)) {
-               out.push({
-                  key: `chain_${ch.id}`,
-                  label: ch.name,
-                  sub: (ch.steps ?? []).join(' → '),
-                  run: () => {
-                     for (const step of ch.steps ?? []) {
-                        hudIpc({ type: 'HUD_ACTION', action: step });
-                     }
-                     setActiveModal(null);
-                  },
-               });
-            }
-         }
-
-         for (const bm of boot.bookmarks ?? []) {
-            if (out.length >= 20) break;
-            if (
-               q &&
-               (bm.title.toLowerCase().includes(q) ||
-                  bm.url.toLowerCase().includes(q))
-            ) {
-               out.push({
-                  key: `bm_${bm.url}`,
-                  label: bm.title || bm.url,
-                  sub: bm.url,
-                  url: bm.url,
-                  run: () => {
-                     hudIpc({ type: 'NEW_TAB', url: bm.url });
-                     setActiveModal(null);
-                  },
-               });
-            }
-         }
-      }
-
-      return out.slice(0, 18);
-   }, [
-      activeModal,
-      query,
-      tabsState.tabs,
-      config.force_dark,
-      config.command_chains,
-      boot.bookmarks,
-      zh,
-      alwaysOnTop,
-      setActiveModal,
-      pickScreenColor,
-   ]);
 
    return (
       <>
          {/* 1. Command Palette / Tab Search */}
          {(activeModal === 'command_palette' ||
             activeModal === 'tab_search') && (
-            <div
-               data-hud-region="overlay"
-               data-hud-radius="14"
-               onMouseDown={(e) => e.stopPropagation()}
-               className="fnx-anim-modal fixed top-[72px] left-1/2 z-50 w-[min(560px,calc(100vw-32px))] -translate-x-1/2 overflow-hidden rounded-(--r-xl) border border-[var(--fnx-border-hover)] bg-(--fnx-panel) shadow-2xl"
-            >
-               <div className="flex items-center gap-2 border-b border-(--fnx-border) px-3.5 py-2.5">
-                  {activeModal === 'command_palette' ? (
-                     <Command className="h-4 w-4 text-(--fnx-accent)" />
-                  ) : (
-                     <Search className="h-4 w-4 text-(--fnx-accent)" />
-                  )}
-                  <input
-                     ref={inputRef}
-                     type="text"
-                     value={query}
-                     onChange={(e) => {
-                        setQuery(e.target.value);
-                        setSelIdx(0);
-                     }}
-                     onKeyDown={(e) => {
-                        if (e.key === 'Escape') setActiveModal(null);
-                        else if (e.key === 'ArrowDown') {
-                           e.preventDefault();
-                           setSelIdx((i) =>
-                              Math.min(paletteItems.length - 1, i + 1),
-                           );
-                        } else if (e.key === 'ArrowUp') {
-                           e.preventDefault();
-                           setSelIdx((i) => Math.max(0, i - 1));
-                        } else if (e.key === 'Enter' && paletteItems[selIdx]) {
-                           e.preventDefault();
-                           paletteItems[selIdx].run();
-                        }
-                     }}
-                     placeholder={
-                        activeModal === 'command_palette'
-                           ? translate(zh, 'hud.overlays.search_tabs_bookmarks_or_run_a_command')
-                           : translate(zh, 'hud.overlays.search_open_tabs')
-                     }
-                     className="flex-1 bg-transparent text-[13.5px] text-(--fnx-fg) placeholder:text-(--fnx-muted) outline-none"
-                  />
-                  <button
-                     type="button"
-                     onClick={() => setActiveModal(null)}
-                     className="cursor-pointer text-(--fnx-muted) hover:text-(--fnx-fg)"
-                  >
-                     <X className="h-4 w-4" />
-                  </button>
-               </div>
-               <div className="max-h-[360px] overflow-y-auto p-1.5">
-                  {paletteItems.length === 0 ? (
-                     <div className="py-8 text-center text-[12.5px] text-(--fnx-muted)">
-                        {translate(zh, 'hud.overlays.no_matching_items')}
-                     </div>
-                  ) : (
-                     paletteItems.map((it, idx) => (
-                        <button
-                           key={it.key}
-                           type="button"
-                           onClick={it.run}
-                           onMouseEnter={() => setSelIdx(idx)}
-                           className={`flex w-full cursor-pointer items-center gap-2.5 rounded-(--r-md) px-2.5 py-2 text-left transition-colors ${
-                              idx === selIdx
-                                 ? 'bg-(--fnx-hover) text-(--fnx-fg)'
-                                 : 'text-(--fnx-secondary)'
-                           }`}
-                        >
-                           {it.url ? (
-                              <SiteEmblem
-                                 url={it.url}
-                                 title={it.label}
-                                 size="sm"
-                              />
-                           ) : (
-                              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-(--fnx-surface) text-(--fnx-accent)">
-                                 <Sparkles className="h-3.5 w-3.5" />
-                              </span>
-                           )}
-                           <div className="min-w-0 flex-1">
-                              <div className="truncate text-[13px] font-medium text-(--fnx-fg)">
-                                 {it.label}
-                              </div>
-                              {it.sub && (
-                                 <div className="truncate font-mono text-[11px] text-(--fnx-muted)">
-                                    {it.sub}
-                                 </div>
-                              )}
-                           </div>
-                        </button>
-                     ))
-                  )}
-               </div>
-            </div>
+            <CommandPaletteModal
+               mode={activeModal}
+               onClose={() => setActiveModal(null)}
+            />
          )}
 
          {/* 2. Clear Browsing Data Modal */}
          {activeModal === 'clear_data' && (
-            <div
-               data-hud-region="overlay"
-               data-hud-radius="14"
-               onMouseDown={(e) => e.stopPropagation()}
-               className="fnx-anim-modal fixed top-[96px] left-1/2 z-50 w-[min(420px,calc(100vw-32px))] -translate-x-1/2 rounded-(--r-xl) border border-[var(--fnx-border-hover)] bg-(--fnx-panel) p-4 shadow-2xl space-y-3.5"
-            >
+            <ModalShell top={96} width="min(420px,calc(100vw-32px))" className="space-y-3.5">
                <div className="flex items-center justify-between">
                   <span className="inline-flex items-center gap-2 text-[14px] font-semibold">
                      <Trash2 className="h-4 w-4 text-[#f87171]" />
@@ -619,24 +245,34 @@ export const Overlays: React.FC = () => {
                      {translate(zh, 'hud.overlays.clear_data')}
                   </Button>
                </div>
-            </div>
+            </ModalShell>
          )}
 
          {/* 3. Confirm Close Multi-Tab Window */}
          {activeModal === 'confirm_close' && (
-            <div
-               data-hud-region="overlay"
-               data-hud-radius="14"
-               onMouseDown={(e) => e.stopPropagation()}
-               className="fnx-anim-modal fixed top-[120px] left-1/2 z-50 w-[min(380px,calc(100vw-32px))] -translate-x-1/2 rounded-(--r-xl) border border-[var(--fnx-border-hover)] bg-(--fnx-panel) p-4 shadow-2xl space-y-3"
-            >
+            <ModalShell top={120} width="min(390px,calc(100vw-32px))" className="space-y-3">
                <div className="text-[14px] font-semibold">
-                  {translate(zh, 'hud.overlays.close_window_with_open_tabs', { v0: tabsState.tabs.length })}
+                  {tabsState.tabs.length <= 1
+                     ? translate(zh, 'hud.overlays.close_window_with_one_tab')
+                     : translate(zh, 'hud.overlays.close_window_with_open_tabs', {
+                          v0: tabsState.tabs.length,
+                       })}
                </div>
                <p className="text-[12.5px] text-(--fnx-secondary)">
                   {translate(zh, 'hud.overlays.your_session_can_be_restored_on_next_launc')}
                </p>
-               <div className="flex justify-end gap-2">
+               <label className="flex cursor-pointer items-center gap-2 pt-0.5 text-[12px] text-(--fnx-secondary) select-none">
+                  <input
+                     type="checkbox"
+                     checked={dontAskClose}
+                     onChange={(e) => setDontAskClose(e.target.checked)}
+                     className="accent-(--fnx-accent)"
+                  />
+                  <span>
+                     {translate(zh, 'hud.overlays.dont_show_close_prompt_again')}
+                  </span>
+               </label>
+               <div className="flex justify-end gap-2 pt-0.5">
                   <Button
                      size="sm"
                      variant="ghost"
@@ -649,23 +285,21 @@ export const Overlays: React.FC = () => {
                      variant="danger"
                      onClick={() => {
                         setActiveModal(null);
-                        hudIpc({ type: 'WINDOW_CLOSE' });
+                        hudIpc({
+                           type: 'WINDOW_CLOSE',
+                           disable_confirm: dontAskClose,
+                        });
                      }}
                   >
                      {translate(zh, 'hud.overlays.close_window')}
                   </Button>
                </div>
-            </div>
+            </ModalShell>
          )}
 
          {/* 4. Save Workspace Prompt */}
          {activeModal === 'save_workspace' && (
-            <div
-               data-hud-region="overlay"
-               data-hud-radius="14"
-               onMouseDown={(e) => e.stopPropagation()}
-               className="fnx-anim-modal fixed top-[120px] left-1/2 z-50 w-[min(380px,calc(100vw-32px))] -translate-x-1/2 rounded-(--r-xl) border border-[var(--fnx-border-hover)] bg-(--fnx-panel) p-4 shadow-2xl space-y-3"
-            >
+            <ModalShell top={120} width="min(380px,calc(100vw-32px))" className="space-y-3">
                <div className="text-[14px] font-semibold">
                   {translate(zh, 'hud.overlays.save_workspace_snapshot')}
                </div>
@@ -707,7 +341,7 @@ export const Overlays: React.FC = () => {
                      {translate(zh, 'hud.overlays.save')}
                   </Button>
                </div>
-            </div>
+            </ModalShell>
          )}
 
          {/* 5. Share / Phone QR Preview & Universal Web App Modals */}
@@ -751,24 +385,39 @@ export const Overlays: React.FC = () => {
                const spLeftW = spRect && spSideLeft ? spRect.width : 0;
                const spRightW = spRect && !spSideLeft ? spRect.width : 0;
 
-               const areaTop =
-                  isFullscreen || dockBottom || autoHide
-                     ? 0
-                     : tbRect
-                       ? tbRect.top + tbRect.height
-                       : 0;
-               const areaLeft = isFullscreen
-                  ? 0
-                  : (vertSide === 'right' ? 0 : vertInsetW) + spLeftW;
-               const areaRight = isFullscreen
-                  ? 0
-                  : (vertSide === 'right' ? vertInsetW : 0) + spRightW;
-               const areaBottom =
-                  isFullscreen || !dockBottom || autoHide
-                     ? 0
-                     : tbRect
-                       ? tbRect.height
-                       : 0;
+               const frameEl = !isFullscreen
+                  ? document.querySelector<HTMLElement>(
+                       '[data-fnx="viewport-frame"]',
+                    )
+                  : null;
+               const frameRect = frameEl
+                  ? frameEl.getBoundingClientRect()
+                  : null;
+
+               const areaTop = frameRect
+                  ? Math.round(frameRect.top)
+                  : isFullscreen || dockBottom || autoHide
+                    ? 0
+                    : tbRect
+                      ? tbRect.top + tbRect.height
+                      : 0;
+               const areaLeft = frameRect
+                  ? Math.round(frameRect.left)
+                  : isFullscreen
+                    ? 0
+                    : (vertSide === 'right' ? 0 : vertInsetW) + spLeftW;
+               const areaRight = frameRect
+                  ? Math.max(0, Math.round(vw - frameRect.right))
+                  : isFullscreen
+                    ? 0
+                    : (vertSide === 'right' ? vertInsetW : 0) + spRightW;
+               const areaBottom = frameRect
+                  ? Math.max(0, Math.round(vh - frameRect.bottom))
+                  : isFullscreen || !dockBottom || autoHide
+                    ? 0
+                    : tbRect
+                      ? tbRect.height
+                      : 0;
                const areaW = Math.max(200, vw - areaLeft - areaRight);
                const areaH = Math.max(160, vh - areaTop - areaBottom);
 
@@ -780,7 +429,7 @@ export const Overlays: React.FC = () => {
                let dtW = 0;
                let dtH = 0;
 
-               if (devtoolsOpen) {
+               if (devtoolsOpen && !isFullscreen) {
                   if (devtoolsDockSide === 'bottom') {
                      dtH =
                         areaH <= 180 + 160 + dtGap
@@ -824,7 +473,6 @@ export const Overlays: React.FC = () => {
                   }
                }
 
-               const dividerLeft = Math.round(areaLeft + splitRatio * pageW);
                const activeHost = formatHost(activeTab?.url || '');
 
                return (
@@ -852,86 +500,199 @@ export const Overlays: React.FC = () => {
                               pickScreenColor={pickScreenColor}
                            />
                         )}
-                     {splitTabId > 0 && (
-                        <div
-                           data-hud-region="passive"
-                           data-hud-radius="999"
-                           style={{
-                              left: `${dividerLeft}px`,
-                              top: `${Math.round(areaTop + pageH / 2)}px`,
-                           }}
-                           onPointerDown={(e) => {
-                              e.preventDefault();
-                              const target = e.currentTarget;
+                     {splitTabId > 0 && splitTree && (() => {
+                        const sashGap = 6;
+                        const resizeHint = translate(
+                           zh,
+                           'hud.overlays.resize_split_hint',
+                        );
+                        const { sashes } = computeSplitGeometry(
+                           splitTree,
+                           { x: areaLeft, y: areaTop, w: pageW, h: pageH },
+                           sashGap,
+                           110,
+                        );
+                        if (sashes.length === 0) return null;
+
+                        const startSashDrag = (
+                           e: React.PointerEvent<HTMLElement>,
+                           sash: SplitSashRect,
+                        ) => {
+                           e.preventDefault();
+                           const target = e.currentTarget;
+                           try {
+                              target.setPointerCapture(e.pointerId);
+                           } catch {
+                              // ignore
+                           }
+                           const onMove = (ev: PointerEvent) => {
+                              const nextRatio =
+                                 sash.axis === 'horizontal'
+                                    ? Math.max(
+                                         0.15,
+                                         Math.min(
+                                            0.85,
+                                            (ev.clientX -
+                                               sash.parentX -
+                                               sashGap / 2) /
+                                               Math.max(
+                                                  120,
+                                                  sash.parentW - sashGap,
+                                               ),
+                                         ),
+                                      )
+                                    : Math.max(
+                                         0.15,
+                                         Math.min(
+                                            0.85,
+                                            (ev.clientY -
+                                               sash.parentY -
+                                               sashGap / 2) /
+                                               Math.max(
+                                                  120,
+                                                  sash.parentH - sashGap,
+                                               ),
+                                         ),
+                                      );
+                              setSplitTreeLocal((prev) =>
+                                 updateSplitTreeRatio(
+                                    prev,
+                                    sash.nodeId,
+                                    nextRatio,
+                                 ),
+                              );
+                              hudIpc({
+                                 type: 'SET_SPLIT_RATIO',
+                                 node_id: sash.nodeId,
+                                 ratio: nextRatio,
+                              });
+                           };
+                           const onUp = (ev: PointerEvent) => {
                               try {
-                                 target.setPointerCapture(e.pointerId);
+                                 target.releasePointerCapture(ev.pointerId);
                               } catch {
                                  // ignore
                               }
-                              const onMove = (ev: PointerEvent) => {
-                                 const next = Math.max(
-                                    0.25,
-                                    Math.min(
-                                       0.75,
-                                       (ev.clientX - areaLeft) /
-                                          Math.max(200, pageW),
-                                    ),
+                              target.removeEventListener('pointermove', onMove);
+                              target.removeEventListener('pointerup', onUp);
+                              target.removeEventListener('pointercancel', onUp);
+                           };
+                           target.addEventListener('pointermove', onMove);
+                           target.addEventListener('pointerup', onUp);
+                           target.addEventListener('pointercancel', onUp);
+                        };
+
+                        const resetSash = (nodeId: number) => {
+                           setSplitTreeLocal((prev) =>
+                              updateSplitTreeRatio(prev, nodeId, 0.5),
+                           );
+                           hudIpc({
+                              type: 'SET_SPLIT_RATIO',
+                              node_id: nodeId,
+                              ratio: 0.5,
+                           });
+                        };
+
+                        const rootSash =
+                           sashes.find((s) => s.isRoot) ?? sashes[0];
+                        const isVertRoot = rootSash.axis === 'vertical';
+                        const pillLeft = Math.round(
+                           rootSash.x + rootSash.w / 2,
+                        );
+                        const pillTop = Math.round(rootSash.y + rootSash.h / 2);
+
+                        return (
+                           <>
+                              {sashes.map((sash) => {
+                                 const isHoriz = sash.axis === 'horizontal';
+                                 return (
+                                    <div
+                                       key={`sash_${sash.nodeId}`}
+                                       data-hud-region="passive"
+                                       data-hud-radius="0"
+                                       title={resizeHint}
+                                       style={{
+                                          left: `${sash.x}px`,
+                                          top: `${sash.y}px`,
+                                          width: `${sash.w}px`,
+                                          height: `${sash.h}px`,
+                                       }}
+                                       onPointerDown={(e) =>
+                                          startSashDrag(e, sash)
+                                       }
+                                       onDoubleClick={() =>
+                                          resetSash(sash.nodeId)
+                                       }
+                                       className={`group fixed z-30 flex items-center justify-center bg-(--fnx-bg) ${
+                                          isHoriz
+                                             ? 'cursor-col-resize'
+                                             : 'cursor-row-resize'
+                                       }`}
+                                    >
+                                       <span
+                                          className={
+                                             isHoriz
+                                                ? 'h-full w-px bg-(--fnx-border) transition-all group-hover:w-[2px] group-hover:bg-(--fnx-accent)'
+                                                : 'h-px w-full bg-(--fnx-border) transition-all group-hover:h-[2px] group-hover:bg-(--fnx-accent)'
+                                          }
+                                       />
+                                    </div>
                                  );
-                                 setSplitRatioLocal(next);
-                                 hudIpc({
-                                    type: 'SET_SPLIT_RATIO',
-                                    ratio: next,
-                                 });
-                              };
-                              const onUp = (ev: PointerEvent) => {
-                                 try {
-                                    target.releasePointerCapture(ev.pointerId);
-                                 } catch {
-                                    // ignore
+                              })}
+
+                              {/* Compact split controls pill anchored on root sash */}
+                              <div
+                                 data-hud-region="passive"
+                                 data-hud-radius="999"
+                                 title={resizeHint}
+                                 style={{
+                                    left: `${pillLeft}px`,
+                                    top: `${pillTop}px`,
+                                 }}
+                                 onPointerDown={(e) =>
+                                    startSashDrag(e, rootSash)
                                  }
-                                 target.removeEventListener(
-                                    'pointermove',
-                                    onMove,
-                                 );
-                                 target.removeEventListener('pointerup', onUp);
-                                 target.removeEventListener(
-                                    'pointercancel',
-                                    onUp,
-                                 );
-                              };
-                              target.addEventListener('pointermove', onMove);
-                              target.addEventListener('pointerup', onUp);
-                              target.addEventListener('pointercancel', onUp);
-                           }}
-                           className="fixed z-40 flex -translate-x-1/2 -translate-y-1/2 cursor-col-resize flex-col items-center gap-1 rounded-full border border-[var(--fnx-border-hover)] bg-(--fnx-panel) p-1 shadow-xl"
-                        >
-                           <button
-                              type="button"
-                              onPointerDown={(e) => e.stopPropagation()}
-                              onClick={() =>
-                                 hudIpc({ type: 'SWAP_SPLIT_PANES' })
-                              }
-                              title={translate(zh, 'hud.overlays.swap_panes')}
-                              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-(--fnx-secondary) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
-                           >
-                              <ArrowLeftRight className="h-3 w-3" />
-                           </button>
-                           <button
-                              type="button"
-                              onPointerDown={(e) => e.stopPropagation()}
-                              onClick={() =>
-                                 hudIpc({ type: 'CLOSE_SPLIT_VIEW' })
-                              }
-                              title={translate(
-                                 zh,
-                                 'hud.overlays.close_split_view',
-                              )}
-                              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-(--fnx-secondary) hover:bg-[#ef4444]/20 hover:text-[#f87171]"
-                           >
-                              <X className="h-3 w-3" />
-                           </button>
-                        </div>
-                     )}
+                                 onDoubleClick={() => resetSash(rootSash.nodeId)}
+                                 className={`fixed z-40 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full border border-[var(--fnx-border-hover)] bg-(--fnx-panel) p-1 shadow-xl ${
+                                    isVertRoot
+                                       ? 'cursor-row-resize flex-row'
+                                       : 'cursor-col-resize flex-col'
+                                 }`}
+                              >
+                                 <button
+                                    type="button"
+                                    onPointerDown={(e) => e.stopPropagation()}
+                                    onClick={() =>
+                                       hudIpc({ type: 'SWAP_SPLIT_PANES' })
+                                    }
+                                    title={translate(
+                                       zh,
+                                       splitTabs.length > 2
+                                          ? 'hud.overlays.rotate_panes'
+                                          : 'hud.overlays.swap_panes',
+                                    )}
+                                    className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-(--fnx-secondary) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
+                                 >
+                                    <ArrowLeftRight className="h-3 w-3" />
+                                 </button>
+                                 <button
+                                    type="button"
+                                    onPointerDown={(e) => e.stopPropagation()}
+                                    onClick={() =>
+                                       hudIpc({ type: 'CLOSE_SPLIT_VIEW' })
+                                    }
+                                    title={translate(
+                                       zh,
+                                       'hud.overlays.close_split_view',
+                                    )}
+                                    className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-(--fnx-secondary) hover:bg-[#ef4444]/20 hover:text-[#f87171]"
+                                 >
+                                    <X className="h-3 w-3" />
+                                 </button>
+                              </div>
+                           </>
+                        );
+                     })()}
 
                      {devtoolsOpen && (
                         <>

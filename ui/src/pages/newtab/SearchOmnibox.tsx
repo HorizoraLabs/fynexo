@@ -1,9 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
    Calculator,
-   ChevronDown,
    Clock,
-   CornerDownLeft,
    Search,
    Sparkles,
    Star,
@@ -18,6 +16,7 @@ import {
    formatHost,
    getBangs,
    getEngines,
+   getPlatform,
    resolveQuery,
    sendIpc,
 } from '@/lib/ipc';
@@ -50,6 +49,7 @@ interface SearchOmniboxProps {
    zh: boolean;
    onConfigPatch: (patch: Partial<AppConfig>) => void;
    autoFocus?: boolean;
+   showBangs?: boolean;
 }
 
 export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
@@ -60,6 +60,7 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
    zh,
    onConfigPatch,
    autoFocus = true,
+   showBangs = false,
 }) => {
    const [value, setValue] = useState('');
    const [focused, setFocused] = useState(false);
@@ -68,6 +69,7 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
    const [activeIdx, setActiveIdx] = useState(-1);
    const [remoteItems, setRemoteItems] = useState<string[]>([]);
 
+   const isMobile = getPlatform() === 'mobile';
    const inputRef = useRef<HTMLInputElement>(null);
    const wrapRef = useRef<HTMLDivElement>(null);
    const reqSeqRef = useRef(0);
@@ -464,25 +466,28 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
          <div className="relative w-full">
             <div
                data-fnx="search-box"
-               className={`flex min-h-[56px] w-full items-center gap-2 rounded-[var(--r-xl)] border px-3 py-2 shadow-[0_8px_24px_-12px_rgba(0,0,0,0.6)] transition-all duration-150 ${
+               className={`flex h-[46px] w-full items-center gap-2 rounded-[10px] border px-3 transition-all duration-150 ${
                   focused
-                     ? 'border-[var(--nt-accent)] bg-[var(--nt-surface)] shadow-[0_0_0_3px_var(--nt-accent-soft)]'
-                     : 'border-[var(--nt-hairline-hover)] bg-[color-mix(in_srgb,var(--nt-surface)_88%,transparent)] hover:border-[var(--fnx-border-hover)]'
+                     ? 'border-[var(--nt-accent)]/80 bg-[var(--fnx-surface)] ring-2 ring-[var(--nt-accent-soft)]'
+                     : 'border-[var(--nt-hairline-hover)] bg-[color-mix(in_srgb,var(--fnx-surface)_84%,var(--fnx-bg))] hover:border-[var(--fnx-border-hover)]'
                }`}
             >
-               {/* Engine picker button */}
+               {/* Search icon doubles as subtle search engine switcher */}
                <button
                   type="button"
                   aria-haspopup="listbox"
                   aria-expanded={engineOpen}
+                  aria-label={activeEngine.name}
+                  title={translate(
+                     zh,
+                     'newtab.searchomnibox.switch_engine_hint',
+                     { v0: activeEngine.name },
+                  )}
                   onClick={() => setEngineOpen((o) => !o)}
-                  className="inline-flex h-[var(--ctrl-md)] shrink-0 items-center gap-1.5 rounded-[var(--r-md)] border border-transparent px-2.5 text-[var(--t-xs)] font-medium text-[var(--nt-dim)] hover:bg-[var(--nt-hover)] hover:text-[var(--nt-fg)] cursor-pointer transition-colors"
+                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-[var(--nt-faint)] hover:bg-[var(--nt-hover)] hover:text-[var(--nt-fg)] cursor-pointer transition-colors"
                >
-                  <span>{activeEngine.name}</span>
-                  <ChevronDown className="h-3 w-3 opacity-70" />
+                  <Search className="h-[15px] w-[15px]" />
                </button>
-
-               <span className="h-4 w-px shrink-0 bg-[var(--nt-hairline)]" />
 
                <input
                   ref={inputRef}
@@ -502,10 +507,11 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
                   spellCheck={false}
                   autoCapitalize="off"
                   enterKeyHint="go"
-                  placeholder={
-                     translate(zh, 'newtab.searchomnibox.search_or_enter_address', { v0: activeEngine.name })
-                  }
-                  className="h-[var(--ctrl-md)] min-w-0 flex-1 bg-transparent text-[var(--t-md)] text-[var(--nt-fg)] placeholder:text-[var(--nt-faint)] outline-none"
+                  placeholder={translate(
+                     zh,
+                     'newtab.searchomnibox.search_web_or_url',
+                  )}
+                  className="h-full min-w-0 flex-1 bg-transparent text-[13.5px] text-[var(--nt-fg)] placeholder:text-[var(--nt-faint)] outline-none"
                />
 
                {value && (
@@ -516,25 +522,23 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
                         inputRef.current?.focus();
                      }}
                      aria-label={translate(zh, 'newtab.searchomnibox.clear')}
-                     className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--nt-faint)] hover:bg-[var(--nt-hover)] hover:text-[var(--nt-fg)] cursor-pointer"
+                     className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--nt-faint)] hover:bg-[var(--nt-hover)] hover:text-[var(--nt-fg)] cursor-pointer"
                   >
                      <X className="h-3.5 w-3.5" />
                   </button>
-               )}
-
-               {!value && !focused && (
-                  <kbd className="hidden sm:inline-flex h-5 min-w-5 items-center justify-center rounded-[var(--r-xs)] border border-[var(--nt-hairline)] px-1.5 font-mono text-[var(--t-2xs)] text-[var(--nt-faint)]">
-                     /
-                  </kbd>
                )}
 
                <button
                   type="button"
                   onClick={() => navigateWithQuery(value)}
                   title={translate(zh, 'newtab.searchomnibox.go_enter')}
-                  className="inline-flex h-[var(--ctrl-md)] w-[var(--ctrl-md)] shrink-0 items-center justify-center rounded-[var(--r-md)] border border-transparent bg-transparent text-[var(--nt-faint)] hover:bg-[var(--nt-accent)] hover:text-[var(--nt-on-accent)] cursor-pointer transition-colors"
+                  className={`inline-flex h-7 shrink-0 items-center justify-center rounded-[5px] border px-2 text-[11px] font-medium cursor-pointer transition-colors sm:h-6 ${
+                     value.trim()
+                        ? 'border-[var(--nt-accent)]/55 bg-[var(--nt-accent-soft)] text-[var(--nt-accent)] hover:bg-[var(--nt-accent)] hover:text-[var(--nt-on-accent)]'
+                        : 'border-[var(--nt-hairline)] bg-[var(--fnx-panel)]/75 text-[var(--nt-faint)] hover:border-[var(--nt-hairline-hover)] hover:text-[var(--nt-fg)]'
+                  }`}
                >
-                  <CornerDownLeft className="h-3.5 w-3.5" />
+                  {isMobile ? (zh ? '前往' : 'Go') : 'Enter'}
                </button>
             </div>
 
@@ -658,9 +662,9 @@ export const SearchOmnibox: React.FC<SearchOmniboxProps> = ({
                )}
          </div>
 
-         {/* Quick Bangs Bar */}
-         {bangs.length > 0 && (
-            <div className="mt-1 flex max-w-full flex-nowrap items-center justify-center gap-x-0.5 overflow-hidden">
+         {/* Quick Bangs Bar (opt-in from Start Page settings; typing "!" always works) */}
+         {showBangs && bangs.length > 0 && (
+            <div className="mt-1 flex max-w-full flex-wrap items-center justify-center gap-1">
                {bangs.slice(0, 6).map((b) => {
                   const trig = b.trigger.startsWith('!')
                      ? b.trigger

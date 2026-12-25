@@ -184,16 +184,6 @@ pub fn get_process_tree_memory_with_kinds(
     }
 }
 
-#[cfg(target_os = "windows")]
-pub fn get_process_tree_memory_with_roots(extra_roots: &[u32]) -> MemorySnapshot {
-    get_process_tree_memory_with_kinds(extra_roots, &[])
-}
-
-#[cfg(target_os = "windows")]
-pub fn get_process_tree_memory() -> MemorySnapshot {
-    get_process_tree_memory_with_roots(&[])
-}
-
 #[cfg(any(target_os = "android", target_os = "linux"))]
 pub fn get_current_process_memory_mb() -> (f64, f64) {
     let Ok(status) = std::fs::read_to_string("/proc/self/status") else {
@@ -235,16 +225,6 @@ pub fn get_process_tree_memory_with_kinds(
     }
 }
 
-#[cfg(any(target_os = "android", target_os = "linux"))]
-pub fn get_process_tree_memory_with_roots(extra_roots: &[u32]) -> MemorySnapshot {
-    get_process_tree_memory_with_kinds(extra_roots, &[])
-}
-
-#[cfg(any(target_os = "android", target_os = "linux"))]
-pub fn get_process_tree_memory() -> MemorySnapshot {
-    get_process_tree_memory_with_roots(&[])
-}
-
 #[cfg(not(any(target_os = "windows", target_os = "android", target_os = "linux")))]
 pub fn get_current_process_memory_mb() -> (f64, f64) {
     (0.0, 0.0)
@@ -255,16 +235,6 @@ pub fn get_process_tree_memory_with_kinds(
     _extra_roots: &[u32],
     _pid_kinds: &[(u32, String)],
 ) -> MemorySnapshot {
-    MemorySnapshot::default()
-}
-
-#[cfg(not(any(target_os = "windows", target_os = "android", target_os = "linux")))]
-pub fn get_process_tree_memory_with_roots(_extra_roots: &[u32]) -> MemorySnapshot {
-    MemorySnapshot::default()
-}
-
-#[cfg(not(any(target_os = "windows", target_os = "android", target_os = "linux")))]
-pub fn get_process_tree_memory() -> MemorySnapshot {
     MemorySnapshot::default()
 }
 
@@ -355,17 +325,7 @@ pub fn force_empty_working_set_with_roots(extra_roots: &[u32]) -> f64 {
     ws
 }
 
-#[cfg(target_os = "windows")]
-pub fn force_empty_working_set() -> f64 {
-    force_empty_working_set_with_roots(&[])
-}
-
 #[cfg(not(target_os = "windows"))]
 pub fn force_empty_working_set_with_roots(_extra_roots: &[u32]) -> f64 {
-    0.0
-}
-
-#[cfg(not(target_os = "windows"))]
-pub fn force_empty_working_set() -> f64 {
     0.0
 }

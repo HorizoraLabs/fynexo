@@ -42,6 +42,68 @@ function estimateRamRange(cfg: AppConfig): [number, number] {
    return [lo, hi];
 }
 
+const PRESET_PROFILES = {
+   low: {
+      efficiency_mode: true,
+      auto_trim_ram: true,
+      tab_cache_mode: 'eco',
+      tab_sleep_minutes: 10,
+      enforce_perf: false,
+      reduce_animations: false,
+   },
+   medium: {
+      efficiency_mode: true,
+      auto_trim_ram: true,
+      tab_cache_mode: 'balanced',
+      tab_sleep_minutes: 20,
+      enforce_perf: false,
+      reduce_animations: false,
+   },
+   high: {
+      efficiency_mode: false,
+      auto_trim_ram: false,
+      tab_cache_mode: 'smooth',
+      tab_sleep_minutes: 0,
+      enforce_perf: false,
+      reduce_animations: false,
+   },
+} as const;
+
+function detectPerfPreset(cfg: {
+   efficiency_mode?: boolean;
+   auto_trim_ram?: boolean;
+   tab_cache_mode?: string;
+   tab_sleep_minutes?: number;
+   enforce_perf?: boolean;
+   reduce_animations?: boolean;
+   perf_preset?: string;
+}): 'low' | 'medium' | 'high' | 'custom' {
+   if ((cfg.perf_preset || '').toLowerCase() === 'custom') return 'custom';
+   const eff = cfg.efficiency_mode !== false;
+   const trim = cfg.auto_trim_ram !== false;
+   const cache =
+      cfg.tab_cache_mode === 'keep_all'
+         ? 'smooth'
+         : cfg.tab_cache_mode || 'balanced';
+   const sleep = cfg.tab_sleep_minutes ?? 15;
+   const zeroFx = Boolean(cfg.enforce_perf);
+   const redAnim = Boolean(cfg.reduce_animations);
+   for (const id of ['low', 'medium', 'high'] as const) {
+      const p = PRESET_PROFILES[id];
+      if (
+         eff === p.efficiency_mode &&
+         trim === p.auto_trim_ram &&
+         cache === p.tab_cache_mode &&
+         sleep === p.tab_sleep_minutes &&
+         zeroFx === p.enforce_perf &&
+         redAnim === p.reduce_animations
+      ) {
+         return id;
+      }
+   }
+   return 'custom';
+}
+
 export const PerformanceSection: React.FC = () => {
    const {
       payload,
@@ -54,8 +116,14 @@ export const PerformanceSection: React.FC = () => {
       setActiveSection,
    } = useSettings();
 
-   const preset = (config.perf_preset || 'low').toLowerCase();
+   const preset = detectPerfPreset(config);
    const [estLo, estHi] = useMemo(() => estimateRamRange(config), [config]);
+
+   const updatePerfKnob = (patch: Partial<typeof config>) => {
+      const next = { ...config, ...patch, perf_preset: '' };
+      const matched = detectPerfPreset(next);
+      updateConfig({ ...patch, perf_preset: matched });
+   };
 
    const builtinExtKeys = [
       'ext_side_panel',
@@ -73,47 +141,28 @@ export const PerformanceSection: React.FC = () => {
       (e) => e.enabled,
    ).length;
 
-   const applyPreset = (next: 'low' | 'medium' | 'high') => {
-      if (next === 'low') {
+   const applyPreset = (next: 'low' | 'medium' | 'high' | 'custom') => {
+      if (next === 'custom') {
          updateConfig(
-            {
-               perf_preset: 'low',
-               efficiency_mode: true,
-               auto_trim_ram: true,
-               tab_cache_mode: 'eco',
-               tab_sleep_minutes: 10,
-               enforce_perf: false,
-               reduce_animations: false,
-            },
-            translate(zh, 'settings.performance.applied_low_memory_preset'),
+            { perf_preset: 'custom' },
+            translate(zh, 'settings.performance.applied_custom_preset'),
          );
-      } else if (next === 'medium') {
-         updateConfig(
-            {
-               perf_preset: 'medium',
-               efficiency_mode: true,
-               auto_trim_ram: true,
-               tab_cache_mode: 'balanced',
-               tab_sleep_minutes: 20,
-               enforce_perf: false,
-               reduce_animations: false,
-            },
-            translate(zh, 'settings.performance.applied_balanced_preset'),
-         );
-      } else {
-         updateConfig(
-            {
-               perf_preset: 'high',
-               efficiency_mode: false,
-               auto_trim_ram: false,
-               tab_cache_mode: 'smooth',
-               tab_sleep_minutes: 0,
-               enforce_perf: false,
-               reduce_animations: false,
-            },
-            translate(zh, 'settings.performance.applied_high_responsiveness_preset'),
-         );
+         return;
       }
+      updateConfig(
+         {
+            perf_preset: next,
+            ...PRESET_PROFILES[next],
+         },
+         next === 'low'
+            ? translate(zh, 'settings.performance.applied_low_memory_preset')
+            : next === 'medium'
+              ? translate(zh, 'settings.performance.applied_balanced_preset')
+              : translate(
+                   zh,
+                   'settings.performance.applied_high_responsiveness_preset',
+                ),
+      );
    };
 
    return (
@@ -159,18 +208,20 @@ export const PerformanceSection: React.FC = () => {
             <>
                {/* Telemetry Banner */}
                <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="rounded-(--r-lg) border border-(--fnx-hairline) bg-(--fnx-surface)/40 p-4">
+                  <div className="rounded-[10px] border border-(--fnx-hairline) bg-(--fnx-panel)/88 p-4">
                      <div className="flex items-center justify-between text-[11.5px] font-medium text-(--fnx-muted)">
                         <span className="inline-flex items-center gap-1.5">
                            <Cpu className="h-3.5 w-3.5 text-(--fnx-accent)" />
                            {translate(zh, 'settings.performance.estimated_footprint')}
                         </span>
-                        <span className="rounded-full bg-(--fnx-accent-bg) px-2 py-0.5 text-[10.5px] text-(--fnx-accent)">
+                        <span className="rounded-full bg-(--fnx-accent-bg) px-2 py-0.5 text-[10.5px] text-(--fnx-accent-text)">
                            {preset === 'low'
                               ? translate(zh, 'settings.performance.preset_low')
                               : preset === 'high'
                                 ? translate(zh, 'settings.performance.preset_high')
-                                : translate(zh, 'settings.performance.preset_balanced')}
+                                : preset === 'custom'
+                                  ? translate(zh, 'settings.performance.preset_custom')
+                                  : translate(zh, 'settings.performance.preset_balanced')}
                         </span>
                      </div>
                      <div className="mt-2 font-mono text-[22px] font-semibold tracking-tight text-(--fnx-fg)">
@@ -189,7 +240,7 @@ export const PerformanceSection: React.FC = () => {
                      </p>
                   </div>
 
-                  <div className="rounded-(--r-lg) border border-(--fnx-hairline) bg-(--fnx-surface)/40 p-4">
+                  <div className="rounded-[10px] border border-(--fnx-hairline) bg-(--fnx-panel)/88 p-4">
                      <div className="flex items-center justify-between text-[11.5px] font-medium text-(--fnx-muted)">
                         <span className="inline-flex items-center gap-1.5">
                            <Activity className="h-3.5 w-3.5 text-(--fnx-success)" />
@@ -254,11 +305,11 @@ export const PerformanceSection: React.FC = () => {
                   </div>
                </div>
 
-               {/* Presets */}
+               {/* Presets (2x2 Obsidian grid with Custom auto-switch) */}
                <GroupLabel>
                   {translate(zh, 'settings.performance.performance_quality_preset')}
                </GroupLabel>
-               <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-3">
+               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   {[
                      {
                         id: 'low' as const,
@@ -281,6 +332,13 @@ export const PerformanceSection: React.FC = () => {
                         descZh: '保留全部标签存活，零休眠延迟',
                         descEn: 'Keep tabs warm with zero wake latency',
                      },
+                     {
+                        id: 'custom' as const,
+                        titleZh: '自定义',
+                        titleEn: 'Custom',
+                        descZh: '按下方细项手动调节，不覆盖默认预设',
+                        descEn: 'Fine-tuned individually without altering presets',
+                     },
                   ].map((p) => {
                      const active = preset === p.id;
                      return (
@@ -288,10 +346,10 @@ export const PerformanceSection: React.FC = () => {
                            key={p.id}
                            type="button"
                            onClick={() => applyPreset(p.id)}
-                           className={`cursor-pointer rounded-(--r-lg) border p-3.5 text-left transition-colors ${
+                           className={`cursor-pointer rounded-[10px] border p-3.5 text-left transition-colors ${
                               active
-                                 ? 'border-(--fnx-accent) bg-[var(--fnx-elevated)]'
-                                 : 'border-(--fnx-hairline) bg-(--fnx-surface)/40 hover:border-(--fnx-hairline-hover)'
+                                 ? 'border-(--fnx-accent)/80 bg-(--fnx-panel) shadow-[inset_0_1px_0_color-mix(in_srgb,var(--fnx-accent)_16%,transparent)]'
+                                 : 'border-(--fnx-hairline) bg-(--fnx-panel)/60 hover:border-(--fnx-hairline-hover) hover:bg-(--fnx-panel)'
                            }`}
                         >
                            <div className="flex items-center justify-between">
@@ -326,7 +384,7 @@ export const PerformanceSection: React.FC = () => {
                   >
                      <Switch
                         checked={config.efficiency_mode !== false}
-                        onChange={(v) => updateConfig({ efficiency_mode: v })}
+                        onChange={(v) => updatePerfKnob({ efficiency_mode: v })}
                      />
                   </SettingRow>
 
@@ -343,7 +401,7 @@ export const PerformanceSection: React.FC = () => {
                               : config.tab_cache_mode || 'balanced'
                         }
                         onChange={(e) =>
-                           updateConfig({ tab_cache_mode: e.target.value })
+                           updatePerfKnob({ tab_cache_mode: e.target.value })
                         }
                         className="w-56"
                      >
@@ -373,7 +431,7 @@ export const PerformanceSection: React.FC = () => {
                      <Select
                         value={String(config.tab_sleep_minutes ?? 15)}
                         onChange={(e) =>
-                           updateConfig({ tab_sleep_minutes: Number(e.target.value) })
+                           updatePerfKnob({ tab_sleep_minutes: Number(e.target.value) })
                         }
                         className="w-40"
                      >
@@ -381,6 +439,7 @@ export const PerformanceSection: React.FC = () => {
                         <option value="5">{translate(zh, 'settings.performance.5_minutes')}</option>
                         <option value="10">{translate(zh, 'settings.performance.10_minutes')}</option>
                         <option value="15">{translate(zh, 'settings.performance.15_minutes')}</option>
+                        <option value="20">{translate(zh, 'settings.performance.20_minutes')}</option>
                         <option value="30">{translate(zh, 'settings.performance.30_minutes')}</option>
                         <option value="60">{translate(zh, 'settings.performance.60_minutes')}</option>
                      </Select>
@@ -394,7 +453,7 @@ export const PerformanceSection: React.FC = () => {
                   >
                      <Switch
                         checked={config.auto_trim_ram !== false}
-                        onChange={(v) => updateConfig({ auto_trim_ram: v })}
+                        onChange={(v) => updatePerfKnob({ auto_trim_ram: v })}
                      />
                   </SettingRow>
                </SettingCard>
@@ -413,7 +472,7 @@ export const PerformanceSection: React.FC = () => {
             >
                <Switch
                   checked={Boolean(config.enforce_perf)}
-                  onChange={(v) => updateConfig({ enforce_perf: v })}
+                  onChange={(v) => updatePerfKnob({ enforce_perf: v })}
                />
             </SettingRow>
 
@@ -425,7 +484,7 @@ export const PerformanceSection: React.FC = () => {
             >
                <Switch
                   checked={Boolean(config.reduce_animations)}
-                  onChange={(v) => updateConfig({ reduce_animations: v })}
+                  onChange={(v) => updatePerfKnob({ reduce_animations: v })}
                />
             </SettingRow>
 

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { safeParsedUrl } from '@/lib/ipc';
+import { BrandMark } from './BrandMark';
 
 let googleFaviconFails = 0;
 let googleFaviconBlocked = false;
@@ -99,6 +100,26 @@ function BrandSvg({
             </svg>
          );
       }
+      if (route === 'notes') {
+         return (
+            <svg
+               width={size}
+               height={size}
+               viewBox="0 0 16 16"
+               fill="none"
+               stroke="var(--fnx-accent)"
+               strokeWidth="1.4"
+               strokeLinecap="round"
+               strokeLinejoin="round"
+               aria-hidden="true"
+            >
+               <rect x="3" y="2.2" width="10" height="11.6" rx="1.8" />
+               <path d="M5.5 5.6h5" />
+               <path d="M5.5 8.4h5" />
+               <path d="M5.5 11.2h3" />
+            </svg>
+         );
+      }
       if (route === 'downloads') {
          return (
             <svg
@@ -134,27 +155,152 @@ function BrandSvg({
             </svg>
          );
       }
+      return <BrandMark size={size} />;
+   }
+   const h = host.toLowerCase();
+   if (
+      h === 'localhost' ||
+      h === '127.0.0.1' ||
+      h === '0.0.0.0' ||
+      h === '[::1]' ||
+      h === '::1' ||
+      h.endsWith('.localhost')
+   ) {
       return (
          <svg
             width={size}
             height={size}
             viewBox="0 0 16 16"
             fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="text-(--fnx-secondary)"
             aria-hidden="true"
          >
-            <path
-               d="M4.2 3.1C4.2 2.49 4.69 2 5.3 2H12.9C13.38 2 13.68 2.52 13.43 2.93L12.1 4.95C11.9 5.25 11.56 5.43 11.2 5.43H7.45V13.4C7.45 13.84 7.09 14.2 6.65 14.2H5.0C4.56 14.2 4.2 13.84 4.2 13.4V3.1Z"
-               fill="var(--fnx-accent)"
-            />
-            <path
-               d="M7.45 7.45H11.55C12.0 7.45 12.28 7.93 12.04 8.32L11.0 10.02C10.81 10.33 10.47 10.52 10.11 10.52H7.45V7.45Z"
-               fill="var(--fnx-accent)"
-               opacity="0.78"
-            />
+            <path d="M3.2 5.2L6.4 8l-3.2 2.8" />
+            <path d="M8.4 11h4.4" />
          </svg>
       );
    }
-   const h = host.toLowerCase();
+   if (h === 'vercel.com' || h.endsWith('.vercel.com')) {
+      return (
+         <svg
+            width={size}
+            height={size}
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            strokeLinejoin="round"
+            className="text-(--fnx-fg)"
+            aria-hidden="true"
+         >
+            <path d="M8 2.6L13.6 12.6H2.4L8 2.6Z" />
+         </svg>
+      );
+   }
+   if (h === 'supabase.com' || h.endsWith('.supabase.com')) {
+      return (
+         <svg
+            width={size}
+            height={size}
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.35"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="text-(--fnx-secondary)"
+            aria-hidden="true"
+         >
+            <ellipse cx="8" cy="4.2" rx="4.6" ry="1.8" />
+            <path d="M3.4 4.2v7.6c0 1 2.06 1.8 4.6 1.8s4.6-.8 4.6-1.8V4.2" />
+            <path d="M3.4 8c0 1 2.06 1.8 4.6 1.8s4.6-.8 4.6-1.8" />
+         </svg>
+      );
+   }
+   if (h.includes('stackoverflow.com')) {
+      return (
+         <svg
+            width={size}
+            height={size}
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.35"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="text-(--fnx-secondary)"
+            aria-hidden="true"
+         >
+            <path d="M8 2.4L2.6 5.4 8 8.4l5.4-3L8 2.4Z" />
+            <path d="M2.6 8.2L8 11.2l5.4-3" />
+            <path d="M2.6 10.8L8 13.8l5.4-3" />
+         </svg>
+      );
+   }
+   if (h === 'chatgpt.com' || h.endsWith('.chatgpt.com') || h === 'openai.com' || h.endsWith('.openai.com')) {
+      return (
+         <svg
+            width={size}
+            height={size}
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.35"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="text-(--fnx-secondary)"
+            aria-hidden="true"
+         >
+            <path d="M8 2.1l1.25 3.65L12.9 7 9.25 8.25 8 11.9 6.75 8.25 3.1 7l3.65-1.25L8 2.1Z" />
+            <path d="M12.5 11.2l.55 1.45 1.45.55-1.45.55-.55 1.45-.55-1.45-1.45-.55 1.45-.55.55-1.45Z" />
+         </svg>
+      );
+   }
+   if (h === 'figma.com' || h.endsWith('.figma.com')) {
+      return (
+         <svg
+            width={size}
+            height={size}
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.3"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="text-(--fnx-secondary)"
+            aria-hidden="true"
+         >
+            <path d="M6.2 2.2h1.8v3.6H6.2a1.8 1.8 0 0 1 0-3.6Z" />
+            <path d="M8 2.2h1.8a1.8 1.8 0 0 1 0 3.6H8V2.2Z" />
+            <path d="M6.2 5.8H8v3.6H6.2a1.8 1.8 0 0 1 0-3.6Z" />
+            <circle cx="9.8" cy="7.6" r="1.8" />
+            <path d="M6.2 9.4H8v1.8a1.8 1.8 0 1 1-1.8-1.8Z" />
+         </svg>
+      );
+   }
+   if (h === 'developer.mozilla.org') {
+      return (
+         <svg
+            width={size}
+            height={size}
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.35"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="text-(--fnx-secondary)"
+            aria-hidden="true"
+         >
+            <path d="M2.5 3.6h4.1a1.4 1.4 0 0 1 1.4 1.4v8.2a1.2 1.2 0 0 0-1.2-1.2H2.5V3.6Z" />
+            <path d="M13.5 3.6H9.4A1.4 1.4 0 0 0 8 5v8.2A1.2 1.2 0 0 1 9.2 12h4.3V3.6Z" />
+         </svg>
+      );
+   }
    if (h.includes('youtube.com') || h === 'youtu.be') {
       return (
          <svg
@@ -296,6 +442,24 @@ function hasBuiltinBrand(host: string, url: string): boolean {
    if (url.startsWith('fynexo://')) return true;
    const h = host.toLowerCase();
    return (
+      h === 'localhost' ||
+      h === '127.0.0.1' ||
+      h === '0.0.0.0' ||
+      h === '[::1]' ||
+      h === '::1' ||
+      h.endsWith('.localhost') ||
+      h === 'vercel.com' ||
+      h.endsWith('.vercel.com') ||
+      h === 'supabase.com' ||
+      h.endsWith('.supabase.com') ||
+      h.includes('stackoverflow.com') ||
+      h === 'chatgpt.com' ||
+      h.endsWith('.chatgpt.com') ||
+      h === 'openai.com' ||
+      h.endsWith('.openai.com') ||
+      h === 'figma.com' ||
+      h.endsWith('.figma.com') ||
+      h === 'developer.mozilla.org' ||
       h.includes('youtube.com') ||
       h === 'youtu.be' ||
       h.includes('github.com') ||
@@ -361,7 +525,9 @@ export const SiteEmblem: React.FC<SiteEmblemProps> = ({
            ? bare
               ? 'w-5 h-5 rounded-(--r-xs) text-[11px]'
               : 'w-7 h-7 rounded-(--r-sm) text-[12px]'
-           : 'w-9 h-9 rounded-(--r-md) text-[14px]';
+           : bare
+             ? 'w-5 h-5 rounded-(--r-xs) text-[13px]'
+             : 'w-9 h-9 rounded-(--r-md) text-[14px]';
    const svgPx = size === 'lg' ? 22 : size === 'sm' ? 14 : 16;
    const imgCls =
       size === 'lg'
@@ -402,7 +568,7 @@ export const SiteEmblem: React.FC<SiteEmblemProps> = ({
                loading="lazy"
                decoding="async"
                referrerPolicy="no-referrer"
-               className={`absolute ${imgCls} rounded-[3px] object-contain transition-opacity duration-150 ${imgReady ? 'opacity-100' : 'opacity-0'}`}
+               className={`absolute ${imgCls} object-contain transition-opacity duration-150 ${imgReady ? 'opacity-100' : 'opacity-0'}`}
                onLoad={(e) => {
                   const img = e.currentTarget;
                   if (img.naturalWidth > 0 && img.naturalHeight > 0) {

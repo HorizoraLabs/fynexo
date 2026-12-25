@@ -87,6 +87,7 @@ pub fn parse_chromium_bookmarks_json(raw: &str) -> Vec<BookmarkItem> {
                     },
                     url: url.to_string(),
                     folder: folder_path.to_string(),
+                    tags: Vec::new(),
                 });
             }
             return;
@@ -555,6 +556,7 @@ mod winsqlite {
                                         },
                                         url,
                                         folder,
+                                        tags: Vec::new(),
                                     });
                                 }
                             }

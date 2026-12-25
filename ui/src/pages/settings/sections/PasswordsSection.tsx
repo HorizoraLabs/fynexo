@@ -17,6 +17,7 @@ import {
    ConfirmButton,
    GroupLabel,
    pickJsonFile,
+   SectionFooterActions,
    SectionHeader,
    SettingCard,
    useSettings,
@@ -199,35 +200,6 @@ export const PasswordsSection: React.FC = () => {
                   </Button>
                   <Button
                      size="sm"
-                     onClick={() =>
-                        pickJsonFile((csv) => {
-                           sendIpc({ type: 'VAULT_IMPORT_CSV', csv });
-                           showToast(
-                              translate(zh, 'settings.passwords.importing_passwords_csv'),
-                           );
-                        }, '.csv,text/csv,text/plain')
-                     }
-                  >
-                     <Upload className="h-3.5 w-3.5" />
-                     {translate(zh, 'settings.passwords.import_csv')}
-                  </Button>
-                  <Button
-                     size="sm"
-                     onClick={() =>
-                        withBiometric(
-                           '验证以导出明文密码 CSV',
-                           'Verify to export plaintext CSV',
-                           () => {
-                              sendIpc({ type: 'VAULT_EXPORT_CSV' });
-                           },
-                        )
-                     }
-                  >
-                     <Download className="h-3.5 w-3.5" />
-                     {translate(zh, 'settings.passwords.export_csv')}
-                  </Button>
-                  <Button
-                     size="sm"
                      variant="primary"
                      onClick={() => openEditor()}
                   >
@@ -277,7 +249,7 @@ export const PasswordsSection: React.FC = () => {
 
          {/* Password Generator Drawer */}
          {showGenBox && (
-            <div className="mb-4 flex flex-wrap items-center gap-2 rounded-(--r-lg) border border-(--fnx-accent)/40 bg-(--fnx-surface)/60 p-3.5">
+            <div className="mt-4 mb-4 flex flex-wrap items-center gap-2 rounded-[10px] border border-(--fnx-accent)/40 bg-(--fnx-panel)/88 p-3.5">
                <Input
                   readOnly
                   value={generatedPassword}
@@ -325,7 +297,7 @@ export const PasswordsSection: React.FC = () => {
 
          {/* Add / Edit Login Form */}
          {editing && (
-            <div className="mb-4 space-y-3 rounded-(--r-lg) border border-(--fnx-hairline-hover) bg-(--fnx-surface)/50 p-4">
+            <div className="mt-4 mb-4 space-y-3 rounded-[10px] border border-(--fnx-hairline-hover) bg-(--fnx-panel)/88 p-4">
                <div className="text-[13.5px] font-medium text-(--fnx-fg)">
                   {editId
                      ? translate(zh, 'settings.passwords.edit_login')
@@ -465,7 +437,7 @@ export const PasswordsSection: React.FC = () => {
             />
          </div>
 
-         <div className="divide-y divide-(--fnx-hairline) border-t border-b border-(--fnx-hairline)">
+         <div className="divide-y divide-(--fnx-hairline) rounded-[10px] border border-(--fnx-hairline) bg-(--fnx-panel)/88 px-4">
             {!vaultLoaded ? (
                <div className="py-6 text-center text-[12.5px] text-(--fnx-muted)">
                   {translate(zh, 'settings.passwords.loading_saved_logins')}
@@ -620,7 +592,7 @@ export const PasswordsSection: React.FC = () => {
                </SettingCard>
 
                {pfEditing && (
-                  <div className="mb-4 space-y-2.5 rounded-(--r-lg) border border-(--fnx-accent)/40 bg-(--fnx-surface)/60 p-4">
+                  <div className="mt-4 mb-4 space-y-2.5 rounded-[10px] border border-(--fnx-accent)/40 bg-(--fnx-panel)/88 p-4">
                      <div className="text-[13px] font-semibold text-(--fnx-fg)">
                         {pfId
                            ? translate(zh, 'settings.passwords.edit_profile')
@@ -711,7 +683,7 @@ export const PasswordsSection: React.FC = () => {
                )}
 
                {autofillProfiles.length > 0 && (
-                  <div className="mb-4 divide-y divide-(--fnx-hairline) border-t border-b border-(--fnx-hairline)">
+                  <div className="mb-4 divide-y divide-(--fnx-hairline) rounded-[10px] border border-(--fnx-hairline) bg-(--fnx-panel)/88 px-4">
                      {autofillProfiles.map((pf) => (
                         <div
                            key={pf.id}
@@ -759,7 +731,7 @@ export const PasswordsSection: React.FC = () => {
                <GroupLabel>
                   {translate(zh, 'settings.passwords.never_save_passwords_for_these_sites')}
                </GroupLabel>
-               <div className="flex flex-wrap gap-1.5 border-t border-b border-(--fnx-hairline) py-3">
+               <div className="flex flex-wrap gap-1.5 rounded-[10px] border border-(--fnx-hairline) bg-(--fnx-panel)/88 p-3.5">
                   {vaultNeverHosts.map((host) => (
                      <span
                         key={host}
@@ -780,6 +752,52 @@ export const PasswordsSection: React.FC = () => {
                </div>
             </>
          )}
+
+         <SectionFooterActions
+            rows={[
+               {
+                  id: 'import_export',
+                  label: translate(zh, 'settings.footer.import_export_data'),
+                  hint: translate(zh, 'settings.footer.passwords_io_hint'),
+                  actions: (
+                     <>
+                        <Button
+                           size="sm"
+                           onClick={() =>
+                              pickJsonFile((csv) => {
+                                 sendIpc({ type: 'VAULT_IMPORT_CSV', csv });
+                                 showToast(
+                                    translate(
+                                       zh,
+                                       'settings.passwords.importing_passwords_csv',
+                                    ),
+                                 );
+                              }, '.csv,text/csv,text/plain')
+                           }
+                        >
+                           <Upload className="h-3.5 w-3.5" />
+                           {translate(zh, 'settings.passwords.import_csv')}
+                        </Button>
+                        <Button
+                           size="sm"
+                           onClick={() =>
+                              withBiometric(
+                                 '验证以导出明文密码 CSV',
+                                 'Verify to export plaintext CSV',
+                                 () => {
+                                    sendIpc({ type: 'VAULT_EXPORT_CSV' });
+                                 },
+                              )
+                           }
+                        >
+                           <Download className="h-3.5 w-3.5" />
+                           {translate(zh, 'settings.passwords.export_csv')}
+                        </Button>
+                     </>
+                  ),
+               },
+            ]}
+         />
       </div>
    );
 };

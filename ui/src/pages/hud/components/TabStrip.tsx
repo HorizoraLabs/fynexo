@@ -19,8 +19,17 @@ import UI_DEFAULTS from '@/lib/defaults.json';
 import { formatHost } from '@/lib/ipc';
 import { hudIpc, useHud } from '../HudContext';
 import { CONTAINER_COLOR_MAP } from '../containers';
+import {
+   hitTestViewportSplit4Way,
+   resolveSmartReorderEdge,
+   syncViewportSplitPreview,
+   type ViewportSplitHit,
+} from '../splitLayout';
 import type { TabGroup, TabItem } from '../types';
 import { translate } from '@/lib/i18n';
+import { ICON_CLASS, IconButton } from './Button';
+import { DropIndicator } from '../ui/HudPrimitives';
+import { TabTitleMarquee } from './TabTitleMarquee';
 
 const GROUP_COLOR_MAP: Record<string, string> = {
    blue: '#60a5fa',
@@ -34,15 +43,14 @@ const GROUP_COLOR_MAP: Record<string, string> = {
 export const WindowControls: React.FC<{ withDivider?: boolean }> = ({
    withDivider = false,
 }) => {
-   const { styles, tabsState, config, setActivePopover, setActiveModal, zh } =
-      useHud();
+   const { styles, config, setActivePopover, setActiveModal, zh } = useHud();
    const ctrlStyle = String(
       styles.tokens?.window_controls_style ||
          UI_DEFAULTS.tokens.window_controls_style,
    ).toLowerCase();
 
    const requestClose = () => {
-      if (config.confirm_window_close !== false && tabsState.tabs.length > 1) {
+      if (config.confirm_window_close !== false) {
          setActivePopover(null);
          setActiveModal('confirm_close');
       } else {
@@ -53,7 +61,7 @@ export const WindowControls: React.FC<{ withDivider?: boolean }> = ({
    if (ctrlStyle === 'macos') {
       return (
          <div
-            className="group/mac flex shrink-0 items-center gap-2 px-2.5"
+            className="group/mac flex shrink-0 items-center gap-2.5 px-2.5"
             onMouseDown={(e) => e.stopPropagation()}
          >
             {withDivider && (
@@ -92,20 +100,20 @@ export const WindowControls: React.FC<{ withDivider?: boolean }> = ({
 
    return (
       <div
-         className="flex shrink-0 items-center gap-2 px-3 pb-1"
+         className="flex shrink-0 items-center gap-2.5 px-1.5"
          onMouseDown={(e) => e.stopPropagation()}
       >
          {withDivider && (
             <span
                aria-hidden="true"
-               className="mr-1 h-4 w-px shrink-0 bg-(--fnx-hairline-hover)"
+               className="mr-2 h-5 w-px shrink-0 bg-(--fnx-hairline)"
             />
          )}
          <button
             type="button"
             onClick={() => hudIpc({ type: 'WINDOW_MINIMIZE' })}
             title={translate(zh, 'hud.tab.minimize')}
-            className="flex size-6 cursor-pointer items-center justify-center rounded-full border border-(--fnx-hairline)/70 bg-(--fnx-surface) text-(--fnx-secondary) transition-colors hover:border-(--fnx-hairline-hover) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
+            className="flex size-6 bg-(--fnx-panel)/80 border border-(--fnx-hairline) cursor-pointer items-center justify-center rounded-full text-(--fnx-muted) transition-colors hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
          >
             <Minus className="size-2.5" />
          </button>
@@ -113,7 +121,7 @@ export const WindowControls: React.FC<{ withDivider?: boolean }> = ({
             type="button"
             onClick={() => hudIpc({ type: 'WINDOW_MAXIMIZE' })}
             title={translate(zh, 'hud.tab.maximize_2')}
-            className="flex size-6 cursor-pointer items-center justify-center rounded-full border border-(--fnx-hairline)/70 bg-(--fnx-surface) text-(--fnx-secondary) transition-colors hover:border-(--fnx-hairline-hover) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
+            className="flex size-6 bg-(--fnx-panel)/80 border border-(--fnx-hairline) cursor-pointer items-center justify-center rounded-full text-(--fnx-muted) transition-colors hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
          >
             <Square className="size-2" />
          </button>
@@ -121,7 +129,7 @@ export const WindowControls: React.FC<{ withDivider?: boolean }> = ({
             type="button"
             onClick={requestClose}
             title={translate(zh, 'hud.tab.close')}
-            className="flex size-6 cursor-pointer items-center justify-center rounded-full border border-(--fnx-hairline)/70 bg-(--fnx-surface) text-(--fnx-secondary) transition-colors hover:border-transparent hover:bg-[#e81123] hover:text-white"
+            className="flex size-6 cursor-pointer items-center justify-center rounded-full bg-(--fnx-panel)/80 border border-(--fnx-hairline) text-(--fnx-muted) transition-colors hover:bg-[#e81123]/80 hover:text-white"
          >
             <X className="size-2.5" />
          </button>
@@ -132,13 +140,20 @@ export const WindowControls: React.FC<{ withDivider?: boolean }> = ({
 export const TabStrip: React.FC<{
    vertical?: boolean;
    collapsed?: boolean;
-}> = ({ vertical = false, collapsed = false }) => {
+   inline?: boolean;
+}> = ({ vertical = false, collapsed = false, inline = false }) => {
    const {
+      boot,
       config,
       styles,
       tabsState,
       zh,
-      splitTabId,
+      progress,
+      splitTabs,
+      splitTree,
+      devtoolsOpen,
+      devtoolsDockSide,
+      devtoolsRatio,
       autoReloadMap,
       setTabCtxMenu,
       setHoverCard,
@@ -151,30 +166,17 @@ export const TabStrip: React.FC<{
    } | null>(null);
    const hoverTimerRef = useRef<number | null>(null);
    const listContainerRef = useRef<HTMLDivElement | null>(null);
-   const droppedInsideStripRef = useRef(false);
-   const dragCancelledRef = useRef(false);
-   const lastDragPosRef = useRef<{ x: number; y: number } | null>(null);
-
-   useEffect(() => {
-      if (dragTabId === null) return;
-      const onKey = (ev: KeyboardEvent) => {
-         if (ev.key === 'Escape') dragCancelledRef.current = true;
-      };
-      const onDocDragOver = (ev: DragEvent) => {
-         if (ev.clientX !== 0 || ev.clientY !== 0) {
-            lastDragPosRef.current = { x: ev.clientX, y: ev.clientY };
-         }
-      };
-      window.addEventListener('keydown', onKey, true);
-      window.addEventListener('dragover', onDocDragOver, true);
-      return () => {
-         window.removeEventListener('keydown', onKey, true);
-         window.removeEventListener('dragover', onDocDragOver, true);
-      };
-   }, [dragTabId]);
+   const dropTargetRef = useRef<{
+      id: number;
+      edge: 'before' | 'after';
+   } | null>(null);
+   const viewportDropRef = useRef<ViewportSplitHit | null>(null);
+   const activeDragCleanupRef = useRef<(() => void) | null>(null);
 
    useEffect(() => {
       return () => {
+         activeDragCleanupRef.current?.();
+         activeDragCleanupRef.current = null;
          if (hoverTimerRef.current) {
             window.clearTimeout(hoverTimerRef.current);
             hoverTimerRef.current = null;
@@ -185,9 +187,8 @@ export const TabStrip: React.FC<{
    useEffect(() => {
       const container = listContainerRef.current;
       if (!container) return;
-      const activeEl = container.querySelector<HTMLElement>(
-         '[data-active="1"]',
-      );
+      const activeEl =
+         container.querySelector<HTMLElement>('[data-active="1"]');
       if (activeEl) {
          activeEl.scrollIntoView({
             block: 'nearest',
@@ -207,12 +208,12 @@ export const TabStrip: React.FC<{
 
    const tabStyle = (styles.tabs ?? {}) as Record<string, unknown>;
    const tabHeight = String(tabStyle.height || UI_DEFAULTS.tabs.height);
+   const dualRowTabHeight = tabStyle.height ? String(tabStyle.height) : '28px';
    const tabWidth = String(tabStyle.width || UI_DEFAULTS.tabs.width);
+   const singleInlineTabWidth = `${Math.min(Number.parseFloat(tabWidth) || 256, 196)}px`;
+   const isLoadingActive = progress.active && progress.pct < 100;
    const tabMinWidth = String(tabStyle.min_width || UI_DEFAULTS.tabs.min_width);
    const closeHoverOnly = tabStyle.close_on_hover_only !== false;
-   const fusedChromeTabs =
-      !vertical &&
-      String(styles.topbar?.dock_position || 'top').toLowerCase() !== 'bottom';
 
    const dockBottom =
       String(styles.topbar?.dock_position || 'top').toLowerCase() === 'bottom';
@@ -281,115 +282,282 @@ export const TabStrip: React.FC<{
    };
 
    const handleWheel = (e: React.WheelEvent) => {
-      if (!config.wheel_switch_tabs || tabs.length < 2) return;
-      e.preventDefault();
-      const curIdx = tabs.findIndex(
-         (t) => t.id === tabsState.active_id || t.is_active,
-      );
-      if (curIdx < 0) return;
-      const dir = e.deltaY > 0 ? 1 : -1;
-      const next = tabs[(curIdx + dir + tabs.length) % tabs.length];
-      if (next) hudIpc({ type: 'SWITCH_TAB', id: next.id });
-   };
-
-   const clearDragState = () => {
-      setDragTabId(null);
-      setDropTarget(null);
-   };
-
-   const handleTabDragOver = (
-      e: React.DragEvent,
-      targetTab: TabItem,
-   ) => {
-      if (dragTabId === null) return;
-      e.preventDefault();
-      e.dataTransfer.dropEffect = 'move';
-      if (dragTabId === targetTab.id) {
-         if (dropTarget !== null) setDropTarget(null);
+      if (config.wheel_switch_tabs && tabs.length >= 2) {
+         e.preventDefault();
+         const curIdx = tabs.findIndex(
+            (t) => t.id === tabsState.active_id || t.is_active,
+         );
+         if (curIdx < 0) return;
+         const dir = e.deltaY > 0 ? 1 : -1;
+         const next = tabs[(curIdx + dir + tabs.length) % tabs.length];
+         if (next) hudIpc({ type: 'SWITCH_TAB', id: next.id });
          return;
       }
-      const fromIdx = tabs.findIndex((t) => t.id === dragTabId);
-      const toIdx = tabs.findIndex((t) => t.id === targetTab.id);
-      if (fromIdx < 0 || toIdx < 0) return;
-      if (Boolean(tabs[fromIdx].pinned) !== Boolean(targetTab.pinned)) {
-         if (dropTarget !== null) setDropTarget(null);
-         return;
-      }
-      const edge: 'before' | 'after' = fromIdx < toIdx ? 'after' : 'before';
-      if (dropTarget?.id !== targetTab.id || dropTarget.edge !== edge) {
-         setDropTarget({ id: targetTab.id, edge });
-      }
-   };
-
-   const handleTabDrop = (e: React.DragEvent, targetTab: TabItem) => {
-      e.preventDefault();
-      droppedInsideStripRef.current = true;
-      if (dragTabId !== null && dragTabId !== targetTab.id) {
-         const fromTab = tabs.find((t) => t.id === dragTabId);
-         if (fromTab && Boolean(fromTab.pinned) === Boolean(targetTab.pinned)) {
-            hudIpc({
-               type: 'REORDER_TAB',
-               from_id: dragTabId,
-               to_id: targetTab.id,
-            });
+      if (inline && listContainerRef.current && Math.abs(e.deltaY) > 0) {
+         const el = listContainerRef.current;
+         if (el.scrollWidth > el.clientWidth) {
+            e.preventDefault();
+            el.scrollLeft += e.deltaY;
          }
       }
-      clearDragState();
    };
 
-   const handleTabDragEnd = (e: React.DragEvent, tab: TabItem) => {
-      const droppedInside = droppedInsideStripRef.current;
-      const wasCancelled = dragCancelledRef.current;
-      const lastPos = lastDragPosRef.current;
-      droppedInsideStripRef.current = false;
-      dragCancelledRef.current = false;
-      lastDragPosRef.current = null;
-      clearDragState();
-      if (
-         droppedInside ||
-         wasCancelled ||
-         tabs.length <= 1 ||
-         String(config.window_mode || 'multi').toLowerCase() === 'single'
-      ) {
-         return;
-      }
-      const hasEventCoords = e.clientX !== 0 || e.clientY !== 0;
-      const cx = hasEventCoords ? e.clientX : lastPos?.x ?? 0;
-      const cy = hasEventCoords ? e.clientY : lastPos?.y ?? 0;
-      if (!hasEventCoords && !lastPos) return;
+   const resolvedAccent =
+      (styles.colors?.use_custom_colors && styles.colors?.accent) ||
+      boot.active_theme?.accent ||
+      '#5e6ad2';
 
-      const rect = listContainerRef.current?.getBoundingClientRect();
-      const topbar = (styles.topbar ?? {}) as Record<string, unknown>;
-      const vertSide = String(topbar.vertical_side || 'left').toLowerCase();
-      const dockBottom =
-         String(topbar.dock_position || 'top').toLowerCase() === 'bottom';
-      const outsideViewport =
-         cx < -10 ||
-         cy < -10 ||
-         cx > (window.innerWidth || 1280) + 10 ||
-         cy > (window.innerHeight || 720) + 10;
-      const farFromStrip = rect
-         ? vertical
-            ? vertSide === 'right'
-               ? cx < rect.left - 56 || cx > rect.right + 24
-               : cx > rect.right + 56 || cx < rect.left - 24
-            : dockBottom
-              ? cy < rect.top - 48 || cy > rect.bottom + 24
-              : cy > rect.bottom + 48 || cy < rect.top - 24
-         : false;
-      if (outsideViewport || farFromStrip) {
-         hudIpc({ type: 'DETACH_TAB', id: tab.id });
+   const clearDragState = () => {
+      dropTargetRef.current = null;
+      syncViewportSplitPreview(viewportDropRef, null, resolvedAccent, zh);
+      setDragTabId(null);
+      setDropTarget(null);
+      document.body.style.cursor = '';
+   };
+
+   const startTabPointerDrag = (
+      e: React.PointerEvent<HTMLElement>,
+      tab: TabItem,
+   ) => {
+      if (e.button !== 0) return;
+      const el = e.currentTarget;
+      const targetNode = e.target as HTMLElement | null;
+      if (targetNode && targetNode !== el) {
+         const nestedBtn = targetNode.closest('button');
+         if (nestedBtn && nestedBtn !== el) return;
       }
+      e.preventDefault();
+      e.stopPropagation();
+      clearHoverCard();
+      activeDragCleanupRef.current?.();
+
+      const pointerId = e.pointerId;
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const stripRoot =
+         el.closest<HTMLElement>('[data-fnx="tab-strip-root"]') ??
+         listContainerRef.current;
+      let dragging = false;
+      let cancelled = false;
+      try {
+         el.setPointerCapture(pointerId);
+      } catch {
+         // ignore
+      }
+
+      const isInStripReorderBand = (cx: number, cy: number): boolean => {
+         if (!stripRoot) return false;
+         const sr = stripRoot.getBoundingClientRect();
+         if (vertical) {
+            return (
+               cx >= sr.left - 18 &&
+               cx <= sr.right + 18 &&
+               cy >= sr.top - 12 &&
+               cy <= sr.bottom + 12
+            );
+         }
+         return (
+            cy >= sr.top - 18 &&
+            cy <= sr.bottom + 18 &&
+            cx >= sr.left - 12 &&
+            cx <= sr.right + 12
+         );
+      };
+
+      const hitTestTabs = (cx: number, cy: number) => {
+         if (!stripRoot) return null;
+         const nodes = stripRoot.querySelectorAll<HTMLElement>('[data-tab-id]');
+         let best: {
+            id: number;
+            edge: 'before' | 'after';
+            dist: number;
+         } | null = null;
+         for (let i = 0; i < nodes.length; i++) {
+            const node = nodes[i];
+            const tid = Number(node.dataset.tabId || '0');
+            if (!tid || tid === tab.id) continue;
+            const rect = node.getBoundingClientRect();
+            const hit = vertical
+               ? cy >= rect.top - 6 &&
+                 cy <= rect.bottom + 6 &&
+                 cx >= rect.left - 18 &&
+                 cx <= rect.right + 18
+               : cx >= rect.left - 6 &&
+                 cx <= rect.right + 6 &&
+                 cy >= rect.top - 18 &&
+                 cy <= rect.bottom + 18;
+            if (!hit) continue;
+            const targetTab = tabs.find((t) => t.id === tid);
+            if (!targetTab) continue;
+            const edge = resolveSmartReorderEdge(
+               cx,
+               cy,
+               rect,
+               vertical,
+               tabs,
+               tab,
+               targetTab,
+            );
+            if (!edge) continue;
+            const center = vertical
+               ? (rect.top + rect.bottom) / 2
+               : (rect.left + rect.right) / 2;
+            const dist = Math.abs((vertical ? cy : cx) - center);
+            if (!best || dist < best.dist) {
+               best = { id: tid, edge, dist };
+            }
+         }
+         return best ? { id: best.id, edge: best.edge } : null;
+      };
+
+      const finish = (ev?: PointerEvent, isCancel = false) => {
+         window.removeEventListener('pointermove', onMove, true);
+         window.removeEventListener('pointerup', onUp, true);
+         window.removeEventListener('pointercancel', onCancel, true);
+         window.removeEventListener('keydown', onKeyDown, true);
+         activeDragCleanupRef.current = null;
+         try {
+            if (el.hasPointerCapture(pointerId)) {
+               el.releasePointerCapture(pointerId);
+            }
+         } catch {
+            // ignore
+         }
+
+         const wasDragging = dragging;
+         const finalDrop = dropTargetRef.current;
+         const finalViewportDrop = viewportDropRef.current;
+         clearDragState();
+
+         if (isCancel || cancelled) return;
+
+         if (!wasDragging) {
+            if (tab.id !== tabsState.active_id) {
+               hudIpc({ type: 'SWITCH_TAB', id: tab.id });
+            }
+            return;
+         }
+
+         if (finalViewportDrop) {
+            hudIpc({
+               type: 'SPLIT_DROP_TAB',
+               source_tab_id: tab.id,
+               target_tab_id: finalViewportDrop.targetTabId,
+               side: finalViewportDrop.side,
+            });
+            return;
+         }
+
+         if (finalDrop) {
+            hudIpc({
+               type: 'REORDER_TAB',
+               from_id: tab.id,
+               to_id: finalDrop.id,
+               edge: finalDrop.edge,
+            });
+            return;
+         }
+
+         if (
+            !ev ||
+            String(config.window_mode || 'multi').toLowerCase() === 'single'
+         ) {
+            return;
+         }
+
+         const cx = ev.clientX;
+         const cy = ev.clientY;
+         const outsideViewport =
+            cx < -16 ||
+            cy < -16 ||
+            cx > (window.innerWidth || 1280) + 16 ||
+            cy > (window.innerHeight || 720) + 16;
+         if (outsideViewport) {
+            hudIpc({ type: 'DETACH_TAB', id: tab.id, from_drag: true });
+         }
+      };
+
+      const onMove = (ev: PointerEvent) => {
+         if (ev.pointerId !== pointerId) return;
+         if (!dragging) {
+            if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 5) {
+               return;
+            }
+            dragging = true;
+            setDragTabId(tab.id);
+            document.body.style.cursor = 'grabbing';
+            try {
+               el.setPointerCapture(pointerId);
+            } catch {
+               // ignore
+            }
+         }
+         ev.preventDefault();
+         const inStrip = isInStripReorderBand(ev.clientX, ev.clientY);
+         const nextTabDrop = inStrip
+            ? hitTestTabs(ev.clientX, ev.clientY)
+            : null;
+         const vpDrop =
+            inStrip || nextTabDrop
+               ? null
+               : hitTestViewportSplit4Way(ev.clientX, ev.clientY, tab.id, {
+                    activeTabId: tabsState.active_id,
+                    splitTree,
+                    splitTabs,
+                    dockBottom,
+                    vertSide,
+                    devtoolsOpen,
+                    devtoolsDockSide,
+                    devtoolsRatio,
+                 });
+         syncViewportSplitPreview(viewportDropRef, vpDrop, resolvedAccent, zh);
+         const prevDrop = dropTargetRef.current;
+         if (
+            prevDrop?.id !== nextTabDrop?.id ||
+            prevDrop?.edge !== nextTabDrop?.edge
+         ) {
+            dropTargetRef.current = nextTabDrop;
+            setDropTarget(nextTabDrop);
+         }
+      };
+
+      const onUp = (ev: PointerEvent) => {
+         if (ev.pointerId !== pointerId) return;
+         finish(ev, false);
+      };
+
+      const onCancel = (ev: PointerEvent) => {
+         if (ev.pointerId !== pointerId) return;
+         finish(ev, true);
+      };
+
+      const onKeyDown = (ev: KeyboardEvent) => {
+         if (ev.key === 'Escape') {
+            cancelled = true;
+            finish(undefined, true);
+         }
+      };
+
+      activeDragCleanupRef.current = () => {
+         window.removeEventListener('pointermove', onMove, true);
+         window.removeEventListener('pointerup', onUp, true);
+         window.removeEventListener('pointercancel', onCancel, true);
+         window.removeEventListener('keydown', onKeyDown, true);
+         clearDragState();
+      };
+
+      window.addEventListener('pointermove', onMove, true);
+      window.addEventListener('pointerup', onUp, true);
+      window.addEventListener('pointercancel', onCancel, true);
+      window.addEventListener('keydown', onKeyDown, true);
    };
 
    const handleStripExternalDragOver = (e: React.DragEvent) => {
-      if (dragTabId !== null) {
-         e.preventDefault();
-         e.dataTransfer.dropEffect = 'move';
-         return;
-      }
       const types = e.dataTransfer?.types;
-      if (types && (types.includes('text/uri-list') || types.includes('text/plain'))) {
+      if (
+         types &&
+         (types.includes('text/uri-list') || types.includes('text/plain'))
+      ) {
          e.preventDefault();
          const ea = e.dataTransfer.effectAllowed || '';
          e.dataTransfer.dropEffect =
@@ -398,12 +566,6 @@ export const TabStrip: React.FC<{
    };
 
    const handleStripExternalDrop = (e: React.DragEvent) => {
-      if (dragTabId !== null) {
-         e.preventDefault();
-         droppedInsideStripRef.current = true;
-         clearDragState();
-         return;
-      }
       const raw =
          e.dataTransfer?.getData('text/uri-list') ||
          e.dataTransfer?.getData('text/plain') ||
@@ -433,10 +595,8 @@ export const TabStrip: React.FC<{
             }
             className={
                isVert
-                  ? 'mt-1 inline-flex h-6 w-fit cursor-pointer items-center gap-1.5 rounded-full px-2 text-[11px] font-medium transition-opacity hover:opacity-90'
-                  : `inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2 text-[11px] font-medium transition-opacity hover:opacity-90 ${
-                       fusedChromeTabs ? 'mr-0.5 mb-1.5' : ''
-                    }`
+                  ? 'mt-1 inline-flex h-6 w-fit cursor-pointer items-center gap-1.5 rounded-full px-2 text-xs font-medium transition-opacity hover:opacity-90'
+                  : 'inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2 text-xs font-medium transition-opacity hover:opacity-90'
             }
             style={
                isVert
@@ -453,7 +613,7 @@ export const TabStrip: React.FC<{
                className="h-1.5 w-1.5 rounded-full"
                style={{ background: col }}
             />
-            <span className={isVert ? 'truncate' : 'max-w-[90px] truncate'}>
+            <span className={`${isVert ? 'truncate' : 'max-w-24 truncate'}`}>
                {grp.title}
             </span>
          </button>
@@ -471,9 +631,8 @@ export const TabStrip: React.FC<{
       const nextIsActive = Boolean(
          nextTab && (nextTab.id === tabsState.active_id || nextTab.is_active),
       );
-      const showRightSep =
-         fusedChromeTabs && !isActive && !nextIsActive && Boolean(nextTab);
-      const isSplit = splitTabId > 0 && splitTabId === tab.id;
+      const showDualRowDivider =
+         !vertical && !inline && !isActive && !nextIsActive && Boolean(nextTab);
       const grp = tab.group_id ? groupById.get(tab.group_id) : undefined;
       const grpColor = grp
          ? GROUP_COLOR_MAP[grp.color] || '#60a5fa'
@@ -487,32 +646,21 @@ export const TabStrip: React.FC<{
          <div
             key={tab.id}
             data-fnx="tab-item"
+            data-tab-id={tab.id}
             data-active={isActive ? '1' : '0'}
-            draggable
-            onDragStart={(e) => {
-               clearHoverCard();
-               dragCancelledRef.current = false;
-               droppedInsideStripRef.current = false;
-               setDragTabId(tab.id);
-               e.dataTransfer.effectAllowed = 'move';
-               e.dataTransfer.setData('text/plain', String(tab.id));
-            }}
-            onDragOver={(e) => handleTabDragOver(e, tab)}
-            onDragLeave={(e) => {
-               if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-                  if (dropTarget?.id === tab.id) setDropTarget(null);
-               }
-            }}
-            onDrop={(e) => handleTabDrop(e, tab)}
-            onDragEnd={(e) => handleTabDragEnd(e, tab)}
+            onPointerDown={(e) => startTabPointerDrag(e, tab)}
             onMouseDown={(e) => {
                e.stopPropagation();
                clearHoverCard();
                if (e.button === 1) {
                   e.preventDefault();
                   hudIpc({ type: 'CLOSE_TAB', id: tab.id });
-               } else if (e.button === 0 && !isActive) {
-                  hudIpc({ type: 'SWITCH_TAB', id: tab.id });
+               }
+            }}
+            onAuxClick={(e) => {
+               if (e.button === 1) {
+                  e.preventDefault();
+                  e.stopPropagation();
                }
             }}
             onDoubleClick={(e) => {
@@ -529,81 +677,66 @@ export const TabStrip: React.FC<{
             onMouseLeave={clearHoverCard}
             style={
                vertical
-                  ? { height: '32px' }
-                  : tab.pinned
-                    ? {
-                         height: fusedChromeTabs ? '100%' : tabHeight,
-                         width: '36px',
-                         minWidth: '36px',
-                      }
-                    : {
-                         height: fusedChromeTabs ? '100%' : tabHeight,
-                         flex: `0 1 ${tabWidth}`,
-                         minWidth: tabMinWidth,
-                         maxWidth: tabWidth,
-                      }
+                  ? { height: tabHeight }
+                  : inline
+                    ? tab.pinned
+                       ? { height: tabHeight, width: '32px', minWidth: '32px' }
+                       : {
+                            height: tabHeight,
+                            width:
+                               tabs.length === 1
+                                  ? singleInlineTabWidth
+                                  : tabWidth,
+                            flexShrink: 1,
+                            maxWidth:
+                               tabs.length === 1
+                                  ? singleInlineTabWidth
+                                  : tabWidth,
+                            minWidth: tabMinWidth,
+                         }
+                    : tab.pinned
+                      ? {
+                           height: dualRowTabHeight,
+                           width: '32px',
+                           minWidth: '32px',
+                        }
+                      : {
+                           height: dualRowTabHeight,
+                           width: tabWidth,
+                           flexShrink: 1,
+                           minWidth: tabMinWidth,
+                           maxWidth: tabWidth,
+                        }
             }
-            className={`group relative flex shrink-0 cursor-pointer items-center gap-1 pb-1 px-1.5 transition-colors min-h-8 ${
-               fusedChromeTabs
-                  ? isActive
-                     ? 'z-10 rounded-t-lg border-0 bg-gradient-to-b from-[color-mix(in_srgb,var(--fnx-fg)_5%,var(--fnx-panel))] to-(--fnx-panel) font-semibold text-(--fnx-fg) shadow-[inset_0_1px_0_color-mix(in_srgb,var(--fnx-fg)_10%,transparent),inset_1px_0_0_color-mix(in_srgb,var(--fnx-fg)_6%,transparent),inset_-1px_0_0_color-mix(in_srgb,var(--fnx-fg)_6%,transparent),0_-1px_8px_rgba(0,0,0,0.22)]'
-                     : 'rounded-t-lg border-0 bg-transparent text-(--fnx-secondary)/75 hover:bg-(--fnx-hover)/55 hover:text-(--fnx-fg)'
-                  : isActive
-                    ? 'rounded-(--r-md) border border-[color-mix(in_srgb,var(--fnx-fg)_10%,transparent)] bg-[color-mix(in_srgb,var(--fnx-fg)_4%,var(--fnx-panel))] font-semibold text-(--fnx-fg) shadow-[inset_0_1px_0_color-mix(in_srgb,var(--fnx-fg)_12%,transparent),0_1px_3px_rgba(0,0,0,0.2)]'
-                    : 'rounded-(--r-md) border border-transparent bg-transparent text-(--fnx-secondary)/75 hover:bg-(--fnx-hover)/75 hover:text-(--fnx-fg)'
+            className={`group relative flex shrink-0 cursor-pointer items-center select-none touch-none transition-colors ${
+               isActive
+                  ? 'gap-1.5 rounded-[7px] border border-(--fnx-hairline-hover) bg-(--fnx-panel)/95 px-2 font-medium text-(--fnx-fg) shadow-[inset_0_1px_0_color-mix(in_srgb,var(--fnx-fg)_10%,transparent)]'
+                  : 'gap-1.5 rounded-[7px] border border-transparent bg-transparent px-2 text-(--fnx-muted) hover:bg-(--fnx-hover)/55 hover:text-(--fnx-fg)'
             } ${tab.pinned && !vertical ? 'justify-center px-0' : ''} ${
                isDragging ? 'opacity-40' : tab.suspended ? 'opacity-75' : ''
             }`}
          >
             {/* Drag-to-reorder insertion indicator */}
             {dropEdge && (
-               <span
-                  aria-hidden="true"
-                  className={
-                     vertical
-                        ? `pointer-events-none absolute inset-x-1.5 z-20 h-[2px] rounded-full bg-(--fnx-accent) shadow-[0_0_6px_var(--fnx-accent)] ${
-                             dropEdge === 'before' ? '-top-[1px]' : '-bottom-[1px]'
-                          }`
-                        : `pointer-events-none absolute top-1.5 bottom-1.5 z-20 w-[2.5px] rounded-full bg-(--fnx-accent) shadow-[0_0_6px_var(--fnx-accent)] ${
-                             dropEdge === 'before' ? '-left-[1px]' : '-right-[1px]'
-                          }`
-                  }
+               <DropIndicator
+                  axis={vertical ? 'y' : 'x'}
+                  edge={dropEdge}
+                  inset="tight"
                />
             )}
-            {/* Inverted concave bottom fillets fusing active tab into NavBar */}
-            {fusedChromeTabs && isActive && (
-               <>
-                  <svg
-                     aria-hidden="true"
-                     viewBox="0 0 8 8"
-                     className="pointer-events-none absolute -left-2 bottom-0 h-2 w-2 text-(--fnx-panel)"
-                  >
-                     <path d="M8 0A8 8 0 0 1 0 8H8Z" fill="currentColor" />
-                  </svg>
-                  <svg
-                     aria-hidden="true"
-                     viewBox="0 0 8 8"
-                     className="pointer-events-none absolute -right-2 bottom-0 h-2 w-2 text-(--fnx-panel)"
-                  >
-                     <path d="M0 0A8 8 0 0 0 8 8H0Z" fill="currentColor" />
-                  </svg>
-               </>
-            )}
 
-            {/* Subtle vertical separator between consecutive inactive tabs */}
-            {showRightSep && (
+            {/* Subtle vertical divider between consecutive inactive tabs in Dual-Row mode */}
+            {showDualRowDivider && (
                <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute top-1/2 right-0 h-5 w-px -translate-y-1/2 bg-(--fnx-hairline-hover) transition-opacity group-hover:opacity-0"
+                  className="pointer-events-none absolute top-1/2 -right-[1.5px] h-3.5 w-px -translate-y-1/2 bg-(--fnx-hairline-hover) transition-opacity group-hover:opacity-0"
                />
             )}
 
             {/* Group or Multi-Account Container indicator bar */}
             {(grpColor || containerColor) && (
                <span
-                  className={`pointer-events-none absolute left-2.5 right-2.5 h-[2px] rounded-full ${
-                     fusedChromeTabs ? 'top-0' : 'bottom-0'
-                  }`}
+                  className="pointer-events-none absolute right-2.5 bottom-0 left-2.5 h-[2px] rounded-full"
                   style={{ background: containerColor || grpColor }}
                />
             )}
@@ -618,34 +751,35 @@ export const TabStrip: React.FC<{
                   bare
                />
                {tab.suspended && (
-                  <Moon className="absolute -right-1.5 -bottom-1.5 h-3 w-3 rounded-full bg-(--fnx-bg) p-[1px] text-(--fnx-secondary)" />
+                  <Moon className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-(--fnx-bg) p-px text-(--fnx-secondary)" />
                )}
             </div>
 
             {/* Title (hidden for pinned horizontal tabs) */}
             {(!tab.pinned || vertical) && (
-               <span className="min-w-0 text-xs flex-1 truncate">
-                  {tab.title ||
+               <TabTitleMarquee
+                  text={
+                     tab.title ||
                      formatHost(tab.url) ||
-                     translate(zh, 'hud.tab.new_tab')}
-               </span>
+                     translate(zh, 'hud.tab.new_tab')
+                  }
+                  active={isActive}
+                  loading={isActive && isLoadingActive}
+                  tabKey={`${tab.id}:${tab.url}`}
+                  className="text-xs"
+               />
             )}
 
-            {/* Split or Auto-Reload badge */}
+            {/* Auto-Reload badge */}
             {autoReloadSecs > 0 && !tab.pinned && (
                <span
                   title={translate(zh, 'hud.tab.auto_reload_badge', {
                      v0: String(autoReloadSecs),
                   })}
-                  className="inline-flex shrink-0 items-center gap-0.5 rounded bg-(--fnx-accent-bg) px-1 font-mono text-[9.5px] text-(--fnx-accent)"
+                  className="inline-flex shrink-0 items-center gap-0.5 rounded bg-(--fnx-accent-bg) px-1 font-mono text-[9.5px] text-(--fnx-accent-text)"
                >
                   <RefreshCw className="h-2.5 w-2.5" />
                   <span>{autoReloadSecs}s</span>
-               </span>
-            )}
-            {isSplit && !tab.pinned && (
-               <span className="rounded bg-(--fnx-accent-bg) px-1 font-mono text-[9.5px] text-(--fnx-accent)">
-                  2
                </span>
             )}
 
@@ -654,56 +788,58 @@ export const TabStrip: React.FC<{
                <Pin className="h-3 w-3 shrink-0 text-(--fnx-muted)" />
             )}
 
-            {/* Audio / mute indicator */}
-            {(tab.playing_audio || tab.muted) && !tab.pinned && (
-               <button
-                  type="button"
-                  onMouseDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                     e.stopPropagation();
-                     hudIpc({ type: 'TOGGLE_MUTE_TAB', id: tab.id });
-                  }}
-                  title={
-                     tab.muted
-                        ? translate(zh, 'hud.tab.unmute')
-                        : translate(zh, 'hud.tab.mute_tab')
-                  }
-                  className="flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded text-(--fnx-accent) hover:bg-[var(--fnx-elevated)]"
-               >
-                  {tab.muted ? (
-                     <VolumeX className="h-3 w-3" />
-                  ) : (
-                     <Volume2 className="h-3 w-3" />
-                  )}
-               </button>
-            )}
-
-            {/* Close button */}
+            {/* Audio / mute indicator + Close button grouped cleanly on right */}
             {!tab.pinned && (
-               <button
-                  type="button"
-                  onMouseDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                     e.stopPropagation();
-                     hudIpc({ type: 'CLOSE_TAB', id: tab.id });
-                  }}
-                  title={translate(zh, 'hud.tab.close_tab_ctrl_w')}
-                  className={`flex size-4.5 shrink-0 cursor-pointer items-center justify-center rounded-md text-(--fnx-muted) transition-opacity hover:bg-[var(--fnx-elevated)] hover:text-(--fnx-fg) ${
-                     closeHoverOnly && !isActive
-                        ? 'opacity-0 group-hover:opacity-100'
-                        : 'opacity-80 hover:opacity-100'
-                  }`}
-               >
-                  <X className="size-2.5" />
-               </button>
+               <div className="flex shrink-0 items-center gap-0.5">
+                  {(tab.playing_audio || tab.muted) && (
+                     <button
+                        type="button"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                           e.stopPropagation();
+                           hudIpc({ type: 'TOGGLE_MUTE_TAB', id: tab.id });
+                        }}
+                        title={
+                           tab.muted
+                              ? translate(zh, 'hud.tab.unmute')
+                              : translate(zh, 'hud.tab.mute_tab')
+                        }
+                        className="flex size-4.5 shrink-0 cursor-pointer items-center justify-center rounded-md text-(--fnx-accent) hover:bg-(--fnx-elevated)"
+                     >
+                        {tab.muted ? (
+                           <VolumeX className="size-3" />
+                        ) : (
+                           <Volume2 className="size-3" />
+                        )}
+                     </button>
+                  )}
+                  <button
+                     type="button"
+                     onPointerDown={(e) => e.stopPropagation()}
+                     onMouseDown={(e) => e.stopPropagation()}
+                     onClick={(e) => {
+                        e.stopPropagation();
+                        hudIpc({ type: 'CLOSE_TAB', id: tab.id });
+                     }}
+                     title={translate(zh, 'hud.tab.close_tab_ctrl_w')}
+                     className={`flex size-4.5 shrink-0 cursor-pointer items-center justify-center rounded-md text-(--fnx-muted) transition-opacity hover:bg-(--fnx-elevated) hover:text-(--fnx-fg) ${
+                        closeHoverOnly && !isActive
+                           ? 'opacity-0 group-hover:opacity-100'
+                           : 'opacity-70 hover:opacity-100'
+                     }`}
+                  >
+                     <X className="size-2.5" />
+                  </button>
+               </div>
             )}
          </div>
       );
    };
 
-   // Render tabs with collapsible group chips
    const renderedItems: React.ReactNode[] = [];
    const emittedGroups = new Set<string>();
+   let lastVisibleTab: TabItem | undefined;
    for (let i = 0; i < tabs.length; i++) {
       const tab = tabs[i];
       if (tab.group_id && groupById.has(tab.group_id)) {
@@ -716,8 +852,16 @@ export const TabStrip: React.FC<{
             continue;
          }
       }
+      lastVisibleTab = tab;
       renderedItems.push(renderTab(tab, i));
    }
+   const showNewTabDivider =
+      !vertical &&
+      !inline &&
+      Boolean(lastVisibleTab) &&
+      !(
+         lastVisibleTab!.id === tabsState.active_id || lastVisibleTab!.is_active
+      );
 
    if (vertical) {
       const vertAutoExpand = Boolean(styles.topbar?.vertical_auto_expand);
@@ -727,6 +871,7 @@ export const TabStrip: React.FC<{
       if (collapsed) {
          return (
             <div
+               data-fnx="tab-strip-root"
                className="flex flex-1 flex-col items-center overflow-hidden py-2"
                onWheel={handleWheel}
             >
@@ -759,34 +904,11 @@ export const TabStrip: React.FC<{
                         <button
                            key={tab.id}
                            type="button"
+                           data-tab-id={tab.id}
                            data-active={isActive ? '1' : '0'}
-                           draggable
-                           onDragStart={(e) => {
-                              clearHoverCard();
-                              droppedInsideStripRef.current = false;
-                              dragCancelledRef.current = false;
-                              setDragTabId(tab.id);
-                              e.dataTransfer.effectAllowed = 'move';
-                              e.dataTransfer.setData('text/plain', String(tab.id));
-                           }}
-                           onDragOver={(e) => handleTabDragOver(e, tab)}
-                           onDragLeave={(e) => {
-                              if (
-                                 !e.currentTarget.contains(
-                                    e.relatedTarget as Node,
-                                 )
-                              ) {
-                                 if (dropTarget?.id === tab.id)
-                                    setDropTarget(null);
-                              }
-                           }}
-                           onDrop={(e) => handleTabDrop(e, tab)}
-                           onDragEnd={(e) => handleTabDragEnd(e, tab)}
-                           onClick={() => {
-                              clearHoverCard();
-                              hudIpc({ type: 'SWITCH_TAB', id: tab.id });
-                           }}
+                           onPointerDown={(e) => startTabPointerDrag(e, tab)}
                            onMouseDown={(e) => {
+                              e.stopPropagation();
                               clearHoverCard();
                               if (e.button === 1) {
                                  e.preventDefault();
@@ -807,7 +929,7 @@ export const TabStrip: React.FC<{
                            }
                            onMouseLeave={clearHoverCard}
                            aria-label={tab.title || formatHost(tab.url)}
-                           className={`relative flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-(--r-md) border transition-colors ${
+                           className={`relative flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-(--r-md) border select-none touch-none transition-colors ${
                               isActive
                                  ? 'border-(--fnx-hairline) bg-(--fnx-panel) shadow-xs'
                                  : 'border-transparent bg-transparent hover:bg-(--fnx-hover)'
@@ -820,13 +942,10 @@ export const TabStrip: React.FC<{
                            }`}
                         >
                            {dropEdge && (
-                              <span
-                                 aria-hidden="true"
-                                 className={`pointer-events-none absolute inset-x-1 z-20 h-[2px] rounded-full bg-(--fnx-accent) shadow-[0_0_6px_var(--fnx-accent)] ${
-                                    dropEdge === 'before'
-                                       ? '-top-[2px]'
-                                       : '-bottom-[2px]'
-                                 }`}
+                              <DropIndicator
+                                 axis="y"
+                                 edge={dropEdge}
+                                 inset="tight"
                               />
                            )}
                            {isActive && (
@@ -908,6 +1027,7 @@ export const TabStrip: React.FC<{
 
       return (
          <div
+            data-fnx="tab-strip-root"
             className="flex flex-1 flex-col overflow-hidden"
             onWheel={handleWheel}
          >
@@ -916,9 +1036,9 @@ export const TabStrip: React.FC<{
                <button
                   type="button"
                   onClick={() => hudIpc({ type: 'NEW_TAB' })}
-                  className="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-(--r-md) bg-[var(--fnx-surface)]/80 px-2.5 text-[12px] font-medium text-(--fnx-secondary) transition-colors hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
+                  className="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-[7px] border border-(--fnx-hairline) bg-transparent px-2.5 text-[12px] font-medium text-(--fnx-secondary) transition-colors hover:border-(--fnx-hairline-hover) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
                >
-                  <Plus className="size-4 shrink-0" />
+                  <Plus className="size-3.5 shrink-0" />
                   <span className="truncate">
                      {translate(zh, 'hud.tab.new_tab_2')}
                   </span>
@@ -941,7 +1061,7 @@ export const TabStrip: React.FC<{
                   }
                   className={`flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-(--r-md) transition-colors ${
                      vertAutoExpand
-                        ? 'bg-(--fnx-accent-bg) text-(--fnx-accent)'
+                        ? 'bg-(--fnx-accent-bg) text-(--fnx-accent-text)'
                         : 'text-(--fnx-muted) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)'
                   }`}
                >
@@ -970,38 +1090,15 @@ export const TabStrip: React.FC<{
                         <button
                            key={pt.id}
                            type="button"
-                           draggable
-                           onDragStart={(e) => {
-                              clearHoverCard();
-                              droppedInsideStripRef.current = false;
-                              dragCancelledRef.current = false;
-                              setDragTabId(pt.id);
-                              e.dataTransfer.effectAllowed = 'move';
-                              e.dataTransfer.setData('text/plain', String(pt.id));
-                           }}
-                           onDragOver={(e) => handleTabDragOver(e, pt)}
-                           onDragLeave={(e) => {
-                              if (
-                                 !e.currentTarget.contains(
-                                    e.relatedTarget as Node,
-                                 )
-                              ) {
-                                 if (dropTarget?.id === pt.id)
-                                    setDropTarget(null);
-                              }
-                           }}
-                           onDrop={(e) => handleTabDrop(e, pt)}
-                           onDragEnd={(e) => handleTabDragEnd(e, pt)}
+                           data-tab-id={pt.id}
+                           onPointerDown={(e) => startTabPointerDrag(e, pt)}
                            onMouseDown={(e) => {
+                              e.stopPropagation();
                               clearHoverCard();
                               if (e.button === 1) {
                                  e.preventDefault();
                                  hudIpc({ type: 'CLOSE_TAB', id: pt.id });
                               }
-                           }}
-                           onClick={() => {
-                              clearHoverCard();
-                              hudIpc({ type: 'SWITCH_TAB', id: pt.id });
                            }}
                            onContextMenu={(e) => {
                               e.preventDefault();
@@ -1017,20 +1114,17 @@ export const TabStrip: React.FC<{
                            }
                            onMouseLeave={clearHoverCard}
                            aria-label={pt.title || formatHost(pt.url)}
-                           className={`relative flex h-9 cursor-pointer items-center justify-center rounded-(--r-md) border transition-colors ${
+                           className={`relative flex h-9 cursor-pointer items-center justify-center rounded-(--r-md) border select-none touch-none transition-colors ${
                               active
                                  ? 'border-(--fnx-hairline) bg-(--fnx-panel) shadow-xs'
                                  : 'border-transparent bg-[var(--fnx-surface)]/55 hover:bg-(--fnx-hover)'
                            } ${isDragging ? 'opacity-40' : ''}`}
                         >
                            {dropEdge && (
-                              <span
-                                 aria-hidden="true"
-                                 className={`pointer-events-none absolute top-1.5 bottom-1.5 z-20 w-[2px] rounded-full bg-(--fnx-accent) ${
-                                    dropEdge === 'before'
-                                       ? '-left-[2px]'
-                                       : '-right-[2px]'
-                                 }`}
+                              <DropIndicator
+                                 axis="x"
+                                 edge={dropEdge}
+                                 inset="tight"
                               />
                            )}
                            <SiteEmblem
@@ -1065,7 +1159,7 @@ export const TabStrip: React.FC<{
                ref={listContainerRef}
                onDragOver={handleStripExternalDragOver}
                onDrop={handleStripExternalDrop}
-               className="flex flex-1 flex-col overflow-y-auto px-2 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+               className="flex flex-1 flex-col gap-1 overflow-y-auto px-2 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             >
                {regularNodes}
             </div>
@@ -1085,16 +1179,14 @@ export const TabStrip: React.FC<{
                      {translate(zh, 'hud.tab.top_tabs')}
                   </span>
                </button>
-               <button
-                  type="button"
+               <IconButton
                   onClick={() =>
                      hudIpc({ type: 'NEW_TAB', url: 'fynexo://settings' })
                   }
                   title={translate(zh, 'hud.tab.preferences')}
-                  className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-(--r-md) text-(--fnx-muted) transition-colors hover:bg-(--fnx-hover) hover:text-(--fnx-fg)"
                >
-                  <Settings className="h-3.5 w-3.5" />
-               </button>
+                  <Settings className={ICON_CLASS} />
+               </IconButton>
             </div>
          </div>
       );
@@ -1102,26 +1194,38 @@ export const TabStrip: React.FC<{
 
    return (
       <div
-         ref={listContainerRef}
-         onDragOver={handleStripExternalDragOver}
-         onDrop={handleStripExternalDrop}
-         className={`flex h-full min-w-0 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
-            fusedChromeTabs ? 'items-end px-2' : 'items-center gap-1 px-2'
+         data-fnx="tab-strip-root"
+         className={`flex h-full min-w-0 ${
+            inline
+               ? 'max-w-full items-center gap-0.5'
+               : 'flex-1 items-center gap-0.5 pr-2 pl-1.5'
          }`}
          onWheel={handleWheel}
       >
-         {renderedItems}
-         <button
-            type="button"
+         <div
+            ref={listContainerRef}
+            onDragOver={handleStripExternalDragOver}
+            onDrop={handleStripExternalDrop}
+            className={`flex h-full min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
+               inline ? 'items-center gap-1 px-0.5' : 'items-center gap-0.5'
+            }`}
+         >
+            {renderedItems}
+         </div>
+         {showNewTabDivider && (
+            <span
+               aria-hidden="true"
+               className="mx-1 h-3.5 w-px shrink-0 bg-(--fnx-hairline-hover)"
+            />
+         )}
+         <IconButton
+            data-fnx="new-tab-btn"
             onMouseDown={(e) => e.stopPropagation()}
             onClick={() => hudIpc({ type: 'NEW_TAB' })}
             title={translate(zh, 'hud.tab.new_tab_ctrl_t_2')}
-            className={`flex size-7.5 shrink-0 cursor-pointer items-center justify-center rounded-(--r-md) text-(--fnx-muted) transition-colors hover:bg-(--fnx-hover) hover:text-(--fnx-fg) ${
-               fusedChromeTabs ? 'ml-1 mb-1' : ''
-            }`}
          >
-            <Plus className="size-4" />
-         </button>
+            <Plus className={ICON_CLASS} />
+         </IconButton>
       </div>
    );
 };

@@ -22,6 +22,7 @@ import {
    ConfirmButton,
    GroupLabel,
    pickJsonFile,
+   SectionFooterActions,
    SectionHeader,
    SegmentedControl,
    SettingCard,
@@ -166,52 +167,15 @@ export const ShortcutsSection: React.FC = () => {
          <SectionHeader
             title={translate(zh, 'settings.shortcuts.start_page_title')}
             actions={
-               <>
-                  <Button
-                     size="sm"
-                     onClick={() =>
-                        sendIpc({ type: 'NAVIGATE', url: 'fynexo://bookmarks' })
-                     }
-                  >
-                     <ExternalLink className="h-3.5 w-3.5" />
-                     {translate(zh, 'settings.shortcuts.open_bookmarks')}
-                  </Button>
-                  <Button
-                     size="sm"
-                     onClick={() =>
-                        pickJsonFile((json, filename) => {
-                           sendIpc({
-                              type: 'IMPORT_SHORTCUTS_JSON',
-                              json,
-                              filename,
-                              merge: true,
-                           });
-                           showToast(
-                              translate(zh, 'settings.shortcuts.imported_shortcuts'),
-                           );
-                        }, '.json,.html,text/html,application/json')
-                     }
-                  >
-                     <Upload className="h-3.5 w-3.5" />
-                     {translate(zh, 'settings.shortcuts.import')}
-                  </Button>
-                  <Button
-                     size="sm"
-                     onClick={() => sendIpc({ type: 'EXPORT_SHORTCUTS' })}
-                  >
-                     <Download className="h-3.5 w-3.5" />
-                     {translate(zh, 'settings.shortcuts.export')}
-                  </Button>
-                  <ConfirmButton
-                     label={translate(zh, 'settings.shortcuts.reset')}
-                     onConfirm={() => {
-                        sendIpc({ type: 'RESET_SHORTCUTS' });
-                        showToast(
-                           translate(zh, 'settings.shortcuts.reset_shortcuts_to_defaults'),
-                        );
-                     }}
-                  />
-               </>
+               <Button
+                  size="sm"
+                  onClick={() =>
+                     sendIpc({ type: 'NAVIGATE', url: 'fynexo://bookmarks' })
+                  }
+               >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  {translate(zh, 'settings.shortcuts.open_bookmarks')}
+               </Button>
             }
          />
 
@@ -219,12 +183,12 @@ export const ShortcutsSection: React.FC = () => {
             <SettingRow
                label={translate(zh, 'settings.studio.hero_title_grid_columns')}
             >
-               <div className="flex items-center gap-2">
+               <div className="flex flex-wrap items-center gap-2">
                   <Input
                      value={nt.title ?? 'Fynexo'}
                      placeholder="Fynexo"
                      onChange={(e) => patchNewTab({ title: e.target.value })}
-                     className="h-8 w-36 text-[12.5px]"
+                     className="h-8 min-w-0 flex-1 text-[12.5px] sm:w-36 sm:flex-none"
                   />
                   <Select
                      value={String(nt.shortcuts_columns ?? 0)}
@@ -297,7 +261,7 @@ export const ShortcutsSection: React.FC = () => {
                label={translate(zh, 'settings.studio.show_clock_module')}
             >
                <Switch
-                  checked={nt.show_clock !== false}
+                  checked={nt.show_clock === true}
                   onChange={(v) => patchNewTab({ show_clock: v })}
                />
             </SettingRow>
@@ -315,7 +279,7 @@ export const ShortcutsSection: React.FC = () => {
                label={translate(zh, 'settings.shortcuts.show_greeting_module')}
             >
                <Switch
-                  checked={nt.show_greeting !== false}
+                  checked={nt.show_greeting === true}
                   onChange={(v) => patchNewTab({ show_greeting: v })}
                />
             </SettingRow>
@@ -333,8 +297,17 @@ export const ShortcutsSection: React.FC = () => {
                label={translate(zh, 'settings.studio.show_history_module')}
             >
                <Switch
-                  checked={nt.show_history !== false}
+                  checked={nt.show_history === true}
                   onChange={(v) => patchNewTab({ show_history: v })}
+               />
+            </SettingRow>
+
+            <SettingRow
+               label={translate(zh, 'settings.shortcuts.show_bangs_module')}
+            >
+               <Switch
+                  checked={nt.show_bangs === true}
+                  onChange={(v) => patchNewTab({ show_bangs: v })}
                />
             </SettingRow>
 
@@ -524,8 +497,8 @@ export const ShortcutsSection: React.FC = () => {
          <GroupLabel>
             {translate(zh, 'settings.shortcuts.pinned_shortcuts')}
          </GroupLabel>
-         {/* Add form + Bookmarks list (single unified hairline container) */}
-         <div className="divide-y divide-(--fnx-hairline) border-t border-b border-(--fnx-hairline)">
+         {/* Add form + Bookmarks list (unified Obsidian card) */}
+         <div className="divide-y divide-(--fnx-hairline) rounded-[10px] border border-(--fnx-hairline) bg-(--fnx-panel)/88 px-4">
             <div className="space-y-2 py-3.5">
                <Input
                   value={url}
@@ -622,6 +595,69 @@ export const ShortcutsSection: React.FC = () => {
                ))
             )}
          </div>
+
+         <SectionFooterActions
+            rows={[
+               {
+                  id: 'import_export',
+                  label: translate(zh, 'settings.footer.import_export_data'),
+                  hint: translate(zh, 'settings.footer.shortcuts_io_hint'),
+                  actions: (
+                     <>
+                        <Button
+                           size="sm"
+                           onClick={() =>
+                              pickJsonFile((json, filename) => {
+                                 sendIpc({
+                                    type: 'IMPORT_SHORTCUTS_JSON',
+                                    json,
+                                    filename,
+                                    merge: true,
+                                 });
+                                 showToast(
+                                    translate(
+                                       zh,
+                                       'settings.shortcuts.imported_shortcuts',
+                                    ),
+                                 );
+                              }, '.json,.html,text/html,application/json')
+                           }
+                        >
+                           <Upload className="h-3.5 w-3.5" />
+                           {translate(zh, 'settings.shortcuts.import')}
+                        </Button>
+                        <Button
+                           size="sm"
+                           onClick={() => sendIpc({ type: 'EXPORT_SHORTCUTS' })}
+                        >
+                           <Download className="h-3.5 w-3.5" />
+                           {translate(zh, 'settings.shortcuts.export')}
+                        </Button>
+                     </>
+                  ),
+               },
+               {
+                  id: 'reset',
+                  label: translate(zh, 'settings.footer.reset_to_defaults'),
+                  hint: translate(zh, 'settings.footer.shortcuts_reset_hint'),
+                  danger: true,
+                  actions: (
+                     <ConfirmButton
+                        label={translate(zh, 'settings.shortcuts.reset')}
+                        onConfirm={() => {
+                           sendIpc({ type: 'RESET_SHORTCUTS' });
+                           showToast(
+                              translate(
+                                 zh,
+                                 'settings.shortcuts.reset_shortcuts_to_defaults',
+                              ),
+                           );
+                        }}
+                     />
+                  ),
+               },
+            ]}
+         />
       </div>
    );
 };

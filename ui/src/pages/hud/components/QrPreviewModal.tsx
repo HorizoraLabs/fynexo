@@ -4,6 +4,7 @@ import { Button } from '@/components/Primitives';
 import { buildQrSvgPath } from '@/lib/qrcode';
 import { translate } from '@/lib/i18n';
 import { hudIpc, useHud } from '../HudContext';
+import { ModalShell } from '../ui/HudPrimitives';
 
 export const QrPreviewModal: React.FC = () => {
    const { activeTab, zh, lanIp, activeModal, setActiveModal, showToast } =
@@ -50,12 +51,7 @@ export const QrPreviewModal: React.FC = () => {
    const adbCmd = devPort ? `adb reverse tcp:${devPort} tcp:${devPort}` : '';
 
    return (
-      <div
-         data-hud-region="overlay"
-         data-hud-radius="14"
-         onMouseDown={(e) => e.stopPropagation()}
-         className="fnx-anim-modal fixed top-[76px] left-1/2 z-50 w-[min(420px,calc(100vw-32px))] -translate-x-1/2 space-y-3 rounded-(--r-xl) border border-[var(--fnx-border-hover)] bg-(--fnx-panel) p-4 shadow-2xl"
-      >
+      <ModalShell top={76} width="min(420px,calc(100vw-32px))" className="space-y-3">
          <div className="flex items-center justify-between">
             <span className="flex items-center gap-1.5 text-[14px] font-semibold">
                <Smartphone className="h-4 w-4 text-(--fnx-accent)" />
@@ -81,7 +77,7 @@ export const QrPreviewModal: React.FC = () => {
                   onClick={() => setUseLanQr(true)}
                   className={`flex-1 cursor-pointer rounded-(--r-sm) px-2 py-1 font-medium transition-colors ${
                      useLanQr
-                        ? 'bg-(--fnx-accent-bg) text-(--fnx-accent)'
+                        ? 'bg-(--fnx-accent-bg) text-(--fnx-accent-text)'
                         : 'text-(--fnx-muted) hover:text-(--fnx-fg)'
                   }`}
                >
@@ -94,7 +90,7 @@ export const QrPreviewModal: React.FC = () => {
                   onClick={() => setUseLanQr(false)}
                   className={`flex-1 cursor-pointer rounded-(--r-sm) px-2 py-1 font-medium transition-colors ${
                      !useLanQr
-                        ? 'bg-(--fnx-accent-bg) text-(--fnx-accent)'
+                        ? 'bg-(--fnx-accent-bg) text-(--fnx-accent-text)'
                         : 'text-(--fnx-muted) hover:text-(--fnx-fg)'
                   }`}
                >
@@ -192,6 +188,6 @@ export const QrPreviewModal: React.FC = () => {
                {translate(zh, 'hud.overlays.copy_link')}
             </Button>
          </div>
-      </div>
+      </ModalShell>
    );
 };

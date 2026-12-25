@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+#[cfg(any(target_os = "windows", test))]
 fn sanitize_windows_filename(raw: &str) -> String {
     let cleaned: String = raw
         .trim()

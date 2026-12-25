@@ -17,6 +17,42 @@ const PAUSE_MEDIA_JS: &str =
     "document.querySelectorAll('video, audio').forEach(el => { try { el.pause(); } catch(_) {} });";
 
 #[cfg(target_os = "windows")]
+pub(crate) fn resume_windows_webview(webview: &wry::WebView) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
+    use windows::core::{Interface, BOOL};
+    if let Ok(wv3) = webview.webview().cast::<ICoreWebView2_3>() {
+        unsafe {
+            let mut suspended = BOOL::default();
+            if wv3.IsSuspended(&mut suspended).is_ok() && suspended.as_bool() {
+                let _ = wv3.Resume();
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn try_suspend_windows_webview(webview: &wry::WebView) -> bool {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
+    use webview2_com::TrySuspendCompletedHandler;
+    use windows::core::{Interface, BOOL};
+    unsafe {
+        let mut visible = BOOL::default();
+        if webview.controller().IsVisible(&mut visible).is_ok() && visible.as_bool() {
+            return false;
+        }
+        let Ok(wv3) = webview.webview().cast::<ICoreWebView2_3>() else {
+            return false;
+        };
+        let mut already = BOOL::default();
+        if wv3.IsSuspended(&mut already).is_ok() && already.as_bool() {
+            return false;
+        }
+        let handler = TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(())));
+        wv3.TrySuspend(&handler).is_ok()
+    }
+}
+
+#[cfg(target_os = "windows")]
 #[inline]
 fn bring_webview_below_hud(webview: &wry::WebView, hud_wv: Option<&wry::WebView>) {
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -81,7 +117,7 @@ pub struct TabPool {
     mem_level_normal: std::cell::RefCell<HashMap<usize, bool>>,
     idle_webview: Option<TabWebView>,
     visible_tab_id: Option<usize>,
-    secondary_visible_tab_id: Option<usize>,
+    extra_visible_tab_ids: Vec<usize>,
     pending_reveal: Option<(usize, u64)>,
     reveal_gen: u64,
 }
@@ -106,7 +142,7 @@ impl TabPool {
             mem_level_normal: std::cell::RefCell::new(HashMap::new()),
             idle_webview: None,
             visible_tab_id: Some(initial_id),
-            secondary_visible_tab_id: None,
+            extra_visible_tab_ids: Vec::new(),
             pending_reveal: None,
             reveal_gen: 0,
         }
@@ -177,8 +213,12 @@ impl TabPool {
         self.visible_tab_id
     }
 
-    pub fn secondary_visible_id(&self) -> Option<usize> {
-        self.secondary_visible_tab_id
+    pub fn extra_visible_ids(&self) -> &[usize] {
+        &self.extra_visible_tab_ids
+    }
+
+    pub fn is_visible_tab(&self, tid: usize) -> bool {
+        self.visible_tab_id == Some(tid) || self.extra_visible_tab_ids.contains(&tid)
     }
 
     pub fn visible_webview(&self) -> Option<&wry::WebView> {
@@ -230,6 +270,7 @@ impl TabPool {
             if let (Some(pending_tv), Some(vis_wv)) =
                 (self.live_webviews.get(&id), self.visible_webview())
             {
+                resume_windows_webview(&pending_tv.webview);
                 let _ = pending_tv.webview.set_memory_usage_level(MemoryUsageLevel::Normal);
                 sync_webview_bounds_rect(&pending_tv.webview, bounds);
                 place_behind_visible(&pending_tv.webview, vis_wv);
@@ -260,71 +301,104 @@ impl TabPool {
     }
 
     #[cfg(target_os = "windows")]
-    pub fn show_secondary_tab(
+    pub fn show_split_panes(
         &mut self,
-        id: usize,
-        bounds: ContentBounds,
+        panes: &[(usize, ContentBounds)],
+        active_id: usize,
         hud_wv: Option<&wry::WebView>,
+        focus_active: bool,
     ) {
-        if let Some(prev) = self.secondary_visible_tab_id {
-            if prev != id && Some(prev) != self.visible_tab_id {
-                if let Some(prev_tv) = self.live_webviews.get(&prev) {
-                    let _ = prev_tv.webview.set_visible(false);
-                }
+        if panes.is_empty() {
+            self.hide_extra_visible_tabs();
+            return;
+        }
+        let target_ids: Vec<usize> = panes.iter().map(|(id, _)| *id).collect();
+        let primary_id = if target_ids.contains(&active_id) {
+            active_id
+        } else {
+            target_ids[0]
+        };
+        if let Some(pid) = self.pending_reveal_id() {
+            if target_ids.contains(&pid) {
+                self.pending_reveal = None;
+            } else {
+                self.clear_pending();
             }
         }
-        if let Some(tv) = self.live_webviews.get(&id) {
-            let _ = tv.webview.set_memory_usage_level(MemoryUsageLevel::Normal);
-            self.mem_level_normal.borrow_mut().insert(id, true);
-            enable_clip_siblings(&tv.webview);
-            sync_webview_bounds_rect(&tv.webview, bounds);
-            bring_webview_below_hud(&tv.webview, hud_wv);
-            let _ = tv.webview.set_visible(true);
-            self.secondary_visible_tab_id = Some(id);
-            self.last_active_at.insert(id, Instant::now());
-            self.touch_lru(id);
+        let now = Instant::now();
+        for &(tid, bounds) in panes {
+            if let Some(tv) = self.live_webviews.get(&tid) {
+                resume_windows_webview(&tv.webview);
+                let _ = tv.webview.set_memory_usage_level(MemoryUsageLevel::Normal);
+                self.mem_level_normal.borrow_mut().insert(tid, true);
+                enable_clip_siblings(&tv.webview);
+                sync_webview_bounds_rect(&tv.webview, bounds);
+                bring_webview_below_hud(&tv.webview, hud_wv);
+                let _ = tv.webview.set_visible(true);
+            }
+        }
+        for (&other_id, other_tv) in &self.live_webviews {
+            if !target_ids.contains(&other_id) {
+                let _ = other_tv.webview.set_visible(false);
+            }
+        }
+        self.visible_tab_id = Some(primary_id);
+        self.extra_visible_tab_ids = target_ids
+            .iter()
+            .copied()
+            .filter(|&id| id != primary_id)
+            .collect();
+        for &tid in &target_ids {
+            self.last_active_at.insert(tid, now);
+            self.touch_lru(tid);
+        }
+        if focus_active {
+            if let Some(tv) = self.live_webviews.get(&primary_id) {
+                let _ = tv.webview.focus();
+            }
         }
     }
 
     #[cfg(target_os = "windows")]
-    pub fn hide_secondary_tab(&mut self) {
-        if let Some(prev) = self.secondary_visible_tab_id.take() {
-            if Some(prev) != self.visible_tab_id {
-                if let Some(prev_tv) = self.live_webviews.get(&prev) {
-                    let _ = prev_tv.webview.set_visible(false);
+    pub fn hide_extra_visible_tabs(&mut self) {
+        let extras = std::mem::take(&mut self.extra_visible_tab_ids);
+        for tid in extras {
+            if Some(tid) != self.visible_tab_id {
+                if let Some(tv) = self.live_webviews.get(&tid) {
+                    let _ = tv.webview.set_visible(false);
                 }
             }
         }
     }
 
     #[cfg(target_os = "windows")]
-    pub fn resize_split(&self, left_bounds: ContentBounds, right_bounds: ContentBounds) {
-        if let Some(vis) = self.visible_webview() {
-            sync_webview_bounds_rect(vis, left_bounds);
-        }
-        if let Some(pending_id) = self.pending_reveal_id() {
-            if Some(pending_id) != self.visible_tab_id {
-                if let Some(ptv) = self.live_webviews.get(&pending_id) {
-                    sync_webview_bounds_rect(&ptv.webview, left_bounds);
-                }
-            }
-        }
-        if let Some(sid) = self.secondary_visible_tab_id {
-            if Some(sid) != self.visible_tab_id {
-                if let Some(sec_tv) = self.live_webviews.get(&sid) {
-                    sync_webview_bounds_rect(&sec_tv.webview, right_bounds);
-                }
+    pub fn resize_split_panes(&self, panes: &[(usize, ContentBounds)]) {
+        for &(tid, bounds) in panes {
+            if let Some(tv) = self.live_webviews.get(&tid) {
+                sync_webview_bounds_rect(&tv.webview, bounds);
             }
         }
     }
 
     #[cfg(target_os = "windows")]
-    pub fn secondary_visible_webview(&self) -> Option<&wry::WebView> {
-        let sid = self.secondary_visible_tab_id?;
-        if Some(sid) == self.visible_tab_id {
-            return None;
+    pub fn restore_visible_webviews(&self) {
+        let mut ids: Vec<usize> = Vec::with_capacity(1 + self.extra_visible_tab_ids.len());
+        if let Some(vid) = self.visible_tab_id {
+            ids.push(vid);
         }
-        self.live_webviews.get(&sid).map(|tv| &tv.webview)
+        for &eid in &self.extra_visible_tab_ids {
+            if !ids.contains(&eid) {
+                ids.push(eid);
+            }
+        }
+        let mut cache = self.mem_level_normal.borrow_mut();
+        for tid in ids {
+            if let Some(tv) = self.live_webviews.get(&tid) {
+                resume_windows_webview(&tv.webview);
+                let _ = tv.webview.set_memory_usage_level(MemoryUsageLevel::Normal);
+                cache.insert(tid, true);
+            }
+        }
     }
 
     pub fn notify_parent_moved(&self) {
@@ -335,7 +409,7 @@ impl TabPool {
                     let _ = vis.controller().NotifyParentWindowPositionChanged();
                 }
             }
-            if let Some(sid) = self.secondary_visible_tab_id {
+            for &sid in &self.extra_visible_tab_ids {
                 if Some(sid) != self.visible_tab_id {
                     if let Some(sec_tv) = self.live_webviews.get(&sid) {
                         unsafe {
@@ -374,8 +448,15 @@ impl TabPool {
         if tv.is_incognito || tv.is_container {
             return None;
         }
+        #[cfg(target_os = "windows")]
+        resume_windows_webview(&tv.webview);
         tv.bound_tab_id.store(new_tab_id, Ordering::Release);
         Some(tv)
+    }
+
+    /// Drops the cached `about:blank` controller to immediately reclaim its RAM when idle or minimized.
+    pub fn release_idle_webview(&mut self) -> bool {
+        self.idle_webview.take().is_some()
     }
 
     /// Android `wry` owns a single `RustWebView` per `WryActivity` (creating another replaces
@@ -428,6 +509,8 @@ impl TabPool {
 
     pub fn unpark_active(&self, id: usize, bridge_tok_js: &str) {
         if let Some(tv) = self.live_webviews.get(&id) {
+            #[cfg(target_os = "windows")]
+            resume_windows_webview(&tv.webview);
             let script = format!(
                 "window.__fnx_set_background__ && window.__fnx_set_background__(false, {}); window.__fynexo_finish_progress__ && window.__fynexo_finish_progress__(true, {});",
                 bridge_tok_js, bridge_tok_js
@@ -458,6 +541,7 @@ impl TabPool {
             #[cfg(target_os = "windows")]
             {
                 use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
+                resume_windows_webview(&next_tv.webview);
                 let _ = next_tv.webview.set_memory_usage_level(MemoryUsageLevel::Normal);
                 self.mem_level_normal.borrow_mut().insert(id, true);
                 enable_clip_siblings(&next_tv.webview);
@@ -485,9 +569,8 @@ impl TabPool {
             bridge_tok_js
         );
         let prev_id_opt = self.visible_tab_id;
-        let sec_id_opt = self.secondary_visible_tab_id;
         for (&other_id, other_tv) in &self.live_webviews {
-            if other_id != id && Some(other_id) != sec_id_opt {
+            if other_id != id && !self.extra_visible_tab_ids.contains(&other_id) {
                 if prev_id_opt == Some(other_id) {
                     let _ = other_tv.webview.evaluate_script(&clear_script);
                 }
@@ -504,6 +587,8 @@ impl TabPool {
     }
 
     fn recycle_or_drop(&mut self, tv: TabWebView) {
+        #[cfg(target_os = "windows")]
+        resume_windows_webview(&tv.webview);
         let _ = tv.webview.evaluate_script(PAUSE_MEDIA_JS);
         tv.bound_tab_id.store(0, Ordering::Release);
         let _ = tv.webview.set_visible(false);
@@ -534,7 +619,7 @@ impl TabPool {
         #[cfg(not(target_os = "android"))]
         {
         let visible_id = self.visible_tab_id;
-        let secondary_id = self.secondary_visible_tab_id;
+        let extra_visible = self.extra_visible_tab_ids.clone();
         let pending_id = self.pending_reveal_id();
         let is_bg = |tid: usize| {
             protected_ids.contains(&tid) || tabs.iter().any(|t| t.id == tid && t.background_play)
@@ -553,7 +638,7 @@ impl TabPool {
                 self.live_webviews.contains_key(&tid)
                     && tid != active_id
                     && visible_id != Some(tid)
-                    && secondary_id != Some(tid)
+                    && !extra_visible.contains(&tid)
                     && pending_id != Some(tid)
                     && !is_bg(tid)
             });
@@ -599,7 +684,6 @@ impl TabPool {
         }
         let now = Instant::now();
         let visible_id = self.visible_tab_id;
-        let secondary_id = self.secondary_visible_tab_id;
         let pending_id = self.pending_reveal_id();
         let victims: Vec<usize> = self
             .live_webviews
@@ -608,7 +692,7 @@ impl TabPool {
             .filter(|&tid| {
                 if tid == active_id
                     || visible_id == Some(tid)
-                    || secondary_id == Some(tid)
+                    || self.extra_visible_tab_ids.contains(&tid)
                     || pending_id == Some(tid)
                     || protected_ids.contains(&tid)
                 {
@@ -665,9 +749,7 @@ impl TabPool {
             if self.visible_tab_id == Some(tid) {
                 self.visible_tab_id = None;
             }
-            if self.secondary_visible_tab_id == Some(tid) {
-                self.secondary_visible_tab_id = None;
-            }
+            self.extra_visible_tab_ids.retain(|&x| x != tid);
             if self.pending_reveal_id() == Some(tid) {
                 self.pending_reveal = None;
             }
@@ -688,6 +770,7 @@ impl TabPool {
             if !efficiency_mode {
                 let mut cache = self.mem_level_normal.borrow_mut();
                 for (&tid, tv) in &self.live_webviews {
+                    resume_windows_webview(&tv.webview);
                     if cache.get(&tid).copied() != Some(true) {
                         let _ = tv.webview.set_memory_usage_level(MemoryUsageLevel::Normal);
                         cache.insert(tid, true);
@@ -705,7 +788,7 @@ impl TabPool {
                     hot_ids.push(vid);
                 }
             }
-            if let Some(sid) = self.secondary_visible_tab_id {
+            for &sid in &self.extra_visible_tab_ids {
                 if !hot_ids.contains(&sid) && self.live_webviews.contains_key(&sid) {
                     hot_ids.push(sid);
                 }
@@ -743,6 +826,68 @@ impl TabPool {
         }
     }
 
+    /// Suspends hidden background tabs via native WebView2 `ICoreWebView2_3::TrySuspend` so their
+    /// JS timers and renderer working set shrink dramatically without losing DOM state; tabs are
+    /// resumed seamlessly on reveal. Never suspends active, visible, split, loading, audio, or
+    /// background-play/auto-reload tabs.
+    pub fn suspend_quiet_background_tabs(
+        &self,
+        tabs: &[TabItem],
+        active_id: usize,
+        min_idle: Duration,
+        protected_ids: &std::collections::HashSet<usize>,
+        loading_ids: &std::collections::HashSet<usize>,
+    ) -> usize {
+        #[cfg(target_os = "windows")]
+        {
+            let now = Instant::now();
+            let visible_id = self.visible_tab_id;
+            let pending_id = self.pending_reveal_id();
+            let cache = self.mem_level_normal.borrow();
+            let mut count = 0usize;
+            for (&tid, tv) in &self.live_webviews {
+                if tid == active_id
+                    || visible_id == Some(tid)
+                    || self.extra_visible_tab_ids.contains(&tid)
+                    || pending_id == Some(tid)
+                    || protected_ids.contains(&tid)
+                    || loading_ids.contains(&tid)
+                {
+                    continue;
+                }
+                // Respect the user's hot-tier budget (only freeze tabs already cooled to Low tier).
+                if cache.get(&tid).copied() == Some(true) {
+                    continue;
+                }
+                if tabs
+                    .iter()
+                    .any(|t| t.id == tid && (t.background_play || t.playing_audio))
+                {
+                    continue;
+                }
+                if !min_idle.is_zero() {
+                    let idle_enough = self
+                        .last_active_at
+                        .get(&tid)
+                        .map(|t| now.duration_since(*t) >= min_idle)
+                        .unwrap_or(false);
+                    if !idle_enough {
+                        continue;
+                    }
+                }
+                if try_suspend_windows_webview(&tv.webview) {
+                    count += 1;
+                }
+            }
+            count
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = (tabs, active_id, min_idle, protected_ids, loading_ids);
+            0
+        }
+    }
+
     pub fn prune_closed_tabs(&mut self, tabs: &[TabItem]) {
         #[cfg(target_os = "android")]
         {
@@ -768,9 +913,7 @@ impl TabPool {
             if self.visible_tab_id == Some(tid) {
                 self.visible_tab_id = None;
             }
-            if self.secondary_visible_tab_id == Some(tid) {
-                self.secondary_visible_tab_id = None;
-            }
+            self.extra_visible_tab_ids.retain(|&x| x != tid);
             if self.pending_reveal_id() == Some(tid) {
                 self.pending_reveal = None;
             }
@@ -790,7 +933,7 @@ impl TabPool {
         #[cfg(not(target_os = "android"))]
         {
         self.visible_tab_id = None;
-        self.secondary_visible_tab_id = None;
+        self.extra_visible_tab_ids.clear();
         self.pending_reveal = None;
         self.lru_order.clear();
         self.last_active_at.clear();
@@ -809,7 +952,7 @@ impl TabPool {
 
     pub fn clear_all(&mut self) {
         self.visible_tab_id = None;
-        self.secondary_visible_tab_id = None;
+        self.extra_visible_tab_ids.clear();
         self.pending_reveal = None;
         self.lru_order.clear();
         self.last_active_at.clear();
@@ -835,9 +978,7 @@ impl TabPool {
         if self.visible_tab_id == Some(tab_id) {
             self.visible_tab_id = None;
         }
-        if self.secondary_visible_tab_id == Some(tab_id) {
-            self.secondary_visible_tab_id = None;
-        }
+        self.extra_visible_tab_ids.retain(|&x| x != tab_id);
         if self.pending_reveal_id() == Some(tab_id) {
             self.pending_reveal = None;
         }

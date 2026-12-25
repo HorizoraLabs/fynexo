@@ -10,6 +10,7 @@ import {
 import type { ModeProfile } from '@/lib/types';
 import {
    ConfirmButton,
+   SectionFooterActions,
    SectionHeader,
    SegmentedControl,
    SettingCard,
@@ -198,25 +199,10 @@ export const ModesSection: React.FC = () => {
          <SectionHeader
             title={translate(zh, 'settings.modes.contextual_modes')}
             actions={
-               <>
-                  <ConfirmButton
-                     label={translate(zh, 'settings.modes.reset_defaults')}
-                     onConfirm={() => {
-                        updateConfig(
-                           {
-                              active_mode: 'auto',
-                              mode_profiles: DEFAULT_MODES,
-                           },
-                           translate(zh, 'settings.modes.reset_mode_profiles'),
-                        );
-                        setSelectedId(DEFAULT_MODES[0].id);
-                     }}
-                  />
-                  <Button size="sm" variant="primary" onClick={addProfile}>
-                     <Plus className="h-3.5 w-3.5" />
-                     {translate(zh, 'settings.modes.new_mode')}
-                  </Button>
-               </>
+               <Button size="sm" variant="primary" onClick={addProfile}>
+                  <Plus className="h-3.5 w-3.5" />
+                  {translate(zh, 'settings.modes.new_mode')}
+               </Button>
             }
          />
 
@@ -386,7 +372,7 @@ export const ModesSection: React.FC = () => {
                   />
                </div>
 
-               <div className="divide-y divide-(--fnx-hairline) border-t border-b border-(--fnx-hairline)">
+               <div className="divide-y divide-(--fnx-hairline) rounded-[10px] border border-(--fnx-hairline) bg-(--fnx-panel)/88 px-4">
                   {toggleFlags.map((flag) => (
                      <div
                         key={flag.key}
@@ -406,6 +392,35 @@ export const ModesSection: React.FC = () => {
                </div>
             </div>
          )}
+
+         <SectionFooterActions
+            rows={[
+               {
+                  id: 'reset',
+                  label: translate(zh, 'settings.footer.reset_to_defaults'),
+                  hint: translate(zh, 'settings.footer.modes_reset_hint'),
+                  danger: true,
+                  actions: (
+                     <ConfirmButton
+                        label={translate(zh, 'settings.modes.reset_defaults')}
+                        onConfirm={() => {
+                           updateConfig(
+                              {
+                                 active_mode: 'auto',
+                                 mode_profiles: DEFAULT_MODES,
+                              },
+                              translate(
+                                 zh,
+                                 'settings.modes.reset_mode_profiles',
+                              ),
+                           );
+                           setSelectedId(DEFAULT_MODES[0].id);
+                        }}
+                     />
+                  ),
+               },
+            ]}
+         />
       </div>
    );
 };

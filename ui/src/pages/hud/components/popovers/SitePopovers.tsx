@@ -10,20 +10,28 @@ import {
    PictureInPicture2,
    Play,
    Repeat,
-   RotateCcw,
    RotateCw,
    Shield,
+   ShieldAlert,
    Trash2,
    Volume2,
    VolumeX,
-   X,
+   Zap,
 } from 'lucide-react';
 import { Button, Switch } from '@/components/Primitives';
 import { SiteEmblem } from '@/components/SiteEmblem';
 import { formatHost, isLocalDevHost, resolveSiteOverrideKey } from '@/lib/ipc';
 import { translate } from '@/lib/i18n';
 import { hudIpc, resolveEffectiveZoom, useHud } from '../../HudContext';
-import { MenuRow, PopoverShell } from './PopoverShared';
+import {
+   clampPopoverLeft,
+   clampPopoverRight,
+   MenuDivider,
+   MenuRow,
+   PopoverHeader,
+   PopoverKbd,
+   PopoverShell,
+} from './PopoverShared';
 
 export const SitePopovers: React.FC<{
    vAnchor: React.CSSProperties;
@@ -39,6 +47,7 @@ export const SitePopovers: React.FC<{
       tlsCert,
       activePopover,
       setActivePopover,
+      folderAnchorX,
       popoverAnchorRight,
       showToast,
    } = useHud();
@@ -77,26 +86,33 @@ export const SitePopovers: React.FC<{
          {/* 2. Adblock Shield Popover */}
          {activePopover === 'shield' && (
             <PopoverShell
-               style={{ ...vAnchor, right: 44 }}
+               style={{
+                  ...vAnchor,
+                  left: clampPopoverRight(popoverAnchorRight, 310, 44),
+               }}
                className="w-[310px] space-y-3 p-3.5"
             >
-               <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                     <Shield className="h-4 w-4 text-(--fnx-accent)" />
-                     <span className="text-[13.5px] font-semibold">
-                        {translate(zh, 'hud.popovers.adblock_shield')}
-                     </span>
-                  </div>
-                  <Switch
-                     checked={config.adblock !== false}
-                     onChange={(v) =>
-                        hudIpc({ type: 'PATCH_HUD_PREFS', adblock: v })
-                     }
-                  />
-               </div>
+               <PopoverHeader
+                  icon={<Shield className="h-4 w-4 text-(--fnx-accent)" />}
+                  title={translate(zh, 'hud.popovers.adblock_shield')}
+                  right={
+                     <Switch
+                        checked={config.adblock !== false}
+                        onChange={(v) => {
+                           hudIpc({ type: 'PATCH_HUD_PREFS', adblock: v });
+                           if (!isInternal) {
+                              hudIpc({
+                                 type: 'HARD_RELOAD',
+                                 clear_site_data: false,
+                              });
+                           }
+                        }}
+                     />
+                  }
+               />
 
                {!isInternal && curHost && (
-                  <div className="flex items-center justify-between rounded-(--r-md) border border-(--fnx-border) bg-(--fnx-surface) px-2.5 py-2 text-xs">
+                  <div className="flex items-center justify-between gap-2 rounded-[8px] border border-(--fnx-hairline) bg-(--fnx-bg)/85 px-2.5 py-2 text-xs">
                      <span className="truncate font-mono text-(--fnx-fg)">
                         {curHost}
                      </span>
@@ -129,7 +145,7 @@ export const SitePopovers: React.FC<{
                      <span className="font-mono">{blockedItems.length}</span>
                   </div>
                   {blockedItems.length === 0 ? (
-                     <div className="rounded-(--r-md) bg-(--fnx-surface) px-2.5 py-2 text-[11.5px] text-(--fnx-muted)">
+                     <div className="rounded-[8px] border border-(--fnx-hairline) bg-(--fnx-bg)/75 px-2.5 py-2 text-[11.5px] text-(--fnx-muted)">
                         {translate(
                            zh,
                            'hud.popovers.no_trackers_blocked_on_this_page_yet',
@@ -140,7 +156,7 @@ export const SitePopovers: React.FC<{
                         {blockedItems.map((it) => (
                            <div
                               key={it.host}
-                              className="flex items-center justify-between gap-2 rounded bg-(--fnx-surface) px-2 py-1 font-mono text-[11px]"
+                              className="flex items-center justify-between gap-2 rounded-[7px] border border-(--fnx-hairline) bg-(--fnx-bg)/85 px-2.5 py-1.5 font-mono text-[11px]"
                            >
                               <span className="truncate text-(--fnx-secondary)">
                                  {it.host}
@@ -207,15 +223,27 @@ export const SitePopovers: React.FC<{
          {/* 3. Site Info Popover */}
          {activePopover === 'site_info' && (
             <PopoverShell
-               style={{ ...vAnchor, left: 110 }}
+               style={{
+                  ...vAnchor,
+                  left: clampPopoverLeft(folderAnchorX, 304),
+               }}
                className="w-76 space-y-3 p-3.5"
             >
-               <div>
-                  <div className="truncate text-[13.5px] font-semibold">
-                     {isInternal ? 'Fynexo Internal' : curHost || curUrl}
-                  </div>
-                  <div className="text-[11.5px] text-(--fnx-muted)">
-                     {isInternal
+               <PopoverHeader
+                  icon={
+                     <Lock
+                        className={`size-4 ${
+                           isInternal
+                              ? 'text-(--fnx-accent)'
+                              : curUrl.startsWith('https://')
+                                ? 'text-(--fnx-success)'
+                                : 'text-(--fnx-muted)'
+                        }`}
+                     />
+                  }
+                  title={isInternal ? 'Fynexo Internal' : curHost || curUrl}
+                  subtitle={
+                     isInternal
                         ? translate(zh, 'hud.popovers.protected_internal_page')
                         : curUrl.startsWith('https://')
                           ? translate(
@@ -225,9 +253,9 @@ export const SitePopovers: React.FC<{
                           : translate(
                                zh,
                                'hud.popovers.connection_is_not_secure_http',
-                            )}
-                  </div>
-               </div>
+                            )
+                  }
+               />
 
                {!isInternal && (
                   <>
@@ -235,11 +263,11 @@ export const SitePopovers: React.FC<{
                         <div className="space-y-1.5 border-t border-(--fnx-border) pt-2.5">
                            <div className="flex items-center justify-between text-[12px]">
                               <span className="flex items-center gap-1.5 font-medium text-(--fnx-secondary)">
-                                 <Lock className="size-3 text-[#34d399]" />
+                                 <Lock className="size-3 text-(--fnx-success)" />
                                  {translate(zh, 'hud.popovers.tls_certificate')}
                               </span>
                               {tlsCert && tlsCert.url === curUrl && tlsCert.ok && (
-                                 <span className="rounded bg-[#34d399]/15 px-1.5 py-0.5 font-mono text-[10px] text-[#34d399]">
+                                 <span className="rounded bg-(--fnx-success)/15 px-1.5 py-0.5 font-mono text-[10px] text-(--fnx-success)">
                                     {tlsCert.key_bits > 0
                                        ? `${tlsCert.key_bits}-bit`
                                        : 'TLS'}
@@ -258,7 +286,7 @@ export const SitePopovers: React.FC<{
                                  {tlsCert.error}
                               </div>
                            ) : (
-                              <div className="space-y-1 rounded-(--r-md) border border-(--fnx-border) bg-(--fnx-surface)/70 p-2 text-[11px]">
+                              <div className="space-y-1 rounded-[8px] border border-(--fnx-hairline) bg-(--fnx-bg)/85 p-2.5 text-[11px]">
                                  <div className="flex justify-between gap-2">
                                     <span className="shrink-0 text-(--fnx-muted)">
                                        {translate(zh, 'hud.popovers.cert_subject')}
@@ -454,14 +482,17 @@ export const SitePopovers: React.FC<{
             </PopoverShell>
          )}
 
-         {/* 3.4. Reload / Hard Reload / Empty Cache Menu */}
+         {/* 3.4. Reload / Hard Reload / Empty Cache / Clear Site Data Menu */}
          {activePopover === 'reload_menu' && (
             <PopoverShell
-               style={{ ...vAnchor, left: 74 }}
-               className="w-64 space-y-0.5 p-1.5"
+               style={{
+                  ...vAnchor,
+                  left: clampPopoverLeft(folderAnchorX, 260),
+               }}
+               className="w-[260px] p-1.5"
             >
                <MenuRow
-                  icon={<RotateCw className="size-3" />}
+                  icon={<RotateCw className="size-3.5" />}
                   label={translate(zh, 'hud.popovers.normal_reload')}
                   shortcut="Ctrl+R"
                   onClick={() => {
@@ -470,20 +501,33 @@ export const SitePopovers: React.FC<{
                   }}
                />
                <MenuRow
-                  icon={<RotateCcw className="size-3" />}
-                  label={translate(zh, 'hud.popovers.hard_reload')}
+                  icon={<Zap className="size-3.5" />}
+                  label={translate(zh, 'hud.popovers.hard_reload_short')}
                   shortcut="Ctrl+Shift+R"
                   onClick={() => {
                      hudIpc({ type: 'HARD_RELOAD', clear_site_data: false });
                      close();
                   }}
                />
-               <div className="my-1 border-t border-(--fnx-border)" />
                <MenuRow
-                  icon={<Trash2 className="size-3" />}
-                  label={translate(zh, 'hud.popovers.empty_cache_hard_reload')}
+                  icon={<Trash2 className="size-3.5" />}
+                  label={translate(zh, 'hud.popovers.empty_cache_reload')}
                   onClick={() => {
                      hudIpc({ type: 'HARD_RELOAD', clear_site_data: true });
+                     close();
+                  }}
+               />
+               <MenuDivider />
+               <MenuRow
+                  icon={<ShieldAlert className="size-3.5" />}
+                  label={translate(zh, 'hud.popovers.clear_site_data')}
+                  disabled={isInternal}
+                  onClick={() => {
+                     hudIpc({ type: 'CLEAR_ORIGIN_COOKIES', uri: curUrl });
+                     hudIpc({ type: 'HARD_RELOAD', clear_site_data: true });
+                     showToast(
+                        translate(zh, 'hud.popovers.cleared_site_cookies'),
+                     );
                      close();
                   }}
                />
@@ -517,7 +561,10 @@ export const SitePopovers: React.FC<{
                }
                return (
                   <PopoverShell
-                     style={{ ...vAnchor, left: isBack ? 10 : 42 }}
+                     style={{
+                        ...vAnchor,
+                        left: clampPopoverLeft(folderAnchorX, 288),
+                     }}
                      className="w-72 space-y-0.5 p-1.5"
                   >
                      <div className="flex items-center justify-between px-2 py-1 text-[11px] font-semibold text-(--fnx-muted)">
@@ -611,19 +658,22 @@ export const SitePopovers: React.FC<{
                        : [];
                return (
                   <PopoverShell
-                     style={{ ...vAnchor, right: 36 }}
-                     className="w-80 space-y-2.5 p-3"
+                     style={{
+                        ...vAnchor,
+                        left: clampPopoverRight(popoverAnchorRight, 320, 36),
+                     }}
+                     className="w-80 space-y-3 p-3.5"
                   >
-                     <div className="flex items-center justify-between">
-                        <span className="text-[13px] font-semibold">
-                           {translate(zh, 'hud.popovers.media_controls_title')}
-                        </span>
-                        <span className="text-[11px] text-(--fnx-muted)">
-                           {listToShow.length}
-                        </span>
-                     </div>
+                     <PopoverHeader
+                        icon={<Volume2 className="size-4 text-(--fnx-fg)" />}
+                        title={translate(
+                           zh,
+                           'hud.popovers.media_controls_title',
+                        )}
+                        right={<PopoverKbd>{listToShow.length}</PopoverKbd>}
+                     />
                      {listToShow.length === 0 ? (
-                        <div className="py-5 text-center text-[12px] text-(--fnx-muted)">
+                        <div className="rounded-[8px] border border-(--fnx-hairline) bg-(--fnx-bg)/75 py-5 text-center text-[12px] text-(--fnx-muted)">
                            {translate(zh, 'hud.popovers.no_active_media')}
                         </div>
                      ) : (
@@ -631,7 +681,7 @@ export const SitePopovers: React.FC<{
                            {listToShow.map((t) => (
                               <div
                                  key={t.id}
-                                 className="space-y-2 rounded-(--r-md) border border-(--fnx-border) bg-(--fnx-surface)/70 p-2.5"
+                                 className="space-y-2 rounded-[8px] border border-(--fnx-hairline) bg-(--fnx-bg)/85 p-2.5"
                               >
                                  <div className="flex items-center gap-2">
                                     <SiteEmblem
@@ -780,38 +830,20 @@ export const SitePopovers: React.FC<{
             <PopoverShell
                style={{
                   ...vAnchor,
-                  left: Math.max(
-                     8,
-                     Math.min(
-                        window.innerWidth - 248,
-                        popoverAnchorRight > 0
-                           ? popoverAnchorRight - 240
-                           : window.innerWidth - 388,
-                     ),
-                  ),
+                  left: clampPopoverRight(popoverAnchorRight, 248, 148),
                }}
-               className="w-60 space-y-2.5 p-3"
+               className="w-[248px] space-y-3 p-3.5"
             >
-               <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                     <div className="truncate text-[12.5px] font-semibold text-(--fnx-fg)">
-                        {zoomInfo.host || translate(zh, 'hud.zoom.default_zoom')}
-                     </div>
-                     <div className="text-[10.5px] text-(--fnx-muted)">
-                        {zoomInfo.host
-                           ? translate(zh, 'hud.zoom.saved_per_site')
-                           : translate(zh, 'hud.zoom.global_default')}
-                     </div>
-                  </div>
-                  <button
-                     type="button"
-                     onClick={close}
-                     className="cursor-pointer text-(--fnx-muted) hover:text-(--fnx-fg)"
-                  >
-                     <X className="size-3.5" />
-                  </button>
-               </div>
-               <div className="flex items-center justify-between gap-2 rounded-(--r-md) border border-(--fnx-hairline) bg-(--fnx-surface) px-2 py-1.5">
+               <PopoverHeader
+                  title={zoomInfo.host || translate(zh, 'hud.zoom.default_zoom')}
+                  subtitle={
+                     zoomInfo.host
+                        ? translate(zh, 'hud.zoom.saved_per_site')
+                        : translate(zh, 'hud.zoom.global_default')
+                  }
+                  right={<PopoverKbd>Ctrl±</PopoverKbd>}
+               />
+               <div className="flex items-center justify-between gap-2 rounded-[8px] border border-(--fnx-hairline) bg-(--fnx-bg)/85 px-2.5 py-2">
                   <div className="flex items-center gap-1.5">
                      <Button
                         size="sm"

@@ -69,9 +69,9 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 pb-[calc(var(--fnx-host-bottom-offset,54px)+16px)] backdrop-blur-sm"
     >
-      <div className="flex w-full max-w-[460px] flex-col gap-4 rounded-[var(--r-xl)] border border-[var(--nt-hairline-hover)] bg-[var(--nt-surface)] p-6 shadow-2xl">
+      <div className="flex max-h-[calc(100dvh-var(--fnx-host-bottom-offset,54px)-32px)] w-full max-w-[460px] flex-col gap-4 overflow-y-auto rounded-[var(--r-xl)] border border-[var(--nt-hairline-hover)] bg-[var(--nt-surface)] p-5 shadow-2xl sm:p-6">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-[var(--t-xs)] font-medium text-[var(--nt-dim)]">
             <span className="h-2 w-2 rounded-full bg-[var(--nt-accent)]" />
@@ -98,15 +98,23 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
             {step === 0
               ? (translate(zh, 'newtab.onboardingmodal.welcome_to_fynexo'))
               : step === 1
-                ? (translate(zh, 'newtab.onboardingmodal.privacy_data_import'))
-                : (translate(zh, 'newtab.onboardingmodal.search_power_shortcuts'))}
+                ? isMobile
+                  ? zh ? '隐私与防护' : 'Privacy & Protection'
+                  : (translate(zh, 'newtab.onboardingmodal.privacy_data_import'))
+                : isMobile
+                  ? zh ? '默认搜索引擎' : 'Default Search Engine'
+                  : (translate(zh, 'newtab.onboardingmodal.search_power_shortcuts'))}
           </h2>
           <p className="mt-1 text-[var(--t-xs)] text-[var(--nt-dim)]">
             {step === 0
               ? (translate(zh, 'newtab.onboardingmodal.tailor_your_language_and_theme_palette_cha'))
               : step === 1
-                ? (translate(zh, 'newtab.onboardingmodal.smart_history_privacy_is_built_in_plus_one'))
-                : (translate(zh, 'newtab.onboardingmodal.pick_your_default_search_engine_and_three'))}
+                ? isMobile
+                  ? zh ? '内置智能历史隐私过滤与默认广告拦截，随时可在设置中调整。' : 'Smart history privacy filtering and ad-blocking are built in and customizable anytime.'
+                  : (translate(zh, 'newtab.onboardingmodal.smart_history_privacy_is_built_in_plus_one'))
+                : isMobile
+                  ? zh ? '选择你常用的默认搜索引擎，开始高效浏览。' : 'Pick your default search engine to get started.'
+                  : (translate(zh, 'newtab.onboardingmodal.pick_your_default_search_engine_and_three'))}
           </p>
         </div>
 

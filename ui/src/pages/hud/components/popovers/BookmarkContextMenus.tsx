@@ -20,6 +20,7 @@ import { SiteEmblem } from '@/components/SiteEmblem';
 import { formatHost } from '@/lib/ipc';
 import { translate } from '@/lib/i18n';
 import { hudIpc, useHud } from '../../HudContext';
+import { HUD_Z } from '../../ui/shellMetrics';
 import { MenuRow, PopoverShell } from './PopoverShared';
 
 export const BookmarkContextMenus: React.FC = () => {
@@ -335,9 +336,9 @@ export const BookmarkContextMenus: React.FC = () => {
          {bmModal && (
             <div
                data-hud-region="overlay"
-               data-hud-radius="14"
                onMouseDown={(e) => e.stopPropagation()}
-               className="fnx-anim-pop fixed top-1/2 left-1/2 z-50 w-[390px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 rounded-(--r-lg) border border-(--fnx-hairline-hover) bg-(--fnx-panel) p-4 text-(--fnx-fg) shadow-2xl"
+               style={{ zIndex: HUD_Z.modal }}
+               className="fnx-anim-modal fixed top-1/2 left-1/2 w-[390px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 rounded-(--r-lg) border border-(--fnx-hairline-hover) bg-(--fnx-panel) p-4 text-(--fnx-fg) shadow-[0_24px_64px_rgba(0,0,0,0.68),0_0_0_1px_rgba(255,255,255,0.04)]"
             >
                {(bmModal.kind === 'edit' || bmModal.kind === 'add') && (
                   <>

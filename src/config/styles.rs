@@ -9,7 +9,7 @@ use super::base::{
 };
 
 const UI_DEFAULTS_JSON: &str = include_str!("../../ui/src/lib/defaults.json");
-const CURRENT_STYLES_SCHEMA_VERSION: u32 = 2;
+const CURRENT_STYLES_SCHEMA_VERSION: u32 = 5;
 
 #[derive(Deserialize, Clone, Debug)]
 pub struct UiTopbarDefaults {
@@ -624,12 +624,14 @@ pub struct NewtabStyles {
     pub subtitle: String,
     pub show_clock: bool,
     pub use_24h_clock: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub show_greeting: bool,
     pub show_shortcuts: bool,
     /// `0` = responsive auto-fit grid; `2..=6` = fixed column count on desktop
     pub shortcuts_columns: u8,
     pub show_history: bool,
+    #[serde(default)]
+    pub show_bangs: bool,
     #[serde(default)]
     pub background_image: String,
     #[serde(default = "default_nt_bg_dim")]
@@ -656,12 +658,13 @@ impl Default for NewtabStyles {
         Self {
             title: "Fynexo".to_string(),
             subtitle: "Modular studio browser · Deeply customizable UI & workflows".to_string(),
-            show_clock: true,
+            show_clock: false,
             use_24h_clock: true,
-            show_greeting: true,
+            show_greeting: false,
             show_shortcuts: true,
             shortcuts_columns: 0,
-            show_history: true,
+            show_history: false,
+            show_bangs: false,
             background_image: String::new(),
             background_dim: default_nt_bg_dim(),
             background_blur: 0,
@@ -817,7 +820,7 @@ impl ComponentStyles {
                     let mut migrated = false;
                     // One-time v2 migration: convert untouched legacy default dimension strings to ""
                     // so they automatically track `ui/src/lib/defaults.json` on future edits.
-                    if styles.schema_version < CURRENT_STYLES_SCHEMA_VERSION {
+                    if styles.schema_version < 2 {
                         if styles.topbar.custom_css.is_empty() {
                             if matches!(
                                 styles.topbar.titlebar_height.as_str(),
@@ -858,6 +861,36 @@ impl ComponentStyles {
                         {
                             styles.address_bar.height.clear();
                         }
+                        migrated = true;
+                    }
+                    // One-time v3 migration: adopt minimalist Start Page defaults for untouched v2 configs.
+                    if styles.schema_version < 3 {
+                        if styles.newtab.custom_css.is_empty()
+                            && styles.newtab.show_clock
+                            && styles.newtab.show_greeting
+                            && styles.newtab.show_history
+                        {
+                            styles.newtab.show_clock = false;
+                            styles.newtab.show_greeting = false;
+                            styles.newtab.show_history = false;
+                        }
+                        migrated = true;
+                    }
+                    // One-time v4 migration: adopt single-row minimal chrome default.
+                    if styles.schema_version < 4 {
+                        if styles.topbar.custom_css.is_empty() && styles.topbar.layout == "deck" {
+                            styles.topbar.layout = "single".to_string();
+                        }
+                        migrated = true;
+                    }
+                    // One-time v5 migration: bookmarks moved into the top-left Fynexo dropdown,
+                    // so hide the legacy horizontal bookmarks bar once on upgrade (re-enable anytime).
+                    if styles.schema_version < CURRENT_STYLES_SCHEMA_VERSION {
+                        if styles.topbar.custom_css.is_empty()
+                            && matches!(styles.topbar.bookmarks_bar.as_str(), "always" | "newtab")
+                        {
+                            styles.topbar.bookmarks_bar = "hidden".to_string();
+                        }
                         styles.schema_version = CURRENT_STYLES_SCHEMA_VERSION;
                         migrated = true;
                     }
@@ -876,7 +909,9 @@ impl ComponentStyles {
                             || (styles.colors.bg.eq_ignore_ascii_case("#0d0f14")
                                 && styles.colors.panel.eq_ignore_ascii_case("#141720"))
                             || (styles.colors.bg.eq_ignore_ascii_case("#0c0e13")
-                                && styles.colors.panel.eq_ignore_ascii_case("#1c212d")))
+                                && styles.colors.panel.eq_ignore_ascii_case("#1c212d"))
+                            || (styles.colors.bg.eq_ignore_ascii_case("#111318")
+                                && styles.colors.panel.eq_ignore_ascii_case("#1f232d")))
                     {
                         styles.colors = ColorStyles::default();
                         migrated = true;
@@ -1068,9 +1103,9 @@ mod tests {
         fs::write(ComponentStyles::styles_path(), serde_json::to_string_pretty(&legacy).unwrap())
             .unwrap();
         let loaded = ComponentStyles::load();
-        assert_eq!(loaded.colors.bg, "#111318");
-        assert_eq!(loaded.colors.panel, "#1f232d");
-        assert_eq!(loaded.colors.surface, "#181b22");
+        assert_eq!(loaded.colors.bg, "#0d0e12");
+        assert_eq!(loaded.colors.panel, "#16181e");
+        assert_eq!(loaded.colors.surface, "#12141a");
 
         let custom = serde_json::json!({
             "colors": {

@@ -1,9 +1,9 @@
 {
    "topbar": {
-      "layout": "deck",
-      "bookmarks_bar": "newtab",
-      "height": "40px",
-      "titlebar_height": "40px",
+      "layout": "single",
+      "bookmarks_bar": "hidden",
+      "height": "36px",
+      "titlebar_height": "36px",
       "vertical_width": "216px",
       "vertical_side": "left",
       "dock_position": "top",
@@ -11,12 +11,12 @@
       "show_star_btn": true,
       "show_shield_btn": true,
       "show_downloads_btn": true,
-      "toolbar_items": ["shield", "downloads", "sidepanel"]
+      "toolbar_items": ["shield", "downloads"]
    },
    "tabs": {
       "height": "32px",
-      "width": "200px",
-      "min_width": "96px",
+      "width": "204px",
+      "min_width": "116px",
       "gap": "4px",
       "border_radius": "8px",
       "font_size": "12.5px",
@@ -27,12 +27,21 @@
       "position": "center",
       "height": "32px",
       "border_radius": "4px",
-      "font_size": "12.5px"
+      "font_size": "12px"
    },
    "tokens": {
       "font_size_scale": 1.0,
       "radius_scale": 1.0,
       "window_controls_style": "windows",
       "window_controls_position": "right"
+   },
+   "shell": {
+      "frame_inset": 6,
+      "frame_radius": 10,
+      "side_panel_rail_width": 44,
+      "side_panel_gutter": 6,
+      "side_panel_default_width": 304,
+      "side_panel_min_width": 240,
+      "side_panel_max_width": 620
    }
 }

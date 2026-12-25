@@ -11,7 +11,7 @@
   .\dev.ps1 -Release            # Full UI build + cargo build --release
   .\dev.ps1 -Test               # UI typecheck + verify_frontend.js + cargo test
   .\dev.ps1 -Ui                 # Start Vite HMR live preview server (launcher + all pages)
-  .\dev.ps1 -Ui -Page hud       # Start Vite HMR focused on HUD (hud/newtab/settings/bookmarks/history/downloads/blocked)
+  .\dev.ps1 -Ui -Page hud       # Start Vite HMR focused on HUD (hud/newtab/settings/bookmarks/history/downloads/notes/blocked)
 #>
 param(
     [switch]$Build,
@@ -27,7 +27,7 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $RepoRoot
 
-$AllPages = @("downloads", "bookmarks", "history", "newtab", "settings", "blocked", "hud")
+$AllPages = @("downloads", "bookmarks", "history", "notes", "newtab", "settings", "blocked", "hud")
 
 function Get-NewestMtimeUtc {
     param([string[]]$Paths)
@@ -124,10 +124,11 @@ if ($Ui) {
 
 if ($Test) {
     Invoke-Checked "Typechecking React UI" { pnpm --dir ui typecheck }
-    $dirtyPages = if ($ForceUi) { $AllPages } else { Get-DirtyUiPages }
+    [string[]]$dirtyPages = if ($ForceUi) { $AllPages } else { @(Get-DirtyUiPages) }
     if ($dirtyPages.Count -gt 0) {
+        $pagesArg = $dirtyPages -join ","
         Invoke-Checked "Building React UI bundles ($($dirtyPages -join ', '))" {
-            node ui/scripts/build-all.mjs @dirtyPages
+            node ui/scripts/build-all.mjs $pagesArg
         }
     }
     Invoke-Checked "Running frontend verification" { node scripts/verify_frontend.js }
@@ -142,10 +143,11 @@ if ($Release) {
     exit 0
 }
 
-$dirtyPages = if ($ForceUi) { $AllPages } else { Get-DirtyUiPages }
+[string[]]$dirtyPages = if ($ForceUi) { $AllPages } else { @(Get-DirtyUiPages) }
 if ($dirtyPages.Count -gt 0) {
+    $pagesArg = $dirtyPages -join ","
     Invoke-Checked "Rebuilding React bundles ($($dirtyPages -join ', '))" {
-        node ui/scripts/build-all.mjs @dirtyPages
+        node ui/scripts/build-all.mjs $pagesArg
     }
 } else {
     Write-Host "[fynexo] React UI bundles are up to date (skipping build)." -ForegroundColor DarkGray

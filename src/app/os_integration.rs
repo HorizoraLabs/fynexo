@@ -302,45 +302,26 @@ pub fn start_single_instance_listener(profile_id: &str, proxy: EventLoopProxy<Us
 #[cfg(not(target_os = "windows"))]
 pub fn start_single_instance_listener(_profile_id: &str, _proxy: EventLoopProxy<UserEvent>) {}
 
-fn poly_sdf(px: f32, py: f32, pts: &[(f32, f32)]) -> f32 {
-    let mut d = f32::INFINITY;
-    let mut inside = false;
-    let n = pts.len();
-    let mut j = n - 1;
-    for i in 0..n {
-        let (xi, yi) = pts[i];
-        let (xj, yj) = pts[j];
-        let ex = xj - xi;
-        let ey = yj - yi;
-        let wx = px - xi;
-        let wy = py - yi;
-        let t = ((wx * ex + wy * ey) / (ex * ex + ey * ey + 1e-12)).clamp(0.0, 1.0);
-        let dx = wx - ex * t;
-        let dy = wy - ey * t;
-        let dist2 = dx * dx + dy * dy;
-        if dist2 < d {
-            d = dist2;
-        }
-        let cond = (yi > py) != (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-12) + xi;
-        if cond {
-            inside = !inside;
-        }
-        j = i;
-    }
-    let dist = d.sqrt();
-    if inside {
-        -dist
-    } else {
-        dist
-    }
+/// Signed distance from `(px, py)` to a round-capped line segment of the given radius.
+fn capsule_sdf(px: f32, py: f32, a: (f32, f32), b: (f32, f32), radius: f32) -> f32 {
+    let (pax, pay) = (px - a.0, py - a.1);
+    let (bax, bay) = (b.0 - a.0, b.1 - a.1);
+    let h = ((pax * bax + pay * bay) / (bax * bax + bay * bay + 1e-12)).clamp(0.0, 1.0);
+    let (dx, dy) = (pax - bax * h, pay - bay * h);
+    (dx * dx + dy * dy).sqrt() - radius
 }
 
-/// Procedurally render a crisp anti-aliased RGBA Fynexo brand icon
-/// (dark obsidian squircle badge with Fynexo's sculpted 2-blade geometric "F" monogram).
+/// Procedurally render a crisp anti-aliased RGBA Fynexo brand icon: a flat obsidian squircle
+/// carrying the minimal monoline "F" (continuous stem + crown stroke, accent middle arm).
+/// Keep in sync with `ui/src/components/BrandMark.tsx` and `scripts/gen_brand_icons.js`.
 pub fn render_app_icon_rgba(size: u32) -> Vec<u8> {
-    const TOP_BLADE: [(f32, f32); 4] = [(33.5, 27.5), (78.5, 27.5), (71.5, 40.5), (33.5, 40.5)];
-    const MID_BLADE: [(f32, f32); 4] = [(33.5, 46.5), (68.5, 46.5), (61.8, 59.0), (33.5, 59.0)];
-    const STEM_BLADE: [(f32, f32); 4] = [(33.5, 46.5), (47.2, 46.5), (47.2, 74.2), (33.5, 81.0)];
+    const STROKE_R: f32 = 5.0;
+    const STEM: ((f32, f32), (f32, f32)) = ((39.0, 30.0), (39.0, 78.0));
+    const CROWN: ((f32, f32), (f32, f32)) = ((39.0, 30.0), (69.0, 30.0));
+    const MID_ARM: ((f32, f32), (f32, f32)) = ((39.0, 54.0), (59.0, 54.0));
+    const BG: [f32; 3] = [15.0, 17.0, 23.0];
+    const FG: [f32; 3] = [244.0, 245.0, 248.0];
+    const ACCENT: [f32; 3] = [129.0, 140.0, 248.0];
 
     let mut rgba = vec![0u8; (size * size * 4) as usize];
     let scale = 108.0 / (size as f32);
@@ -363,74 +344,36 @@ pub fn render_app_icon_rgba(size: u32) -> Vec<u8> {
         }
         let alpha = ((edge_aa - sdf) / (2.0 * edge_aa)).clamp(0.0, 1.0);
 
-        // Obsidian-indigo studio backdrop
-        let t_diag = ((u * 0.42 + v * 0.58) / 108.0).clamp(0.0, 1.0);
-        let mut cr = 22.0 + (9.0 - 22.0) * t_diag;
-        let mut cg = 26.0 + (11.0 - 26.0) * t_diag;
-        let mut cb = 43.0 + (18.0 - 43.0) * t_diag;
+        let mut c = BG;
 
-        // Ambient indigo aura behind the F mark
-        let gx = (u - 50.0) / 38.0;
-        let gy = (v - 44.0) / 38.0;
-        let glow = (-(gx * gx + gy * gy) * 1.45).exp() * 0.36;
-        cr += 96.0 * glow;
-        cg += 108.0 * glow;
-        cb += 255.0 * glow;
-
-        // Crisp hairline glass rim
-        if sdf > -1.4 && sdf <= 0.1 {
-            let top_bias = (1.0 - (v - 4.0) / 86.0).clamp(0.2, 1.0);
-            let rim = ((sdf + 1.4) / 1.4).clamp(0.0, 1.0) * 0.28 * top_bias;
-            cr = cr * (1.0 - rim) + 158.0 * rim;
-            cg = cg * (1.0 - rim) + 170.0 * rim;
-            cb = cb * (1.0 - rim) + 255.0 * rim;
+        // Faint hairline rim so the flat badge stays defined on dark taskbars
+        if sdf > -1.2 {
+            let rim = ((sdf + 1.2) / 1.2).clamp(0.0, 1.0) * 0.10;
+            for i in 0..3 {
+                c[i] = c[i] * (1.0 - rim) + 255.0 * rim;
+            }
         }
 
-        // Subtle drop shadow
-        let sh_top = poly_sdf(u - 0.8, v - 2.4, &TOP_BLADE) - 1.2;
-        let sh_low = poly_sdf(u - 0.8, v - 2.4, &MID_BLADE)
-            .min(poly_sdf(u - 0.8, v - 2.4, &STEM_BLADE))
-            - 1.2;
-        let sh_min = sh_top.min(sh_low);
-        if sh_min < 5.5 {
-            let sh_a = ((5.5 - sh_min) / 6.5).clamp(0.0, 1.0) * 0.38;
-            cr *= 1.0 - sh_a;
-            cg *= 1.0 - sh_a;
-            cb *= 1.0 - sh_a;
+        // Stem + crown share one continuous rounded stroke (white)
+        let d_fg = capsule_sdf(u, v, STEM.0, STEM.1, STROKE_R)
+            .min(capsule_sdf(u, v, CROWN.0, CROWN.1, STROKE_R));
+        if d_fg < edge_aa {
+            let a = ((edge_aa - d_fg) / (2.0 * edge_aa)).clamp(0.0, 1.0);
+            for i in 0..3 {
+                c[i] = c[i] * (1.0 - a) + FG[i] * a;
+            }
         }
 
-        // Lower Stem + Mid Blade (electric indigo -> violet-blue)
-        let d_low = poly_sdf(u, v, &MID_BLADE).min(poly_sdf(u, v, &STEM_BLADE)) - 1.1;
-        if d_low < edge_aa {
-            let a = ((edge_aa - d_low) / (2.0 * edge_aa)).clamp(0.0, 1.0);
-            let t = (((u - 33.5) * 0.65 + (v - 46.5) * 0.85) / 52.0).clamp(0.0, 1.0);
-            let lr = 148.0 + (92.0 - 148.0) * t;
-            let lg = 160.0 + (102.0 - 160.0) * t;
-            let lb = 255.0 + (245.0 - 255.0) * t;
-            cr = cr * (1.0 - a) + lr * a;
-            cg = cg * (1.0 - a) + lg * a;
-            cb = cb * (1.0 - a) + lb * a;
+        // Short middle arm carries the brand accent
+        let d_ac = capsule_sdf(u, v, MID_ARM.0, MID_ARM.1, STROKE_R);
+        if d_ac < edge_aa {
+            let a = ((edge_aa - d_ac) / (2.0 * edge_aa)).clamp(0.0, 1.0);
+            for i in 0..3 {
+                c[i] = c[i] * (1.0 - a) + ACCENT[i] * a;
+            }
         }
 
-        // Upper Sweeping Crown (crisp white -> soft periwinkle)
-        let d_top = poly_sdf(u, v, &TOP_BLADE) - 1.2;
-        if d_top < edge_aa {
-            let a = ((edge_aa - d_top) / (2.0 * edge_aa)).clamp(0.0, 1.0);
-            let t = ((u - 33.5) / 46.0).clamp(0.0, 1.0);
-            let tr = 255.0 + (214.0 - 255.0) * t;
-            let tg = 255.0 + (222.0 - 255.0) * t;
-            let tb = 255.0;
-            cr = cr * (1.0 - a) + tr * a;
-            cg = cg * (1.0 - a) + tg * a;
-            cb = cb * (1.0 - a) + tb * a;
-        }
-
-        [
-            cr.clamp(0.0, 255.0),
-            cg.clamp(0.0, 255.0),
-            cb.clamp(0.0, 255.0),
-            alpha * 255.0,
-        ]
+        [c[0], c[1], c[2], alpha * 255.0]
     };
 
     for y in 0..size {
@@ -454,7 +397,6 @@ pub fn render_app_icon_rgba(size: u32) -> Vec<u8> {
     }
     rgba
 }
-
 pub fn create_app_window_icon() -> Option<tao::window::Icon> {
     static CACHED_ICON_RGBA: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
     let size = 64u32;
@@ -723,8 +665,18 @@ pub fn system_prefers_dark_mode() -> bool {
 }
 
 #[cfg(not(target_os = "windows"))]
+static NON_WIN_SYSTEM_DARK: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(true);
+
+#[cfg(not(target_os = "windows"))]
+pub fn set_system_dark_mode(dark: bool) -> bool {
+    let prev = NON_WIN_SYSTEM_DARK.swap(dark, std::sync::atomic::Ordering::AcqRel);
+    prev != dark
+}
+
+#[cfg(not(target_os = "windows"))]
 pub fn system_prefers_dark_mode() -> bool {
-    true
+    NON_WIN_SYSTEM_DARK.load(std::sync::atomic::Ordering::Acquire)
 }
 
 // =========================================================================

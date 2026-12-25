@@ -23,6 +23,7 @@ import {
    DomainTagEditor,
    GroupLabel,
    pickJsonFile,
+   SectionFooterActions,
    SectionHeader,
    SegmentedControl,
    SettingCard,
@@ -153,35 +154,6 @@ export const ShieldSection: React.FC = () => {
             badge={translate(zh, 'settings.shield.blocked_badge', {
                v0: totalBlocked.toLocaleString(),
             })}
-            actions={
-               <>
-                  <Button
-                     size="sm"
-                     onClick={() =>
-                        pickJsonFile((json, filename) => {
-                           sendIpc({
-                              type: 'IMPORT_ADBLOCK_JSON',
-                              json,
-                              filename,
-                           });
-                           showToast(
-                              translate(zh, 'settings.shield.imported_adblock_rules'),
-                           );
-                        })
-                     }
-                  >
-                     <Upload className="h-3.5 w-3.5" />
-                     {translate(zh, 'settings.shield.import')}
-                  </Button>
-                  <Button
-                     size="sm"
-                     onClick={() => sendIpc({ type: 'EXPORT_ADBLOCK' })}
-                  >
-                     <Download className="h-3.5 w-3.5" />
-                     {translate(zh, 'settings.shield.export')}
-                  </Button>
-               </>
-            }
          />
 
          <SettingCard>
@@ -311,7 +283,7 @@ export const ShieldSection: React.FC = () => {
          </SettingCard>
 
          {pinMode !== 'none' && (
-            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-(--r-lg) border border-(--fnx-accent)/50 bg-(--fnx-surface)/60 p-3.5">
+            <div className="mt-4 flex flex-wrap items-center gap-2 rounded-[10px] border border-(--fnx-accent)/50 bg-(--fnx-panel)/88 p-3.5">
                <ShieldAlert className="h-4 w-4 text-(--fnx-accent)" />
                <Input
                   type="password"
@@ -349,11 +321,11 @@ export const ShieldSection: React.FC = () => {
             </div>
          )}
 
-         {/* Filter subscriptions (flat hairline list) */}
+         {/* Filter subscriptions (unified Obsidian card) */}
          <GroupLabel>
             {translate(zh, 'settings.shield.filter_list_subscriptions')}
          </GroupLabel>
-         <div className="border-t border-b border-(--fnx-hairline)">
+         <div className="rounded-[10px] border border-(--fnx-hairline) bg-(--fnx-panel)/88 px-4">
             <div className="flex flex-wrap items-center justify-between gap-2 py-3">
                <span className="inline-flex items-center gap-1.5 text-[12.5px] text-(--fnx-secondary)">
                   <Shield className="h-3.5 w-3.5 text-(--fnx-accent)" />
@@ -682,6 +654,48 @@ export const ShieldSection: React.FC = () => {
                </div>
             </div>
          </DisclosureSection>
+
+         <SectionFooterActions
+            rows={[
+               {
+                  id: 'import_export',
+                  label: translate(zh, 'settings.footer.import_export_data'),
+                  hint: translate(zh, 'settings.footer.shield_io_hint'),
+                  actions: (
+                     <>
+                        <Button
+                           size="sm"
+                           onClick={() =>
+                              pickJsonFile((json, filename) => {
+                                 sendIpc({
+                                    type: 'IMPORT_ADBLOCK_JSON',
+                                    json,
+                                    filename,
+                                 });
+                                 showToast(
+                                    translate(
+                                       zh,
+                                       'settings.shield.imported_adblock_rules',
+                                    ),
+                                 );
+                              })
+                           }
+                        >
+                           <Upload className="h-3.5 w-3.5" />
+                           {translate(zh, 'settings.shield.import')}
+                        </Button>
+                        <Button
+                           size="sm"
+                           onClick={() => sendIpc({ type: 'EXPORT_ADBLOCK' })}
+                        >
+                           <Download className="h-3.5 w-3.5" />
+                           {translate(zh, 'settings.shield.export')}
+                        </Button>
+                     </>
+                  ),
+               },
+            ]}
+         />
       </div>
    );
 };

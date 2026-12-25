@@ -5,6 +5,7 @@ import { SiteEmblem } from '@/components/SiteEmblem';
 import { formatHost } from '@/lib/ipc';
 import { translate } from '@/lib/i18n';
 import { hudIpc, useHud } from '../HudContext';
+import { ModalShell } from '../ui/HudPrimitives';
 
 const APP_ICON_PALETTE: Array<[string, string]> = [
    ['#6366f1', '#4338ca'],
@@ -112,12 +113,7 @@ export const WebAppModals: React.FC = () => {
          setActiveModal(null);
       };
       return (
-         <div
-            data-hud-region="overlay"
-            data-hud-radius="14"
-            onMouseDown={(e) => e.stopPropagation()}
-            className="fnx-anim-modal fixed top-[92px] left-1/2 z-50 w-[min(430px,calc(100vw-32px))] -translate-x-1/2 space-y-3.5 rounded-(--r-xl) border border-[var(--fnx-border-hover)] bg-(--fnx-panel) p-4 shadow-2xl"
-         >
+         <ModalShell top={92} width="min(430px,calc(100vw-32px))" className="space-y-3.5">
             <div className="flex items-center justify-between text-[14px] font-semibold text-(--fnx-fg)">
                <span className="flex items-center gap-2">
                   <AppWindow className="h-4 w-4 text-(--fnx-accent)" />
@@ -219,7 +215,7 @@ export const WebAppModals: React.FC = () => {
                   </Button>
                )}
             </div>
-         </div>
+         </ModalShell>
       );
    }
 
@@ -227,12 +223,7 @@ export const WebAppModals: React.FC = () => {
       const apps = boot.web_apps ?? [];
       const canInstallCur = /^https?:\/\//i.test(activeTab?.url || '');
       return (
-         <div
-            data-hud-region="overlay"
-            data-hud-radius="14"
-            onMouseDown={(e) => e.stopPropagation()}
-            className="fnx-anim-modal fixed top-[84px] left-1/2 z-50 w-[min(480px,calc(100vw-32px))] -translate-x-1/2 space-y-3 rounded-(--r-xl) border border-[var(--fnx-border-hover)] bg-(--fnx-panel) p-4 shadow-2xl"
-         >
+         <ModalShell top={84} width="min(480px,calc(100vw-32px))" className="space-y-3">
             <div className="flex items-center justify-between text-[14px] font-semibold text-(--fnx-fg)">
                <span className="flex items-center gap-2">
                   <AppWindow className="h-4 w-4 text-(--fnx-accent)" />
@@ -355,7 +346,7 @@ export const WebAppModals: React.FC = () => {
                   {translate(zh, 'hud.overlays.cancel')}
                </Button>
             </div>
-         </div>
+         </ModalShell>
       );
    }
 

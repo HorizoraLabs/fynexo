@@ -8,25 +8,35 @@ use crate::config::{HudBootPayload, RuntimePayload};
 
 pub use runtime::HudRole;
 
+#[cfg(any(target_os = "windows", test))]
 const REACT_HUD_BUNDLE: &str = include_str!("../../ui/dist/hud.html");
 
-fn baked_react_hud_parts() -> &'static (String, String) {
-    static PARTS: OnceLock<(String, String)> = OnceLock::new();
+#[cfg(any(target_os = "windows", test))]
+fn baked_react_hud_parts() -> &'static (String, &'static str) {
+    static PARTS: OnceLock<(String, &'static str)> = OnceLock::new();
     PARTS.get_or_init(|| {
         let ipc_json = crate::util::json_for_html_script(&crate::app::security::ipc_token());
         let bridge_json = crate::util::json_for_html_script(&crate::app::security::bridge_token());
-        let pre = REACT_HUD_BUNDLE
-            .replacen("__FNX_IPC_TOKEN_JSON__", &ipc_json, 1)
-            .replacen("__FNX_BRIDGE_TOKEN_JSON__", &bridge_json, 1);
-        match pre.split_once("__FNX_BOOT_JSON__") {
-            Some((p, s)) => (p.to_string(), s.to_string()),
-            None => (pre, String::new()),
+        match REACT_HUD_BUNDLE.split_once("__FNX_BOOT_JSON__") {
+            Some((raw_prefix, suffix)) => {
+                let prefix = raw_prefix
+                    .replacen("__FNX_IPC_TOKEN_JSON__", &ipc_json, 1)
+                    .replacen("__FNX_BRIDGE_TOKEN_JSON__", &bridge_json, 1);
+                (prefix, suffix)
+            }
+            None => (
+                REACT_HUD_BUNDLE
+                    .replacen("__FNX_IPC_TOKEN_JSON__", &ipc_json, 1)
+                    .replacen("__FNX_BRIDGE_TOKEN_JSON__", &bridge_json, 1),
+                "",
+            ),
         }
     })
 }
 
 /// Renders the React + Tailwind Windows Desktop HUD (`http://fynexo.localhost/hud`)
 /// with authenticated IPC/bridge tokens and live boot payload spliced once.
+#[cfg(any(target_os = "windows", test))]
 pub fn hud_react_html_from_json(boot_json: &str) -> String {
     let safe_json = boot_json
         .replace('<', "\\u003c")
@@ -38,6 +48,7 @@ pub fn hud_react_html_from_json(boot_json: &str) -> String {
     crate::util::join_split_template(prefix, &safe_json, suffix)
 }
 
+#[cfg(any(target_os = "windows", test))]
 pub fn hud_react_html(
     state: &crate::app::AppState,
     tabs: Option<&crate::tabs::TabState>,

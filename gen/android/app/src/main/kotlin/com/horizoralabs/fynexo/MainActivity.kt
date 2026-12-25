@@ -145,9 +145,9 @@ class MainActivity : WryActivity() {
   @Volatile
   private var pendingExternalUrl: String? = null
   @Volatile
-  var lastThemeBgHex: String = "#0C0E13"
+  var lastThemeBgHex: String = "#0D0E12"
   @Volatile
-  var lastThemePanelHex: String = "#11141C"
+  var lastThemePanelHex: String = "#16181E"
   @Volatile
   var lastThemeIsLight: Boolean = false
 
@@ -195,14 +195,14 @@ class MainActivity : WryActivity() {
 
   private fun parseColorSafe(hex: String, fallback: Int): Int {
     return try {
-      Color.parseColor(normalizeHexColor(hex, "#0C0E13"))
+      Color.parseColor(normalizeHexColor(hex, "#0D0E12"))
     } catch (_: Throwable) {
       fallback
     }
   }
 
   fun applySystemBarTheme(bgHex: String?, barHex: String?, isLight: Boolean) {
-    val safeBg = normalizeHexColor(bgHex, "#0C0E13")
+    val safeBg = normalizeHexColor(bgHex, "#0D0E12")
     val safeBar = normalizeHexColor(barHex, safeBg)
     if (hasAppliedSystemBarTheme && safeBg == lastThemeBgHex && safeBar == lastThemePanelHex && isLight == lastThemeIsLight) {
       return
@@ -257,12 +257,17 @@ class MainActivity : WryActivity() {
 
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
+    val sysDark = (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     resolveActiveWebView()?.let { wv ->
       try {
         if (wv.settings.textZoom != 100) {
           wv.settings.textZoom = 100
         }
         applyWebViewColorScheme(wv, !lastThemeIsLight)
+        wv.evaluateJavascript(
+          "window.__fynexo_on_android_system_theme__ && window.__fynexo_on_android_system_theme__(${if (sysDark) "true" else "false"});",
+          null
+        )
       } catch (_: Throwable) {}
     }
   }
@@ -322,6 +327,13 @@ class MainActivity : WryActivity() {
     try {
       wv.stopLoading()
       wv.reload()
+    } catch (_: Throwable) {}
+  }
+
+  fun stopLoadingNative() {
+    val wv = resolveActiveWebView() ?: return
+    try {
+      wv.stopLoading()
     } catch (_: Throwable) {}
   }
 
@@ -709,7 +721,7 @@ class MainActivity : WryActivity() {
         val captured = try {
           val bmp = Bitmap.createBitmap(w, vh, Bitmap.Config.ARGB_8888)
           val canvas = Canvas(bmp)
-          canvas.drawColor(parseColorSafe(lastThemeBgHex, 0xFF0C0E13.toInt()))
+          canvas.drawColor(parseColorSafe(lastThemeBgHex, 0xFF0D0E12.toInt()))
           canvas.translate(-wv.scrollX.toFloat(), -wv.scrollY.toFloat())
           wv.draw(canvas)
           bmp
@@ -743,7 +755,7 @@ class MainActivity : WryActivity() {
       return
     }
     val stitchedCanvas = Canvas(stitchedBmp)
-    stitchedCanvas.drawColor(parseColorSafe(lastThemeBgHex, 0xFF0C0E13.toInt()))
+    stitchedCanvas.drawColor(parseColorSafe(lastThemeBgHex, 0xFF0D0E12.toInt()))
 
     var drawnBottomPx = 0
     fun captureSlice(targetScrollY: Int, sliceIdx: Int) {
@@ -1531,8 +1543,12 @@ class MainActivity : WryActivity() {
           throw SecurityException("Blocked private or loopback sync host")
         }
         conn = (parsed.openConnection() as HttpURLConnection).apply {
-          requestMethod = if (verb == "PATCH") "POST" else verb
-          if (verb == "PATCH") setRequestProperty("X-HTTP-Method-Override", "PATCH")
+          try {
+            requestMethod = verb
+          } catch (_: java.net.ProtocolException) {
+            requestMethod = if (verb == "PATCH") "POST" else verb
+            if (verb == "PATCH") setRequestProperty("X-HTTP-Method-Override", "PATCH")
+          }
           instanceFollowRedirects = false
           connectTimeout = 12000
           readTimeout = 15000
@@ -1811,11 +1827,11 @@ class MainActivity : WryActivity() {
       bmp = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888)
       val canvas = Canvas(bmp)
       val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = parseColorSafe(lastThemeBgHex, 0xFF161922.toInt())
+        color = parseColorSafe(lastThemeBgHex, 0xFF0D0E12.toInt())
       }
       canvas.drawRoundRect(RectF(8f, 8f, 184f, 184f), 44f, 44f, bgPaint)
       val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF6366F1.toInt()
+        color = 0xFF5E6AD2.toInt()
         style = Paint.Style.STROKE
         strokeWidth = 6f
       }
@@ -2190,15 +2206,24 @@ class MainActivity : WryActivity() {
   }
 
   fun lookupSitePermissionPolicy(rawOrigin: String?, kind: String): String {
-    val host = try {
-      (Uri.parse(rawOrigin ?: "").host ?: "").trim().lowercase(Locale.ROOT)
+    val parsed = try {
+      Uri.parse(rawOrigin ?: "")
     } catch (_: Throwable) {
+      null
+    }
+    val scheme = (parsed?.scheme ?: "").trim().lowercase(Locale.ROOT)
+    val host = (parsed?.host ?: "").trim().lowercase(Locale.ROOT)
+    if (host.isEmpty()) return "ask"
+    val port = parsed?.port ?: -1
+    val defaultPort = (scheme == "https" && port == 443) || (scheme == "http" && port == 80)
+    val originKey = if (scheme.isNotEmpty()) {
+      if (port > 0 && !defaultPort) "$scheme://$host:$port" else "$scheme://$host"
+    } else {
       ""
     }
-    if (host.isEmpty()) return "ask"
     val map = fynexoClient?.cachedSitePermissions ?: return "ask"
-    val perSite = map[host] ?: return "ask"
-    return perSite[kind]?.lowercase(Locale.ROOT) ?: "ask"
+    val perSite = (if (originKey.isNotEmpty()) map[originKey] else null) ?: map[host] ?: return "ask"
+    return perSite[kind.lowercase(Locale.ROOT)]?.lowercase(Locale.ROOT) ?: "ask"
   }
 
   fun isInternalActiveOrigin(): Boolean {
@@ -2255,8 +2280,8 @@ class MainActivity : WryActivity() {
       null
     }
     val initialLight = uiPrefs?.getBoolean("last_theme_is_light", false) ?: false
-    val initialBgHex = normalizeHexColor(uiPrefs?.getString("last_theme_bg", "#0C0E13"), "#0C0E13")
-    val initialBgColor = parseColorSafe(initialBgHex, 0xFF0C0E13.toInt())
+    val initialBgHex = normalizeHexColor(uiPrefs?.getString("last_theme_bg", "#0D0E12"), "#0D0E12")
+    val initialBgColor = parseColorSafe(initialBgHex, 0xFF0D0E12.toInt())
     lastThemeIsLight = initialLight
     lastThemeBgHex = initialBgHex
     delegate.localNightMode = if (initialLight) {
@@ -2482,7 +2507,7 @@ class MainActivity : WryActivity() {
       WebView.setWebContentsDebuggingEnabled(isDebuggableBuild())
     } catch (_: Throwable) {}
     webView.addJavascriptInterface(FynexoAndroidBridge(this), "__fynexo_android__")
-    webView.setBackgroundColor(parseColorSafe(lastThemeBgHex, 0xFF0C0E13.toInt()))
+    webView.setBackgroundColor(parseColorSafe(lastThemeBgHex, 0xFF0D0E12.toInt()))
     webView.setLayerType(View.LAYER_TYPE_NONE, null)
     webView.overScrollMode = View.OVER_SCROLL_NEVER
     webView.isVerticalScrollBarEnabled = false
@@ -3022,6 +3047,9 @@ private class FynexoWebViewClient(
   @Volatile
   private var lastAdblockMtime: Long = -1L
 
+  @Volatile
+  private var lastPermissionsMtime: Long = -1L
+
   fun syncRuntimeSettings(view: WebView?, force: Boolean = false): Boolean {
     val now = System.currentTimeMillis()
     if (!force && now - lastConfigCheckMs < 1200L) {
@@ -3053,22 +3081,6 @@ private class FynexoWebViewClient(
           cachedAdblockEnabled = json.optBoolean("adblock", true)
           cachedStrictThirdParty = json.optBoolean("adblock_strict_third_party", false)
           cachedTranslateProvider = json.optString("translate_provider", "auto").lowercase(Locale.ROOT)
-          val permsMap = HashMap<String, Map<String, String>>()
-          json.optJSONObject("site_permissions")?.let { spObj ->
-            val hostKeys = spObj.keys()
-            while (hostKeys.hasNext()) {
-              val h = hostKeys.next()
-              val inner = spObj.optJSONObject(h) ?: continue
-              val im = HashMap<String, String>()
-              val pk = inner.keys()
-              while (pk.hasNext()) {
-                val pName = pk.next()
-                im[pName.lowercase(Locale.ROOT)] = inner.optString(pName, "ask").lowercase(Locale.ROOT)
-              }
-              permsMap[h.lowercase(Locale.ROOT)] = im
-            }
-          }
-          cachedSitePermissions = permsMap
           val allowEval = json.optBoolean("allow_page_eval", false)
 
           val uaMode = json.optString("user_agent_mode", "default").lowercase(Locale.ROOT)
@@ -3137,6 +3149,42 @@ private class FynexoWebViewClient(
             updateMainFrameHost(activeMainFrameHost)
           }
         }
+      }
+    } catch (_: Throwable) {}
+
+    try {
+      val permsFile = resolveDataFile("site_permissions.json", "fynexo_site_permissions.json")
+      if (permsFile.exists()) {
+        val pmtime = permsFile.lastModified()
+        if (force || pmtime != lastPermissionsMtime) {
+          val pjson = JSONObject(permsFile.readText())
+          lastPermissionsMtime = pmtime
+          val permsMap = HashMap<String, Map<String, String>>()
+          val originsObj = pjson.optJSONObject("origins") ?: pjson
+          val originKeys = originsObj.keys()
+          while (originKeys.hasNext()) {
+            val orig = originKeys.next()
+            val inner = originsObj.optJSONObject(orig) ?: continue
+            val im = HashMap<String, String>()
+            val pk = inner.keys()
+            while (pk.hasNext()) {
+              val pName = pk.next()
+              im[pName.lowercase(Locale.ROOT)] = inner.optString(pName, "ask").lowercase(Locale.ROOT)
+            }
+            if (im.isNotEmpty()) {
+              val lowerKey = orig.trim().trimEnd('/').lowercase(Locale.ROOT)
+              permsMap[lowerKey] = im
+              val h = try { (Uri.parse(lowerKey).host ?: "").lowercase(Locale.ROOT) } catch (_: Throwable) { "" }
+              if (h.isNotEmpty() && !permsMap.containsKey(h)) {
+                permsMap[h] = im
+              }
+            }
+          }
+          cachedSitePermissions = permsMap
+        }
+      } else if (lastPermissionsMtime != 0L) {
+        lastPermissionsMtime = 0L
+        cachedSitePermissions = emptyMap()
       }
     } catch (_: Throwable) {}
   }
@@ -3522,10 +3570,10 @@ private class FynexoWebViewClient(
         val desc = (error.description?.toString() ?: "ERR_CONNECTION_FAILED").take(96)
         val isLight = activity.lastThemeIsLight
         val bg = activity.lastThemeBgHex
-        val card = if (isLight) "#FFFFFF" else "#161922"
-        val fg = if (isLight) "#111827" else "#E6E9F2"
-        val muted = if (isLight) "#6B7280" else "#9CA3AF"
-        val border = if (isLight) "rgba(17,24,39,0.12)" else "rgba(255,255,255,0.10)"
+        val card = if (isLight) "#FFFFFF" else "#16181E"
+        val fg = if (isLight) "#111827" else "#EAECEF"
+        val muted = if (isLight) "#6B7280" else "#8A8F9E"
+        val border = if (isLight) "rgba(17,24,39,0.12)" else "#242731"
         val safeUrlHtml = failedUrl
           .replace("&", "&amp;")
           .replace("<", "&lt;")
@@ -3543,7 +3591,7 @@ private class FynexoWebViewClient(
         val errTitle = if (isZhUi) "无法访问此页面" else "Unable to load page"
         val retryLbl = if (isZhUi) "重试" else "Retry"
         val homeLbl = if (isZhUi) "返回起始页" else "Start Page"
-        val html = """<!DOCTYPE html><html lang="$htmlLang"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>$errTitle</title><style>*{box-sizing:border-box;margin:0;padding:0}body{min-height:100dvh;background:$bg;color:$fg;font-family:-apple-system,BlinkMacSystemFont,sans-serif;display:flex;align-items:center;justify-content:center;padding:24px 20px 88px}.card{width:100%;max-width:400px;background:$card;border:1px solid $border;border-radius:16px;padding:24px;display:flex;flex-direction:column;gap:14px}.brand{width:34px;height:34px;border-radius:10px;background:rgba(99,102,241,0.14);color:#6366F1;display:flex;align-items:center;justify-content:center}.h{font-size:17px;font-weight:600;letter-spacing:-0.01em}.url{font-size:12px;color:$muted;word-break:break-all}.code{font-family:monospace;font-size:11px;color:$muted;background:rgba(99,102,241,0.08);border:1px solid $border;border-radius:6px;padding:5px 8px;align-self:flex-start}.acts{display:flex;gap:8px;margin-top:4px}button{flex:1;height:38px;border-radius:10px;font-size:13px;font-weight:500;cursor:pointer;border:1px solid $border;background:transparent;color:$fg}.pri{background:#6366F1;border-color:#6366F1;color:#fff}</style></head><body><div class="card"><div class="brand"><svg width="18" height="18" viewBox="0 0 16 16" fill="none"><path d="M3.4 2.1H13.6L11.85 5.25H2.6V2.9C2.6 2.46 2.96 2.1 3.4 2.1Z" fill="currentColor"/><path d="M2.6 6.7H11.25L9.65 9.65H5.9V12.65L2.6 14.05V6.7Z" fill="currentColor" opacity="0.78"/></svg></div><div class="h">$errTitle</div><div class="url">$safeUrlHtml</div><div class="code">$safeDescHtml</div><div class="acts"><button class="pri" data-retry="$safeUrlHtml" onclick="var u=this.dataset.retry||'';if(/^https?:\/\//i.test(u))location.replace(u)">$retryLbl</button><button onclick="location.replace('http://fynexo.localhost/newtab')">$homeLbl</button></div></div></body></html>"""
+        val html = """<!DOCTYPE html><html lang="$htmlLang"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>$errTitle</title><style>*{box-sizing:border-box;margin:0;padding:0}body{min-height:100dvh;background:$bg;color:$fg;font-family:-apple-system,BlinkMacSystemFont,sans-serif;display:flex;align-items:center;justify-content:center;padding:24px 20px 88px}.card{width:100%;max-width:400px;background:$card;border:1px solid $border;border-radius:16px;padding:24px;display:flex;flex-direction:column;gap:14px}.brand{width:34px;height:34px;border-radius:10px;background:rgba(94,106,210,0.14);display:flex;align-items:center;justify-content:center}.h{font-size:17px;font-weight:600;letter-spacing:-0.01em}.url{font-size:12px;color:$muted;word-break:break-all}.code{font-family:monospace;font-size:11px;color:$muted;background:rgba(94,106,210,0.08);border:1px solid $border;border-radius:6px;padding:5px 8px;align-self:flex-start}.acts{display:flex;gap:8px;margin-top:4px}button{flex:1;height:38px;border-radius:10px;font-size:13px;font-weight:500;cursor:pointer;border:1px solid $border;background:transparent;color:$fg}.pri{background:#5E6AD2;border-color:#5E6AD2;color:#fff}</style></head><body><div class="card"><div class="brand"><svg width="18" height="18" viewBox="0 0 16 16" fill="none"><path d="M10.9 3.6H5.1V12.4" stroke="$fg" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.1 8H9.1" stroke="#5E6AD2" stroke-width="2" stroke-linecap="round"/></svg></div><div class="h">$errTitle</div><div class="url">$safeUrlHtml</div><div class="code">$safeDescHtml</div><div class="acts"><button class="pri" data-retry="$safeUrlHtml" onclick="var u=this.dataset.retry||'';if(/^https?:\/\//i.test(u))location.replace(u)">$retryLbl</button><button onclick="location.replace('http://fynexo.localhost/newtab')">$homeLbl</button></div></div></body></html>"""
         view.post {
           try {
             view.loadDataWithBaseURL(failedUrl, html, "text/html", "UTF-8", failedUrl)
@@ -3691,6 +3739,13 @@ internal class FynexoAndroidBridge(activity: MainActivity) {
   fun getPageBlockedAds(): Int {
     val a = act() ?: return 0
     return a.pageBlockedAds.get()
+  }
+
+  @Keep
+  @JavascriptInterface
+  fun isSystemDarkMode(): Boolean {
+    val a = act() ?: return true
+    return (a.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
   }
 
   @Keep
@@ -3852,6 +3907,16 @@ internal class FynexoAndroidBridge(activity: MainActivity) {
     if (!a.verifyBridgeToken(bridgeToken)) return
     a.runOnUiThread {
       a.reloadNative()
+    }
+  }
+
+  @Keep
+  @JavascriptInterface
+  fun stopLoading(bridgeToken: String?) {
+    val a = act() ?: return
+    if (!a.verifyBridgeToken(bridgeToken)) return
+    a.runOnUiThread {
+      a.stopLoadingNative()
     }
   }
 

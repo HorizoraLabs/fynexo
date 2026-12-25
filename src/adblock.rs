@@ -1146,6 +1146,19 @@ fn load_or_reuse_subscriptions(cfg: &AdblockConfig) -> Arc<CompiledSubscriptions
         }
     }
 
+    sub_blocked.shrink_to_fit();
+    sub_exceptions.shrink_to_fit();
+    sub_gambling.shrink_to_fit();
+    sub_adult.shrink_to_fit();
+    for v in sub_domain_cosmetic.values_mut() {
+        v.shrink_to_fit();
+    }
+    sub_domain_cosmetic.shrink_to_fit();
+    for s in sub_cosmetic_exceptions.values_mut() {
+        s.shrink_to_fit();
+    }
+    sub_cosmetic_exceptions.shrink_to_fit();
+
     let compiled = Arc::new(CompiledSubscriptions {
         sub_blocked,
         sub_exceptions,
@@ -1574,11 +1587,6 @@ pub fn is_blocked_host_for_page(host: &str, page_host: Option<&str>) -> bool {
     false
 }
 
-/// Hierarchical domain lookup using the global active page host fallback.
-pub fn is_blocked_host(host: &str) -> bool {
-    is_blocked_host_for_page(host, None)
-}
-
 /// Detects unmistakable first-party YouTube ad-serving/ad-telemetry URLs on `*.youtube.com`
 /// (never touches `googlevideo.com` media streams, `/youtubei/v1/player`, or watchtime pings).
 pub fn is_youtube_first_party_ad_url(lower_host: &str, url: &str) -> bool {
@@ -1739,19 +1747,6 @@ fn is_safe_third_party_host(lower_host: &str) -> bool {
     false
 }
 
-/// Returns true when `page_host` is exempt from adblock (internal/localhost or user whitelist).
-pub fn is_page_whitelisted(page_host: &str) -> bool {
-    let clean = page_host.trim().to_ascii_lowercase();
-    if clean.is_empty() || clean.starts_with("fynexo.") || is_local_dev_host(&clean) {
-        return true;
-    }
-    if let Ok(guard) = DYNAMIC_ADBLOCK.read() {
-        matches_domain_set(&clean, &guard.whitelisted)
-    } else {
-        false
-    }
-}
-
 /// Returns true when `page_host` is trusted to open popups / new windows freely.
 pub fn is_popup_allowed_for_host(page_host: &str) -> bool {
     let clean = page_host.trim().to_ascii_lowercase();
@@ -1761,19 +1756,6 @@ pub fn is_popup_allowed_for_host(page_host: &str) -> bool {
     if let Ok(guard) = DYNAMIC_ADBLOCK.read() {
         matches_domain_set(&clean, &guard.popup_allowed)
             || matches_domain_set(&clean, &guard.whitelisted)
-    } else {
-        false
-    }
-}
-
-/// Returns true when `host` is in the user's Site Blacklist (completely inaccessible).
-pub fn is_site_blacklisted(host: &str) -> bool {
-    let clean = host.trim().to_ascii_lowercase();
-    if clean.is_empty() || clean.starts_with("fynexo.") || is_local_dev_host(&clean) {
-        return false;
-    }
-    if let Ok(guard) = DYNAMIC_ADBLOCK.read() {
-        matches_domain_set(&clean, &guard.site_blacklist)
     } else {
         false
     }
@@ -2115,7 +2097,7 @@ pub fn attach_windows_adblock(
                         None,
                         204,
                         w!("No Content"),
-                        w!("Cache-Control: max-age=3600"),
+                        w!("Cache-Control: no-store"),
                     ) {
                         let _ = args.SetResponse(&resp);
                     }
@@ -2452,6 +2434,9 @@ fn resolve_windows_accelerator_action(
     }
     if match_vk_combo(&kb.dev_drawer, vk, ctrl, shift, alt) {
         return Some("dev_drawer".to_string());
+    }
+    if match_vk_combo(&kb.toggle_side_panel, vk, ctrl, shift, alt) {
+        return Some("toggle_side_panel".to_string());
     }
     if ctrl && shift && !alt && vk == b'M' as u32 {
         return Some("responsive_mode".to_string());

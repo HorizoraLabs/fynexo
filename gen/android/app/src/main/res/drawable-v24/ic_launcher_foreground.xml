@@ -1,40 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Subtle shadow -->
+    <!-- Crown + stem: one continuous rounded stroke -->
     <path
-        android:fillColor="#38000000"
-        android:pathData="M34.2,29.5 L79.2,29.5 L72.2,42.5 L34.2,42.5 Z M34.2,48.5 L69.2,48.5 L62.5,61.0 L47.9,61.0 L47.9,76.2 L34.2,83.0 Z" />
-    <!-- Lower Stem + Mid Speed Blade -->
-    <path android:pathData="M33.5,46.5 L68.5,46.5 L61.8,59.0 L47.2,59.0 L47.2,74.2 L33.5,81.0 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:startX="33.5"
-                android:startY="46.5"
-                android:endX="66.0"
-                android:endY="79.0"
-                android:type="linear">
-                <item android:color="#94A0FF" android:offset="0.0" />
-                <item android:color="#5C66F5" android:offset="1.0" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <!-- Upper Sweeping Crown -->
-    <path android:pathData="M35.5,27.5 L78.5,27.5 L71.5,40.5 L33.5,40.5 L33.5,29.5 C33.5,28.4 34.4,27.5 35.5,27.5 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:startX="33.5"
-                android:startY="30.0"
-                android:endX="78.5"
-                android:endY="39.0"
-                android:type="linear">
-                <item android:color="#FFFFFF" android:offset="0.0" />
-                <item android:color="#D6DEFF" android:offset="1.0" />
-            </gradient>
-        </aapt:attr>
-    </path>
+        android:pathData="M69,30 H39 V78"
+        android:strokeColor="#F4F5F8"
+        android:strokeWidth="10"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Middle arm carries the brand accent -->
+    <path
+        android:pathData="M39,54 H59"
+        android:strokeColor="#818CF8"
+        android:strokeWidth="10"
+        android:strokeLineCap="round" />
 </vector>

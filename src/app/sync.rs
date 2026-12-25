@@ -8,8 +8,8 @@ use tao::event_loop::EventLoopProxy;
 
 use crate::adblock::AdblockConfig;
 use crate::config::{
-    AppConfig, BookmarkItem, EncryptedVaultBlob, HistoryItem, PasswordVault, ReadingListItem,
-    SharedTabItem, SiteRule, ThemePreset,
+    AppConfig, BookmarkItem, EncryptedVaultBlob, HistoryItem, NoteItem, PasswordVault,
+    ReadingListItem, SharedTabItem, SiteRule, ThemePreset,
 };
 
 use super::events::UserEvent;
@@ -24,6 +24,8 @@ pub struct CloudSyncBundle {
     pub shared_tabs: Vec<SharedTabItem>,
     #[serde(default)]
     pub reading_list: Vec<ReadingListItem>,
+    #[serde(default)]
+    pub notes: Vec<NoteItem>,
     pub site_rules: Vec<SiteRule>,
     pub custom_themes: Vec<ThemePreset>,
     pub adblock_custom_blocked: Vec<String>,
@@ -49,6 +51,7 @@ impl Default for CloudSyncBundle {
             history: Vec::new(),
             shared_tabs: Vec::new(),
             reading_list: Vec::new(),
+            notes: Vec::new(),
             site_rules: Vec::new(),
             custom_themes: Vec::new(),
             adblock_custom_blocked: Vec::new(),
@@ -74,6 +77,7 @@ impl CloudSyncBundle {
         history: &[HistoryItem],
         shared_tabs: &[SharedTabItem],
         reading_list: &[ReadingListItem],
+        notes: &[NoteItem],
         site_rules: &[SiteRule],
         themes: &[ThemePreset],
         adblock: &AdblockConfig,
@@ -103,6 +107,7 @@ impl CloudSyncBundle {
             history: hist_slice,
             shared_tabs: shared_tabs.iter().take(30).cloned().collect(),
             reading_list: reading_list.iter().take(300).cloned().collect(),
+            notes: notes.iter().take(200).cloned().collect(),
             site_rules: site_rules.to_vec(),
             custom_themes: themes.iter().filter(|t| !t.builtin).cloned().collect(),
             adblock_custom_blocked: adblock.custom_blocked_domains.clone(),
@@ -821,14 +826,6 @@ pub fn spawn_cloud_sync_push_ex(
     }
 }
 
-pub fn spawn_cloud_sync_pull(
-    cfg: SyncTargetConfig,
-    proxy: EventLoopProxy<UserEvent>,
-    zh: bool,
-) {
-    spawn_cloud_sync_pull_ex(cfg, proxy, zh, false, "pull");
-}
-
 pub fn spawn_cloud_sync_pull_ex(
     cfg: SyncTargetConfig,
     proxy: EventLoopProxy<UserEvent>,
@@ -998,7 +995,7 @@ mod tests {
         let cfg = AppConfig::default();
         let adb = AdblockConfig::default();
         let vault = PasswordVault::default();
-        let b = CloudSyncBundle::build(&cfg, &[], &[], &[], &[], &[], &[], &adb, &vault);
+        let b = CloudSyncBundle::build(&cfg, &[], &[], &[], &[], &[], &[], &[], &adb, &vault);
         let json = serde_json::to_string(&b).unwrap();
         assert!(!json.contains("sync_token"));
         assert!(!json.contains("sync_vault_passphrase"));

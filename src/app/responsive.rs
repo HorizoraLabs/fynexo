@@ -87,7 +87,7 @@ impl BrowserWindow {
     ) -> (ContentBounds, f64, Option<(ContentBounds, f64)>) {
         if !self.responsive.active
             || self.window.fullscreen().is_some()
-            || self.effective_split_tab_id().is_some()
+            || self.has_active_split()
         {
             return (page, 1.0, None);
         }
@@ -175,7 +175,7 @@ impl BrowserWindow {
     pub(super) fn sync_responsive_cdp(&mut self, eff_scale: f64, force: bool) {
         let should_emulate = self.responsive.active
             && self.window.fullscreen().is_none()
-            && self.effective_split_tab_id().is_none();
+            && !self.has_active_split();
 
         if self.responsive_emulated_tab != 0
             && (!should_emulate || self.responsive_emulated_tab != self.active_tab_id)
@@ -232,7 +232,7 @@ impl BrowserWindow {
         event_proxy: &EventLoopProxy<UserEvent>,
     ) {
         let (eff_page_bounds, _) = self.devtools_layout_metrics();
-        let (_, _, companion_opt) = if self.effective_split_tab_id().is_some() {
+        let (_, _, companion_opt) = if self.has_active_split() {
             (eff_page_bounds, 1.0, None)
         } else {
             self.responsive_viewport_metrics(eff_page_bounds)

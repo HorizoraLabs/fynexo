@@ -7,7 +7,6 @@ import {
    Download,
    FolderOpen,
    KeyRound,
-   PanelRight,
    Puzzle,
    RefreshCw,
    RotateCcw,
@@ -29,6 +28,7 @@ import {
    ConfirmButton,
    DisclosureSection,
    GroupLabel,
+   SectionFooterActions,
    SectionHeader,
    SettingCard,
    useSettings,
@@ -42,7 +42,6 @@ const TOOLBAR_LABELS: Record<string, { zh: string; en: string }> = {
    downloads: { zh: '下载', en: 'Downloads' },
    extensions: { zh: '扩展', en: 'Extensions' },
    shield: { zh: '广告护盾', en: 'Shield' },
-   sidepanel: { zh: '侧边栏', en: 'Side Panel' },
    split: { zh: '分屏视图', en: 'Split View' },
 };
 
@@ -142,33 +141,6 @@ export const StudioSection: React.FC = () => {
       <div>
          <SectionHeader
             title={translate(zh, 'settings.studio.ui_studio_title')}
-            actions={
-               <>
-                  <Button
-                     size="sm"
-                     variant="ghost"
-                     onClick={() => {
-                        sendIpc({ type: 'RELOAD_STYLES' });
-                        showToast(
-                           translate(zh, 'settings.studio.reloaded_styles_from_disk'),
-                        );
-                     }}
-                  >
-                     <RefreshCw className="h-3.5 w-3.5" />
-                     {translate(zh, 'settings.studio.reload')}
-                  </Button>
-                  <ConfirmButton
-                     variant="ghost"
-                     label={translate(zh, 'settings.studio.reset_all')}
-                     onConfirm={() => {
-                        sendIpc({ type: 'RESET_STYLES' });
-                        showToast(
-                           translate(zh, 'settings.studio.reset_component_styles_to_defaults'),
-                        );
-                     }}
-                  />
-               </>
-            }
          />
 
          {!isMobile && (
@@ -259,15 +231,6 @@ export const StudioSection: React.FC = () => {
                                  toolbar_items: next,
                               });
                            },
-                        },
-                        {
-                           id: 'sidepanel',
-                           zh: TOOLBAR_LABELS.sidepanel.zh,
-                           en: TOOLBAR_LABELS.sidepanel.en,
-                           icon: PanelRight,
-                           checked: toolbarItems.includes('sidepanel'),
-                           toggle: (v: boolean) =>
-                              toggleToolbarItem('sidepanel', v),
                         },
                         {
                            id: 'vault',
@@ -1072,6 +1035,53 @@ export const StudioSection: React.FC = () => {
                </div>
             </div>
          </DisclosureSection>
+
+         <SectionFooterActions
+            rows={[
+               {
+                  id: 'reload',
+                  label: translate(zh, 'settings.footer.reload_from_disk'),
+                  hint: translate(zh, 'settings.footer.studio_reload_hint'),
+                  actions: (
+                     <Button
+                        size="sm"
+                        onClick={() => {
+                           sendIpc({ type: 'RELOAD_STYLES' });
+                           showToast(
+                              translate(
+                                 zh,
+                                 'settings.studio.reloaded_styles_from_disk',
+                              ),
+                           );
+                        }}
+                     >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        {translate(zh, 'settings.studio.reload')}
+                     </Button>
+                  ),
+               },
+               {
+                  id: 'reset',
+                  label: translate(zh, 'settings.footer.reset_to_defaults'),
+                  hint: translate(zh, 'settings.footer.studio_reset_hint'),
+                  danger: true,
+                  actions: (
+                     <ConfirmButton
+                        label={translate(zh, 'settings.studio.reset_all')}
+                        onConfirm={() => {
+                           sendIpc({ type: 'RESET_STYLES' });
+                           showToast(
+                              translate(
+                                 zh,
+                                 'settings.studio.reset_component_styles_to_defaults',
+                              ),
+                           );
+                        }}
+                     />
+                  ),
+               },
+            ]}
+         />
       </div>
    );
 };

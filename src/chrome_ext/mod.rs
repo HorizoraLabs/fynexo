@@ -89,14 +89,6 @@ pub fn chrome_extensions_dir() -> PathBuf {
     dir
 }
 
-pub fn chrome_extensions_dir_display() -> String {
-    let p = chrome_extensions_dir();
-    fs::canonicalize(&p)
-        .unwrap_or(p)
-        .to_string_lossy()
-        .replace("\\\\?\\", "")
-}
-
 pub fn load_registry() -> Vec<ChromeExtensionEntry> {
     let path = synced_json_path("chrome_extensions.json");
     if let Ok(raw) = fs::read_to_string(&path) {

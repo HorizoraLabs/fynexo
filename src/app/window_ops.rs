@@ -2,13 +2,22 @@
 //! dispatch helpers for `BrowserWindow`.
 
 #[cfg(target_os = "windows")]
+use std::collections::HashSet;
+#[cfg(target_os = "windows")]
+use wry::{MemoryUsageLevel, WebViewExtWindows};
+
+#[cfg(target_os = "windows")]
+use crate::util::LockExt;
+
+#[cfg(target_os = "windows")]
 use super::cdp;
 #[cfg(target_os = "windows")]
 use super::responsive::{responsive_network_id, responsive_scheme_id};
 #[cfg(target_os = "windows")]
 use super::webview::{
-    apply_hud_window_region, bring_hud_to_top, compute_content_bounds, estimate_initial_regions,
-    logical_regions_to_physical, place_behind_hud, sync_webview_bounds, sync_webview_bounds_rect,
+    apply_hud_window_region, bring_hud_to_top, compute_content_bounds, compute_frame_cutout,
+    estimate_initial_regions, logical_regions_to_physical, place_behind_hud, sync_webview_bounds,
+    sync_webview_bounds_rect,
 };
 use super::webview::ContentBounds;
 use super::{eval_on_active_and_visible, BrowserWindow};
@@ -96,36 +105,59 @@ impl BrowserWindow {
     }
 
     #[cfg(target_os = "windows")]
-    pub(super) fn split_pane_bounds(&self) -> (ContentBounds, ContentBounds) {
-        let (cb, _) = self.devtools_layout_metrics();
-        let gap = 4u32;
-        if cb.width <= 320 {
-            return (cb, cb);
+    pub(super) fn effective_split_tree(&self) -> Option<super::split_tree::SplitNode> {
+        let tree = self.split_tree.as_ref()?;
+        if !tree.contains(self.active_tab_id) {
+            return None;
         }
-        let ratio = self.split_ratio.clamp(0.25, 0.75);
-        let left_w = ((cb.width as f64) * ratio)
-            .round()
-            .clamp(160.0, (cb.width.saturating_sub(160 + gap)) as f64) as u32;
-        let right_w = cb.width.saturating_sub(left_w + gap);
-        let left = ContentBounds {
-            x: cb.x,
-            y: cb.y,
-            width: left_w,
-            height: cb.height,
-        };
-        let right = ContentBounds {
-            x: cb.x + (left_w + gap) as i32,
-            y: cb.y,
-            width: right_w,
-            height: cb.height,
-        };
-        (left, right)
+        let pruned = tree.clone().prune_to_valid(&|tid| self.pool.contains(tid))?;
+        if pruned.leaf_count() >= 2 {
+            Some(pruned)
+        } else {
+            None
+        }
     }
 
     #[cfg(target_os = "windows")]
-    pub(super) fn effective_split_tab_id(&self) -> Option<usize> {
-        self.split_tab_id
-            .filter(|&sid| sid != self.active_tab_id && self.pool.contains(sid))
+    pub(super) fn split_group_tabs(&self) -> Vec<usize> {
+        self.split_tree
+            .as_ref()
+            .filter(|t| t.leaf_count() >= 2)
+            .map(|t| t.leaf_ids())
+            .unwrap_or_default()
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(super) fn has_active_split(&self) -> bool {
+        self.effective_split_tree().is_some()
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(super) fn is_tab_in_active_split(&self, tid: usize) -> bool {
+        self.effective_split_tree()
+            .is_some_and(|t| t.contains(tid))
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(super) fn split_pane_layout(&self) -> Vec<(usize, ContentBounds)> {
+        let Some(tree) = self.effective_split_tree() else {
+            return Vec::new();
+        };
+        let (cb, _) = self.devtools_layout_metrics();
+        let sf = self.window.scale_factor().max(0.1);
+        let gap = (6.0 * sf).round().max(4.0) as u32;
+        let min_pane = (110.0 * sf).round().max(64.0) as u32;
+        tree.compute_layout(cb, gap, min_pane)
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(super) fn pane_bounds_for_tab(&self, tab_id: usize) -> ContentBounds {
+        for (tid, b) in self.split_pane_layout() {
+            if tid == tab_id {
+                return b;
+            }
+        }
+        self.primary_content_bounds()
     }
 
     pub(super) fn ensure_visible_from_tray(&mut self) {
@@ -139,8 +171,11 @@ impl BrowserWindow {
 
     #[cfg(target_os = "windows")]
     pub(super) fn primary_content_bounds(&self) -> ContentBounds {
-        if self.effective_split_tab_id().is_some() {
-            self.split_pane_bounds().0
+        let layout = self.split_pane_layout();
+        if let Some((_, b)) = layout.iter().find(|(id, _)| *id == self.active_tab_id) {
+            *b
+        } else if let Some((_, b)) = layout.first() {
+            *b
         } else {
             self.responsive_viewport_metrics(self.devtools_layout_metrics().0).0
         }
@@ -148,14 +183,27 @@ impl BrowserWindow {
 
     #[cfg(target_os = "windows")]
     pub(super) fn sync_split_hud_state(&self, bridge_tok_js: &str) {
-        let active_split = self
-            .split_tab_id
-            .filter(|&sid| sid != self.active_tab_id)
+        let eff_tree = self.effective_split_tree();
+        let active_tabs = eff_tree
+            .as_ref()
+            .map(|t| t.leaf_ids())
+            .unwrap_or_default();
+        let group_tabs = self.split_group_tabs();
+        let legacy_sid = active_tabs
+            .iter()
+            .copied()
+            .find(|&tid| tid != self.active_tab_id)
             .unwrap_or(0);
-        let ratio = self.split_ratio.clamp(0.25, 0.75);
+        let ratio = eff_tree.as_ref().map(|t| t.root_ratio()).unwrap_or(0.5);
+        let active_json = serde_json::to_string(&active_tabs).unwrap_or_else(|_| "[]".to_string());
+        let group_json = serde_json::to_string(&group_tabs).unwrap_or_else(|_| "[]".to_string());
+        let tree_json = match eff_tree {
+            Some(ref tree) => serde_json::to_string(tree).unwrap_or_else(|_| "null".to_string()),
+            None => "null".to_string(),
+        };
         let script = format!(
-            "window.__fynexo_set_split_state__ && window.__fynexo_set_split_state__({}, {:.4}, {});",
-            active_split, ratio, bridge_tok_js
+            "window.__fynexo_set_split_state__ && window.__fynexo_set_split_state__({}, {:.4}, {}, {}, {}, {});",
+            legacy_sid, ratio, active_json, group_json, tree_json, bridge_tok_js
         );
         let _ = self.hud_webview.evaluate_script(&script);
     }
@@ -179,24 +227,25 @@ impl BrowserWindow {
     }
 
     pub(super) fn reveal_tab_safe(&mut self, id: usize, bridge_tok_js: &str) {
-        #[cfg(target_os = "windows")]
-        let cbounds = self.primary_content_bounds();
-        #[cfg(not(target_os = "windows"))]
-        let cbounds = self.content_bounds_val();
         let focus_tab = self.should_focus_content();
         #[cfg(target_os = "windows")]
-        let hud = Some(&self.hud_webview);
-        #[cfg(not(target_os = "windows"))]
-        let hud: Option<&wry::WebView> = None;
-        self.pool
-            .reveal_tab(id, cbounds, hud, focus_tab, bridge_tok_js);
-        #[cfg(target_os = "windows")]
-        if let Some(sid) = self.split_tab_id {
-            if sid != id && self.pool.contains(sid) {
-                let (_, right_b) = self.split_pane_bounds();
+        {
+            let layout = self.split_pane_layout();
+            if layout.len() >= 2 && layout.iter().any(|(tid, _)| *tid == id) {
                 self.pool
-                    .show_secondary_tab(sid, right_b, Some(&self.hud_webview));
+                    .show_split_panes(&layout, id, Some(&self.hud_webview), focus_tab);
+                return;
             }
+            self.pool.hide_extra_visible_tabs();
+            let cbounds = self.primary_content_bounds();
+            self.pool
+                .reveal_tab(id, cbounds, Some(&self.hud_webview), focus_tab, bridge_tok_js);
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let cbounds = self.content_bounds_val();
+            self.pool
+                .reveal_tab(id, cbounds, None, focus_tab, bridge_tok_js);
         }
     }
 
@@ -286,14 +335,31 @@ impl BrowserWindow {
             sf,
             self.content_bounds,
         );
-        if phys != self.last_applied_phys_regions {
-            apply_hud_window_region(&self.hud_webview, &phys);
+        let frame_cutout = if self.window.fullscreen().is_none() {
+            compute_frame_cutout(self.content_bounds, sf, self.hud_frame_radius)
+        } else {
+            None
+        };
+        if phys != self.last_applied_phys_regions
+            || frame_cutout != self.last_applied_frame_cutout
+            || size_changed
+        {
+            apply_hud_window_region(&self.hud_webview, &phys, sz.width, sz.height, frame_cutout);
             self.last_applied_phys_regions = phys;
+            self.last_applied_frame_cutout = frame_cutout;
         }
-        let effective_split_id = self.effective_split_tab_id();
-        let split_key = (effective_split_id, (self.split_ratio * 1000.0).round() as u32);
+        let effective_tree = self.effective_split_tree();
+        let effective_split = effective_tree
+            .as_ref()
+            .map(|t| t.leaf_ids())
+            .unwrap_or_default();
+        let has_split = effective_split.len() >= 2;
+        let split_key: Vec<u64> = effective_tree
+            .as_ref()
+            .map(|t| t.layout_signature())
+            .unwrap_or_default();
         let (eff_page_bounds, dt_bounds_opt) = self.devtools_layout_metrics();
-        let (target_page_bounds, eff_resp_scale, companion_opt) = if effective_split_id.is_some() {
+        let (target_page_bounds, eff_resp_scale, companion_opt) = if has_split {
             (eff_page_bounds, 1.0, None)
         } else {
             self.responsive_viewport_metrics(eff_page_bounds)
@@ -309,7 +375,7 @@ impl BrowserWindow {
         );
         let resp_visible = self.responsive.active
             && self.window.fullscreen().is_none()
-            && effective_split_id.is_none();
+            && !has_split;
         let net_id = responsive_network_id(&self.responsive.network);
         let scheme_id = responsive_scheme_id(&self.responsive.color_scheme);
         let resp_key = (
@@ -325,8 +391,13 @@ impl BrowserWindow {
             self.responsive.dual_view,
         );
         let bounds_changed = self.content_bounds != self.last_applied_content_bounds;
-        let split_changed = split_key != self.last_applied_split
-            || self.pool.secondary_visible_id() != effective_split_id;
+        let current_extra_mismatch = if has_split {
+            effective_split.iter().any(|&tid| !self.pool.is_visible_tab(tid))
+                || (self.pool.extra_visible_ids().len() + 1 != effective_split.len())
+        } else {
+            !self.pool.extra_visible_ids().is_empty()
+        };
+        let split_changed = split_key != self.last_applied_split || current_extra_mismatch;
         let dt_changed = dt_key != self.last_applied_devtools;
         let resp_changed = resp_key != self.last_applied_responsive;
         if size_changed || split_changed || dt_changed || resp_changed {
@@ -356,13 +427,17 @@ impl BrowserWindow {
             if let Some(ref peek_wv) = self.peek_webview {
                 sync_webview_bounds_rect(peek_wv, self.peek_card_bounds());
             }
-            if let Some(sid) = effective_split_id {
-                let (left_b, right_b) = self.split_pane_bounds();
-                self.pool
-                    .show_secondary_tab(sid, right_b, Some(&self.hud_webview));
-                self.pool.resize_split(left_b, right_b);
+            if has_split {
+                let layout = self.split_pane_layout();
+                self.pool.show_split_panes(
+                    &layout,
+                    self.active_tab_id,
+                    Some(&self.hud_webview),
+                    false,
+                );
+                self.pool.resize_split_panes(&layout);
             } else {
-                self.pool.hide_secondary_tab();
+                self.pool.hide_extra_visible_tabs();
                 self.pool.resize_all(target_page_bounds);
             }
             if let (Some(ref dt_wv), Some(dt_b)) = (&self.devtools_webview, dt_bounds_opt) {
@@ -393,5 +468,44 @@ impl BrowserWindow {
             self.last_applied_responsive = resp_key;
         }
         self.sync_responsive_cdp(eff_resp_scale, false);
+    }
+
+    /// Transitions all window WebViews to low-memory tier, suspends quiet background tabs,
+    /// and releases the recycled `about:blank` controller when minimized.
+    #[cfg(target_os = "windows")]
+    pub(super) fn enter_minimized_low_memory(&mut self) {
+        self.pool.set_all_memory_low();
+        let _ = self.hud_webview.set_memory_usage_level(MemoryUsageLevel::Low);
+        if let Some(ref comp) = self.responsive_companion_webview {
+            let _ = comp.set_memory_usage_level(MemoryUsageLevel::Low);
+        }
+        if let Some(ref peek) = self.peek_webview {
+            let _ = peek.set_memory_usage_level(MemoryUsageLevel::Low);
+        }
+        let tabs = self.tab_manager.lock_safe().tabs.clone();
+        let protected: HashSet<usize> = self.auto_reload_tabs.keys().copied().collect();
+        let _ = self.pool.suspend_quiet_background_tabs(
+            &tabs,
+            self.active_tab_id,
+            std::time::Duration::ZERO,
+            &protected,
+            &self.loading_tabs,
+        );
+        let _ = self.pool.release_idle_webview();
+    }
+
+    /// Restores foreground WebViews to normal memory tier and resumes them after unminimizing.
+    #[cfg(target_os = "windows")]
+    pub(super) fn restore_from_minimized(&mut self) {
+        let _ = self
+            .hud_webview
+            .set_memory_usage_level(MemoryUsageLevel::Normal);
+        if let Some(ref comp) = self.responsive_companion_webview {
+            let _ = comp.set_memory_usage_level(MemoryUsageLevel::Normal);
+        }
+        if let Some(ref peek) = self.peek_webview {
+            let _ = peek.set_memory_usage_level(MemoryUsageLevel::Normal);
+        }
+        self.pool.restore_visible_webviews();
     }
 }

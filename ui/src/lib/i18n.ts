@@ -17,10 +17,3 @@ export function translate(
       params[k] !== undefined && params[k] !== null ? String(params[k]) : '',
    );
 }
-
-export function createTranslator(isZh: boolean) {
-   return (
-      key: LocaleKey,
-      params?: Record<string, string | number | null | undefined>,
-   ): string => translate(isZh, key, params);
-}

@@ -13,6 +13,7 @@ const ALL_PAGES = [
   'downloads',
   'bookmarks',
   'history',
+  'notes',
   'newtab',
   'settings',
   'blocked',

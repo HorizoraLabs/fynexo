@@ -175,12 +175,11 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
    {
       id: 'gen-gestures',
       section: 'sec-general',
-      zh: '划词扩展、侧边网页与命令链',
-      en: 'Selection actions, web panels & chains',
+      zh: '划词扩展与侧边网页',
+      en: 'Selection actions & custom web panels',
       matchZh: '高级自定义',
       matchEn: 'Power Customization',
       keywords: 'selection action side panel web panel command chain macro 划词 侧边栏 命令链',
-      desktopOnly: true,
    },
 
    // Account
@@ -260,11 +259,11 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
    {
       id: 'app-layout',
       section: 'sec-appearance',
-      zh: '标签栏布局 (顶置 / 侧边 / 沉浸隐藏)',
-      en: 'Layout (Top / Side / Zen Auto-hide)',
+      zh: '标签栏布局 (顶置 / 单行极简 / 侧边 / 沉浸隐藏)',
+      en: 'Layout (Top / Single-row / Side / Zen Auto-hide)',
       matchZh: '布局',
       matchEn: 'Layout',
-      keywords: 'layout vertical sidebar top tabs zen auto hide 布局 垂直标签 侧边栏 沉浸 隐藏',
+      keywords: 'layout vertical sidebar top tabs single row compact zen auto hide 布局 单行 极简 垂直标签 侧边栏 沉浸 隐藏',
       desktopOnly: true,
    },
    {
@@ -624,6 +623,13 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
       en: 'Fine Geometry, Toolbar Order & Typography',
       keywords: 'topbar titlebar height tab width radius font_sans full width 尺寸 高度 宽度 宽屏',
       desktopOnly: true,
+   },
+   {
+      id: 'stu-mobile-dock',
+      section: 'sec-styles',
+      zh: '移动端底栏位置、高度与界面字体排版',
+      en: 'Mobile Dock, UI Typography & Reader Font',
+      keywords: 'mobile dock bar height position top bottom font_sans reader brand scrollbar 移动端 底栏 高度 字体 阅读',
    },
    {
       id: 'stu-css',

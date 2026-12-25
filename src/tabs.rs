@@ -186,6 +186,8 @@ fn initial_title_for(url: &str) -> String {
         "Bookmarks".to_string()
     } else if url.starts_with("fynexo://downloads") {
         "Downloads".to_string()
+    } else if url.starts_with("fynexo://notes") {
+        "Notes".to_string()
     } else if let Some(rest) = url
         .strip_prefix("https://")
         .or_else(|| url.strip_prefix("http://"))
@@ -594,14 +596,6 @@ impl TabManager {
             .unwrap_or_else(|| "fynexo://newtab".to_string())
     }
 
-    pub fn active_scroll_y(&self) -> f64 {
-        self.tabs
-            .iter()
-            .find(|t| t.id == self.active_id)
-            .map(|t| t.scroll_y)
-            .unwrap_or(0.0)
-    }
-
     pub fn url_and_scroll_for(&self, id: usize) -> (String, f64) {
         self.tabs
             .iter()
@@ -763,6 +757,15 @@ impl TabManager {
     }
 
     pub fn reorder_tab(&mut self, from_id: usize, to_id: usize) -> bool {
+        self.reorder_tab_with_edge(from_id, to_id, None)
+    }
+
+    pub fn reorder_tab_with_edge(
+        &mut self,
+        from_id: usize,
+        to_id: usize,
+        edge: Option<&str>,
+    ) -> bool {
         if from_id == to_id {
             return false;
         }
@@ -777,12 +780,45 @@ impl TabManager {
         }
         let target_group = self.tabs[to_idx].group_id.clone();
         let mut item = self.tabs.remove(from_idx);
+        let adj_to = if from_idx < to_idx {
+            to_idx - 1
+        } else {
+            to_idx
+        };
+        let insert_idx = match edge {
+            Some("before") => adj_to,
+            Some("after") => (adj_to + 1).min(self.tabs.len()),
+            _ => to_idx.min(self.tabs.len()),
+        };
         // Keep tab groups visually contiguous when dragging across groups
         if !item.pinned && item.group_id != target_group {
             item.group_id = target_group;
         }
-        self.tabs.insert(to_idx, item);
+        self.tabs.insert(insert_idx, item);
         self.prune_empty_groups();
+        self.save();
+        insert_idx != from_idx
+    }
+
+    /// Move an existing tab (e.g. freshly migrated from another window) to a target index
+    /// while respecting the pinned/unpinned boundary.
+    pub fn move_tab_to_index(&mut self, tab_id: usize, target_index: usize) -> bool {
+        let Some(from_idx) = self.tabs.iter().position(|t| t.id == tab_id) else {
+            return false;
+        };
+        let pinned = self.tabs[from_idx].pinned;
+        let pinned_count = self.tabs.iter().filter(|t| t.pinned).count();
+        let (min_idx, max_idx) = if pinned {
+            (0, pinned_count.saturating_sub(1))
+        } else {
+            (pinned_count, self.tabs.len().saturating_sub(1))
+        };
+        let clamped = target_index.clamp(min_idx, max_idx);
+        if clamped == from_idx {
+            return false;
+        }
+        let item = self.tabs.remove(from_idx);
+        self.tabs.insert(clamped, item);
         self.save();
         true
     }
@@ -849,6 +885,7 @@ impl TabManager {
             || u.starts_with("fynexo://history")
             || u.starts_with("fynexo://bookmarks")
             || u.starts_with("fynexo://downloads")
+            || u.starts_with("fynexo://notes")
         {
             return;
         }
@@ -1162,6 +1199,7 @@ impl TabManager {
                                     | "History"
                                     | "Bookmarks"
                                     | "Downloads"
+                                    | "Notes"
                             ))
                     {
                         t.title = initial_title_for(trimmed);
@@ -1209,10 +1247,6 @@ impl TabManager {
         }
         self.save();
         Some(entry.url)
-    }
-
-    pub fn update_active_info(&mut self, title: Option<&str>, url: Option<&str>) -> bool {
-        self.update_tab_info(self.active_id, title, url)
     }
 
     pub fn update_tab_scroll(&mut self, id: usize, scroll_y: f64) -> bool {

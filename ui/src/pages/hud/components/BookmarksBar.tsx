@@ -4,6 +4,7 @@ import { SiteEmblem } from '@/components/SiteEmblem';
 import UI_DEFAULTS from '@/lib/defaults.json';
 import { translate } from '@/lib/i18n';
 import { hudIpc, useHud } from '../HudContext';
+import { DropIndicator } from '../ui/HudPrimitives';
 
 const BM_DRAG_MIME = 'application/x-fynexo-bookmark';
 
@@ -62,7 +63,11 @@ export const BookmarksBar: React.FC<{ verticalLeftRail?: boolean }> = ({
    const layout = String(styles.topbar?.layout || 'deck').toLowerCase();
    const dockBottom =
       String(styles.topbar?.dock_position || 'top').toLowerCase() === 'bottom';
-   const fusedDeck = layout !== 'vertical' && !dockBottom;
+   const fusedDeck =
+      layout !== 'vertical' &&
+      layout !== 'single' &&
+      layout !== 'compact' &&
+      !dockBottom;
 
    const clearDrag = useCallback(() => {
       setDragUrl(null);
@@ -215,12 +220,8 @@ export const BookmarksBar: React.FC<{ verticalLeftRail?: boolean }> = ({
 
             return (
                <div key={`${bm.url}_${bm.title}`} className="relative shrink-0">
-                  {isBefore && (
-                     <span className="pointer-events-none absolute top-1 bottom-1 -left-1 z-20 w-[2.5px] rounded-full bg-(--fnx-accent) shadow-[0_0_6px_var(--fnx-accent)]" />
-                  )}
-                  {isAfter && (
-                     <span className="pointer-events-none absolute top-1 -right-1 bottom-1 z-20 w-[2.5px] rounded-full bg-(--fnx-accent) shadow-[0_0_6px_var(--fnx-accent)]" />
-                  )}
+                  {isBefore && <DropIndicator axis="x" edge="before" />}
+                  {isAfter && <DropIndicator axis="x" edge="after" />}
                   <button
                      type="button"
                      draggable
@@ -322,7 +323,7 @@ export const BookmarksBar: React.FC<{ verticalLeftRail?: boolean }> = ({
                         isDragging ? 'opacity-40' : ''
                      } ${
                         isMerge
-                           ? 'scale-[1.03] bg-(--fnx-accent-bg) text-(--fnx-accent) ring-1 ring-(--fnx-accent)'
+                           ? 'scale-[1.03] bg-(--fnx-accent-bg) text-(--fnx-accent-text) ring-1 ring-(--fnx-accent)'
                            : 'text-(--fnx-secondary) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)'
                      } ${isBefore ? 'translate-x-0.5' : ''} ${
                         isAfter ? '-translate-x-0.5' : ''
@@ -413,9 +414,9 @@ export const BookmarksBar: React.FC<{ verticalLeftRail?: boolean }> = ({
                   title={name}
                   className={`inline-flex h-6.5 max-w-44 shrink-0 cursor-pointer items-center gap-1.5 rounded-(--r-md) px-2 transition-all duration-120 ${
                      isDropTarget
-                        ? 'scale-[1.03] bg-(--fnx-accent-bg) text-(--fnx-accent) ring-1 ring-(--fnx-accent)'
+                        ? 'scale-[1.03] bg-(--fnx-accent-bg) text-(--fnx-accent-text) ring-1 ring-(--fnx-accent)'
                         : isOpen
-                          ? 'bg-(--fnx-accent-bg) text-(--fnx-accent)'
+                          ? 'bg-(--fnx-accent-bg) text-(--fnx-accent-text)'
                           : 'text-(--fnx-secondary) hover:bg-(--fnx-hover) hover:text-(--fnx-fg)'
                   }`}
                >

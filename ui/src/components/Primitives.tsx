@@ -19,14 +19,14 @@ export const Button: React.FC<ButtonProps> = ({
 }) => {
    const sizeCls =
       size === 'sm'
-         ? 'h-[var(--ctrl-sm)] px-2.5 text-[var(--t-xs)] rounded-[var(--r-sm)] gap-1.5'
+         ? 'h-[var(--ctrl-sm)] px-2.5 text-[length:var(--t-xs)] rounded-[var(--r-sm)] gap-1.5'
          : size === 'lg'
-           ? 'h-[var(--ctrl-lg)] px-4 text-[var(--t-md)] rounded-[var(--r-md)] gap-2'
-           : 'h-[var(--ctrl-md)] px-3 text-[var(--t-xs)] rounded-[var(--r-md)] gap-1.5';
+           ? 'h-[var(--ctrl-lg)] px-4 text-[length:var(--t-md)] rounded-[var(--r-md)] gap-2'
+           : 'h-[var(--ctrl-md)] px-3 text-[length:var(--t-xs)] rounded-[var(--r-md)] gap-1.5';
 
    const variantCls =
       variant === 'primary'
-         ? 'border border-(--fnx-accent) bg-(--fnx-accent) text-[var(--fnx-on-accent)] hover:opacity-90 font-semibold'
+         ? 'border border-(--fnx-accent) bg-(--fnx-accent) text-(--fnx-on-accent) hover:opacity-90 font-semibold'
          : variant === 'danger'
            ? 'border border-[color-mix(in_srgb,var(--fnx-danger)_38%,var(--fnx-hairline))] bg-[color-mix(in_srgb,var(--fnx-danger)_10%,transparent)] text-[var(--fnx-danger)] hover:bg-[color-mix(in_srgb,var(--fnx-danger)_18%,transparent)] font-medium'
            : variant === 'ghost'
@@ -76,8 +76,10 @@ export const Switch: React.FC<SwitchProps> = ({
       }`}
    >
       <span
-         className={`inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform duration-150 ${
-            checked ? 'translate-x-[18px]' : 'translate-x-[2px]'
+         className={`inline-block h-4 w-4 rounded-full shadow-xs transition-[transform,background-color] duration-150 ${
+            checked
+               ? 'translate-x-[18px] bg-(--fnx-on-accent)'
+               : 'translate-x-[2px] bg-white'
          }`}
       />
    </button>
@@ -107,7 +109,7 @@ export const Input = React.forwardRef<
    return (
       <input
          ref={ref}
-         className={`${hasHeight ? '' : 'h-[var(--ctrl-md)]'} ${hasWidth ? 'min-w-0' : 'w-full'} rounded-[var(--r-md)] border border-(--fnx-hairline) bg-(--fnx-surface) ${padCls} ${hasTextSize ? '' : 'text-[var(--t-sm)]'} text-(--fnx-fg) placeholder:text-(--fnx-muted) outline-none transition-colors focus:border-(--fnx-accent) disabled:opacity-45 disabled:cursor-not-allowed ${className}`}
+         className={`${hasHeight ? '' : 'h-[var(--ctrl-md)]'} ${hasWidth ? 'min-w-0' : 'w-full'} rounded-[var(--r-md)] border border-(--fnx-hairline) bg-(--fnx-surface) ${padCls} ${hasTextSize ? '' : 'text-[length:var(--t-sm)]'} text-(--fnx-fg) placeholder:text-(--fnx-muted) outline-none transition-colors focus:border-(--fnx-accent) disabled:opacity-45 disabled:cursor-not-allowed ${className}`}
          {...rest}
       />
    );
@@ -121,7 +123,7 @@ export const Select: React.FC<
    const hasTextSize = /(?:^|\s)text-(?:xs|sm|base|lg|xl|\[)/.test(className);
    return (
       <select
-         className={`${hasHeight ? '' : 'h-[var(--ctrl-md)]'} rounded-[var(--r-md)] border border-(--fnx-hairline) bg-(--fnx-surface) px-2.5 ${hasTextSize ? '' : 'text-[var(--t-sm)]'} text-(--fnx-fg) outline-none transition-colors focus:border-(--fnx-accent) cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${className}`}
+         className={`${hasHeight ? '' : 'h-[var(--ctrl-md)]'} rounded-[var(--r-md)] border border-(--fnx-hairline) bg-(--fnx-surface) px-2.5 ${hasTextSize ? '' : 'text-[length:var(--t-sm)]'} text-(--fnx-fg) outline-none transition-colors focus:border-(--fnx-accent) cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${className}`}
          {...rest}
       >
          {children}
@@ -161,7 +163,7 @@ export const ToastBanner: React.FC<{ message: string; visible: boolean }> = ({
       role="status"
       aria-live="polite"
       data-fnx="toast"
-      className={`fixed bottom-[calc(var(--fnx-host-bottom-offset,0px)+20px)] right-5 z-50 max-w-sm rounded-[var(--r-md)] border border-(--fnx-hairline-hover) bg-(--fnx-panel) px-3.5 py-2 text-[var(--t-xs)] font-medium text-(--fnx-fg) shadow-lg transition-all duration-150 pointer-events-none ${
+      className={`fixed bottom-[calc(var(--fnx-host-bottom-offset,0px)+20px)] right-5 z-50 max-w-sm rounded-[var(--r-md)] border border-(--fnx-hairline-hover) bg-(--fnx-panel) px-3.5 py-2 text-[length:var(--t-xs)] font-medium text-(--fnx-fg) shadow-lg transition-all duration-150 pointer-events-none ${
          visible ? 'translate-y-0 opacity-100' : 'translate-y-2 opacity-0'
       }`}
    >
@@ -192,14 +194,14 @@ export const SettingRow: React.FC<{
          stacked
             ? 'gap-3'
             : `sm:flex-row ${alignTop ? 'sm:items-start' : 'sm:items-center'} justify-between gap-3`
-      } py-4 border-b border-(--fnx-hairline) ${className}`}
+      } py-3.5 border-b border-(--fnx-hairline) ${className}`}
    >
       <div className={stacked ? 'min-w-0' : 'min-w-0 flex-1 sm:min-w-[180px] sm:pr-3'}>
-         <div className="text-[13.5px] font-medium text-(--fnx-fg)">
+         <div className="text-[13px] font-medium text-(--fnx-fg)">
             {label}
          </div>
          {hint && (
-            <div className="mt-0.5 text-[12.5px] leading-relaxed text-(--fnx-muted)">
+            <div className="mt-0.5 text-[12px] leading-relaxed text-(--fnx-muted)">
                {hint}
             </div>
          )}

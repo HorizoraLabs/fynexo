@@ -222,7 +222,20 @@ fn default_tab_dblclick_action() -> String {
 }
 
 fn default_side_panel_side() -> String {
-    "right".to_string()
+    "left".to_string()
+}
+
+fn default_side_panel_mode() -> String {
+    "on".to_string()
+}
+
+fn default_side_panel_items() -> Vec<String> {
+    vec![
+        "notes".to_string(),
+        "reading".to_string(),
+        "bookmarks".to_string(),
+        "history".to_string(),
+    ]
 }
 
 fn default_startup_mode() -> String {
@@ -622,11 +635,15 @@ pub struct AppConfig {
     pub show_addr_lock: bool,
     #[serde(default = "default_true")]
     pub show_addr_hint: bool,
-    /// Side Panel custom web panels & dock side (`"right"` | `"left"`).
+    /// Side Panel custom web panels, system button order, dock side (`"left"` | `"right"`), and enabled mode (`"on"` | `"off"`).
     #[serde(default)]
     pub web_panels: Vec<WebPanelItem>,
+    #[serde(default = "default_side_panel_items")]
+    pub side_panel_items: Vec<String>,
     #[serde(default = "default_side_panel_side")]
     pub side_panel_side: String,
+    #[serde(default = "default_side_panel_mode")]
+    pub side_panel_mode: String,
     /// Startup behavior: `"restore"` (default) | `"newtab"` | `"urls"`.
     #[serde(default = "default_startup_mode")]
     pub startup_mode: String,
@@ -750,7 +767,9 @@ impl Default for AppConfig {
             show_addr_lock: true,
             show_addr_hint: true,
             web_panels: Vec::new(),
+            side_panel_items: default_side_panel_items(),
             side_panel_side: default_side_panel_side(),
+            side_panel_mode: default_side_panel_mode(),
             startup_mode: default_startup_mode(),
             startup_urls: Vec::new(),
             popup_blocker: true,

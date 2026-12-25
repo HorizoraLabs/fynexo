@@ -30,6 +30,11 @@ pub fn to_webview_url(url: &str) -> String {
         || base.eq_ignore_ascii_case("http://fynexo.localhost/downloads")
     {
         Some("downloads")
+    } else if base.eq_ignore_ascii_case("fynexo://notes")
+        || base.starts_with("fynexo://notes")
+        || base.eq_ignore_ascii_case("http://fynexo.localhost/notes")
+    {
+        Some("notes")
     } else if base.eq_ignore_ascii_case("fynexo://blocked")
         || base.starts_with("fynexo://blocked?")
         || base.starts_with("fynexo://blocked/")
@@ -73,6 +78,7 @@ pub fn normalize_logical_url(url: &str) -> String {
             "history" => Some("fynexo://history"),
             "bookmarks" => Some("fynexo://bookmarks"),
             "downloads" => Some("fynexo://downloads"),
+            "notes" => Some("fynexo://notes"),
             "blocked" => Some("fynexo://blocked"),
             _ => None,
         }
@@ -90,6 +96,7 @@ pub fn normalize_logical_url(url: &str) -> String {
                 "history" => return "fynexo://history".to_string(),
                 "bookmarks" => return "fynexo://bookmarks".to_string(),
                 "downloads" => return "fynexo://downloads".to_string(),
+                "notes" => return "fynexo://notes".to_string(),
                 "blocked" => {
                     if let Some(q_idx) = trimmed.find('?') {
                         return format!("fynexo://blocked{}", &trimmed[q_idx..]);
@@ -141,6 +148,7 @@ pub fn is_internal_url(url: &str) -> bool {
         || norm == "fynexo://history"
         || norm == "fynexo://bookmarks"
         || norm == "fynexo://downloads"
+        || norm == "fynexo://notes"
         || norm == "fynexo://blocked"
         || norm.starts_with("fynexo://blocked?")
 }

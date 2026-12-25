@@ -1,42 +1,153 @@
 import type { AppConfig, ComponentStyles, ThemeColors } from './types';
 
 export const DEFAULT_DARK_COLORS: Required<Omit<ThemeColors, 'use_custom_colors'>> = {
-  bg: '#111318',
-  panel: '#1f232d',
-  surface: '#181b22',
-  elevated: '#292e3b',
-  border: '#2e3444',
-  border_hover: '#434b61',
-  fg: '#dfe3ec',
-  secondary: '#b4bccb',
-  muted: '#8d96ab',
-  accent: '#818cf8',
-  accent_bg: '#22274a',
-  hover: '#252a36',
-  tab_active: '#1f232d',
+  bg: '#0d0e12',
+  panel: '#16181e',
+  surface: '#12141a',
+  elevated: '#1e2129',
+  border: '#242731',
+  border_hover: '#444651',
+  fg: '#eaecef',
+  secondary: '#b4b8c4',
+  muted: '#8a8f9e',
+  accent: '#5e6ad2',
+  accent_bg: '#1e234e',
+  hover: '#1b1e26',
+  tab_active: '#16181e',
   tab_inactive: 'transparent',
 };
 
-export function isLightHex(hex?: string): boolean {
-  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
-  if (!m) return false;
-  const n = parseInt(m[1], 16);
-  const r = (n >> 16) & 255;
-  const g = (n >> 8) & 255;
-  const b = n & 255;
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 140;
+function parseHexRgb(hex?: string): [number, number, number] | null {
+  const raw = String(hex || '').trim();
+  const m6 = raw.match(/^#([0-9a-f]{6})$/i);
+  if (m6) {
+    const n = parseInt(m6[1], 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  const m3 = raw.match(/^#([0-9a-f]{3})$/i);
+  if (m3) {
+    const [r, g, b] = m3[1].split('').map((c) => parseInt(c + c, 16));
+    return [r, g, b];
+  }
+  return null;
 }
 
-export function contrastOnAccent(accent?: string): string {
-  const m = String(accent || '').trim().match(/^#([0-9a-f]{6})$/i);
-  if (!m) return '#ffffff';
-  const n = parseInt(m[1], 16);
+function rgbToHex([r, g, b]: [number, number, number]): string {
+  const clamp = (v: number) =>
+    Math.max(0, Math.min(255, Math.round(v)))
+      .toString(16)
+      .padStart(2, '0');
+  return `#${clamp(r)}${clamp(g)}${clamp(b)}`;
+}
+
+function rgbToHsl([r, g, b]: [number, number, number]): [number, number, number] {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  let h = 0;
+  let s = 0;
+  const l = (max + min) / 2;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    if (max === rn) h = (gn - bn) / d + (gn < bn ? 6 : 0);
+    else if (max === gn) h = (bn - rn) / d + 2;
+    else h = (rn - gn) / d + 4;
+    h /= 6;
+  }
+  return [h, s, l];
+}
+
+function hslToRgb([h, s, l]: [number, number, number]): [number, number, number] {
+  if (s === 0) {
+    const v = l * 255;
+    return [v, v, v];
+  }
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  const hue = (t: number) => {
+    let tn = t;
+    if (tn < 0) tn += 1;
+    if (tn > 1) tn -= 1;
+    if (tn < 1 / 6) return p + (q - p) * 6 * tn;
+    if (tn < 1 / 2) return q;
+    if (tn < 2 / 3) return p + (q - p) * (2 / 3 - tn) * 6;
+    return p;
+  };
+  return [hue(h + 1 / 3) * 255, hue(h) * 255, hue(h - 1 / 3) * 255];
+}
+
+function relLuminance([r, g, b]: [number, number, number]): number {
   const lin = (c: number) => {
     const v = c / 255;
     return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
   };
-  const lum = 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
-  return lum > 0.185 ? '#0b0e17' : '#ffffff';
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+
+function contrastRatioRgb(
+  a: [number, number, number],
+  b: [number, number, number],
+): number {
+  const la = relLuminance(a);
+  const lb = relLuminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+function mixHexColors(baseHex: string, tintHex: string, ratio: number): string {
+  const a = parseHexRgb(baseHex);
+  const b = parseHexRgb(tintHex);
+  if (!a || !b) return baseHex;
+  return rgbToHex([
+    a[0] + (b[0] - a[0]) * ratio,
+    a[1] + (b[1] - a[1]) * ratio,
+    a[2] + (b[2] - a[2]) * ratio,
+  ]);
+}
+
+/**
+ * Ensures an accent color maintains WCAG contrast against the active theme surface
+ * while preserving hue & saturation (lifts dark picks on dark themes; darkens pale picks on light themes).
+ */
+export function ensureAccentContrast(
+  fgHex: string,
+  bgHex: string,
+  minContrast: number,
+  lightSurface: boolean,
+): string {
+  const fg = parseHexRgb(fgHex);
+  const bg = parseHexRgb(bgHex);
+  if (!fg || !bg) return fgHex;
+  if (contrastRatioRgb(fg, bg) >= minContrast) return rgbToHex(fg);
+  const [h, s, l] = rgbToHsl(fg);
+  let lo = lightSurface ? 0.04 : l;
+  let hi = lightSurface ? l : 0.96;
+  for (let i = 0; i < 16; i++) {
+    const mid = (lo + hi) / 2;
+    const ok = contrastRatioRgb(hslToRgb([h, s, mid]), bg) >= minContrast;
+    if (lightSurface) {
+      if (ok) lo = mid;
+      else hi = mid;
+    } else {
+      if (ok) hi = mid;
+      else lo = mid;
+    }
+  }
+  return rgbToHex(hslToRgb([h, s, lightSurface ? lo : hi]));
+}
+
+export function isLightHex(hex?: string): boolean {
+  const rgb = parseHexRgb(hex);
+  if (!rgb) return false;
+  return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2] > 140;
+}
+
+export function contrastOnAccent(accent?: string): string {
+  const rgb = parseHexRgb(accent);
+  if (!rgb) return '#ffffff';
+  return relLuminance(rgb) > 0.185 ? '#0b0e17' : '#ffffff';
 }
 
 function upsertUnlayeredStyle(id: string, cssText: string): void {
@@ -62,23 +173,46 @@ export function applyThemeAndTokens(
 ): void {
   const root = document.documentElement;
   const useCustom = !!(styles?.colors?.use_custom_colors);
-  const src = useCustom ? (styles?.colors || {}) : (activeTheme || {});
+  const base = activeTheme || {};
+  const custom = useCustom ? (styles?.colors || {}) : {};
   const d = DEFAULT_DARK_COLORS;
+  const pick = (k: keyof typeof DEFAULT_DARK_COLORS) =>
+    String((custom as Record<string, unknown>)[k] || '').trim() ||
+    String((base as Record<string, unknown>)[k] || '').trim() ||
+    d[k];
 
-  const bg = src.bg || d.bg;
-  const panel = src.panel || d.panel;
-  const surface = src.surface || d.surface;
-  const elevated = src.elevated || d.elevated;
-  const border = src.border || d.border;
-  const borderHover = src.border_hover || d.border_hover;
-  const fg = src.fg || d.fg;
-  const secondary = src.secondary || d.secondary;
-  const muted = src.muted || d.muted;
-  const accent = src.accent || d.accent;
-  const accentBg = src.accent_bg || d.accent_bg;
-  const hover = src.hover || d.hover;
-  const tabActive = src.tab_active || d.tab_active;
+  const bg = pick('bg');
+  const panel = pick('panel');
+  const surface = pick('surface');
+  const elevated = pick('elevated');
+  const border = pick('border');
+  const borderHover = pick('border_hover');
+  const fg = pick('fg');
+  const secondary = pick('secondary');
+  const muted = pick('muted');
+  const rawAccent = pick('accent');
+  const hover = pick('hover');
+  const tabActive = pick('tab_active');
   const light = isLightHex(bg);
+  // Automatically lift overly dark accents on dark themes (and darken pale accents on light themes)
+  // so buttons, switches, indicator bars, and tinted pills never lose visibility.
+  const accent = ensureAccentContrast(rawAccent, panel, 3.7, light);
+  const accentAdapted = accent.toLowerCase() !== rawAccent.trim().toLowerCase();
+  const explicitAccentBg =
+    String((custom as Record<string, unknown>).accent_bg || '').trim() ||
+    String((base as Record<string, unknown>).accent_bg || '').trim();
+  const customAccentActive =
+    useCustom && Boolean(String((custom as Record<string, unknown>).accent || '').trim());
+  const accentBg =
+    accentAdapted || customAccentActive || !explicitAccentBg
+      ? mixHexColors(panel, accent, light ? 0.13 : 0.18)
+      : explicitAccentBg;
+  const accentText = ensureAccentContrast(
+    ensureAccentContrast(accent, panel, 5.2, light),
+    accentBg,
+    5.5,
+    light,
+  );
   const onAccent = contrastOnAccent(accent);
 
   if (light) {
@@ -104,8 +238,10 @@ export function applyThemeAndTokens(
     '--fnx-faint': muted,
     '--fnx-accent': accent,
     '--fnx-accent-bg': accentBg,
+    '--fnx-accent-text': accentText,
     '--fnx-accent-soft': `color-mix(in srgb, ${accent} ${light ? '14%' : '18%'}, transparent)`,
     '--fnx-on-accent': onAccent,
+    '--fnx-scrim': light ? 'rgba(15, 18, 28, 0.28)' : 'rgba(5, 6, 10, 0.54)',
     '--fnx-hover': hover,
     '--fnx-tab-active': tabActive,
     '--fnx-hairline': `color-mix(in srgb, ${fg} ${light ? '9%' : '8%'}, transparent)`,

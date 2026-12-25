@@ -41,6 +41,7 @@ export interface BookmarkItem {
   title: string;
   url: string;
   folder?: string;
+  tags?: string[];
 }
 
 export interface HistoryItem {
@@ -56,6 +57,18 @@ export interface ReadingListItem {
   added_at?: number;
   read?: boolean;
   excerpt?: string;
+}
+
+export interface NoteItem {
+  id: string;
+  title: string;
+  content: string;
+  site_host?: string;
+  site_url?: string;
+  tags?: string[];
+  pinned?: boolean;
+  created_at?: number;
+  updated_at?: number;
 }
 
 export interface DownloadItem {
@@ -138,6 +151,7 @@ export interface NewTabPrefs {
   show_shortcuts?: boolean;
   shortcuts_columns?: number;
   show_history?: boolean;
+  show_bangs?: boolean;
   background_image?: string;
   background_dim?: number;
   background_blur?: number;
@@ -378,6 +392,8 @@ export interface AppConfig {
   show_addr_lock?: boolean;
   show_addr_hint?: boolean;
   side_panel_side?: string;
+  side_panel_mode?: 'on' | 'off' | 'always' | 'toggle' | string;
+  side_panel_items?: string[];
   web_panels?: Array<{ id: string; label: string; url: string }>;
   gesture_bindings?: Record<string, string>;
   gesture_trail_color?: string;
@@ -402,6 +418,7 @@ export interface BootPayload {
   data_dir?: string;
   bookmarks?: BookmarkItem[];
   reading_list?: ReadingListItem[];
+  notes?: NoteItem[];
   shared_tabs?: SharedTabItem[];
   history?: HistoryItem[];
   recent_searches?: string[];

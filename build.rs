@@ -445,7 +445,7 @@ fn generate_minified_hud_assets() {
             .unwrap_or_else(|e| panic!("failed writing {}: {}", out_name, e));
     }
 
-    for page in ["downloads", "bookmarks", "history", "newtab", "settings", "blocked", "hud"] {
+    for page in ["downloads", "bookmarks", "history", "newtab", "settings", "blocked", "notes", "hud"] {
         let rel = format!("ui/dist/{}.html", page);
         println!("cargo:rerun-if-changed={}", rel);
         if !Path::new(&rel).is_file() {

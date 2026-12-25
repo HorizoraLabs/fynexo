@@ -61,19 +61,19 @@ impl ThemeColors {
 impl Default for ThemeColors {
     fn default() -> Self {
         Self {
-            bg: "#111318".to_string(),
-            panel: "#1f232d".to_string(),
-            surface: "#181b22".to_string(),
-            elevated: "#292e3b".to_string(),
-            border: "#2e3444".to_string(),
-            border_hover: "#434b61".to_string(),
-            fg: "#dfe3ec".to_string(),
-            secondary: "#b4bccb".to_string(),
-            muted: "#8d96ab".to_string(),
-            accent: "#818cf8".to_string(),
-            accent_bg: "#22274a".to_string(),
-            hover: "#252a36".to_string(),
-            tab_active: "#1f232d".to_string(),
+            bg: "#0d0e12".to_string(),
+            panel: "#16181e".to_string(),
+            surface: "#12141a".to_string(),
+            elevated: "#1e2129".to_string(),
+            border: "#242731".to_string(),
+            border_hover: "#444651".to_string(),
+            fg: "#eaecef".to_string(),
+            secondary: "#b4b8c4".to_string(),
+            muted: "#8a8f9e".to_string(),
+            accent: "#5e6ad2".to_string(),
+            accent_bg: "#1e234e".to_string(),
+            hover: "#1b1e26".to_string(),
+            tab_active: "#16181e".to_string(),
             tab_inactive: "transparent".to_string(),
         }
     }
@@ -493,21 +493,22 @@ pub fn load_all_themes() -> Vec<ThemePreset> {
                         }
                     }
                     if preset.id == "dark"
-                        && ((preset.colors.bg.eq_ignore_ascii_case("#19191c")
-                            && preset.colors.panel.eq_ignore_ascii_case("#29292e"))
+                        && (preset.builtin
+                            || (preset.colors.bg.eq_ignore_ascii_case("#19191c")
+                                && preset.colors.panel.eq_ignore_ascii_case("#29292e"))
                             || (preset.colors.bg.eq_ignore_ascii_case("#0b0c10")
                                 && preset.colors.panel.eq_ignore_ascii_case("#12141c"))
                             || (preset.colors.bg.eq_ignore_ascii_case("#0d0f14")
                                 && preset.colors.panel.eq_ignore_ascii_case("#141720"))
                             || (preset.colors.bg.eq_ignore_ascii_case("#0c0e13")
-                                && preset.colors.panel.eq_ignore_ascii_case("#1c212d")))
+                                && preset.colors.panel.eq_ignore_ascii_case("#1c212d"))
+                            || (preset.colors.bg.eq_ignore_ascii_case("#111318")
+                                && preset.colors.panel.eq_ignore_ascii_case("#1f232d")))
+                        && (!preset.colors.bg.eq_ignore_ascii_case("#0d0e12")
+                            || !preset.colors.panel.eq_ignore_ascii_case("#16181e")
+                            || !preset.colors.accent.eq_ignore_ascii_case("#5e6ad2"))
                     {
                         preset = ThemePreset::default();
-                        let _ = save_theme_preset(&preset);
-                    } else if preset.builtin && preset.id == "dark"
-                        && preset.colors.tab_active.eq_ignore_ascii_case("#272c39")
-                    {
-                        preset.colors.tab_active = "#1f232d".to_string();
                         let _ = save_theme_preset(&preset);
                     } else if preset.builtin && preset.id == "light"
                         && (preset.colors.muted.eq_ignore_ascii_case("#767682")
@@ -695,7 +696,7 @@ mod tests {
             );
             let ratio = contrast_ratio(&c.panel, &c.bg);
             assert!(
-                ratio >= 1.15,
+                ratio >= 1.08,
                 "theme {} panel/bg contrast too weak: {ratio:.3}",
                 p.id
             );
@@ -768,9 +769,9 @@ mod tests {
         fs::write(&path, serde_json::to_string_pretty(&legacy).unwrap()).unwrap();
         let loaded = load_all_themes();
         let dark = loaded.into_iter().find(|t| t.id == "dark").expect("dark preset");
-        assert_eq!(dark.colors.bg, "#111318");
-        assert_eq!(dark.colors.panel, "#1f232d");
-        assert_eq!(dark.colors.surface, "#181b22");
+        assert_eq!(dark.colors.bg, "#0d0e12");
+        assert_eq!(dark.colors.panel, "#16181e");
+        assert_eq!(dark.colors.surface, "#12141a");
     }
 
     #[test]

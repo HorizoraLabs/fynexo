@@ -112,7 +112,7 @@ export const BlockedApp: React.FC = () => {
    return (
       <div
          data-fnx="blocked-page"
-         className="flex min-h-screen items-center justify-center bg-(--fnx-bg) p-6 text-(--fnx-fg)"
+         className="flex min-h-[calc(100dvh-var(--fnx-host-top-offset,0px)-var(--fnx-host-bottom-offset,0px))] items-center justify-center bg-(--fnx-bg) p-4 sm:p-6 text-(--fnx-fg)"
       >
          <main
             className="fnx-anim-rise w-full max-w-123 rounded-(--r-xl) border border-(--fnx-border) bg-(--fnx-panel) p-7 shadow-2xl"

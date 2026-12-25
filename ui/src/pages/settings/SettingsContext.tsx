@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { Button, Input } from '@/components/Primitives';
+import { Button, Input, SettingRow } from '@/components/Primitives';
 import type {
    AdblockConfig,
    AppConfig,
@@ -87,39 +87,79 @@ export function useSettings(): SettingsContextValue {
    return ctx;
 }
 
+const SECTION_SUBTITLE_KEYS = {
+   'sec-general': 'settings.subtitles.general',
+   'sec-account': 'settings.subtitles.account',
+   'sec-search': 'settings.subtitles.search',
+   'sec-appearance': 'settings.appearance.appearance_shell_subtitle',
+   'sec-bookmarks': 'settings.subtitles.start_page',
+   'sec-privacy': 'settings.subtitles.privacy',
+   'sec-rules': 'settings.subtitles.shield',
+   'sec-passwords': 'settings.subtitles.passwords',
+   'sec-performance': 'settings.subtitles.performance',
+   'sec-extensions': 'settings.subtitles.extensions',
+   'sec-shortcuts': 'settings.keybinds.subtitle',
+   'sec-modes': 'settings.subtitles.modes',
+   'sec-styles': 'settings.subtitles.studio',
+} as const satisfies Record<SectionId, Parameters<typeof translate>[1]>;
+
 export const SectionHeader: React.FC<{
    title: string;
+   subtitle?: React.ReactNode;
    badge?: React.ReactNode;
    actions?: React.ReactNode;
-}> = ({ title, badge, actions }) => (
-   <div
-      data-fnx="section-header"
-      className="flex flex-wrap items-center justify-between gap-4 pb-6"
-   >
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
-         <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-(--fnx-fg)">
-            {title}
-         </h1>
-         {badge && (
-            <span className="rounded-full border border-(--fnx-hairline) bg-(--fnx-surface) px-2.5 py-0.5 font-mono text-[11px] font-medium text-(--fnx-secondary)">
-               {badge}
-            </span>
+}> = ({ title, subtitle, badge, actions }) => {
+   const { activeSection, zh } = useSettings();
+   const resolvedSubtitle =
+      subtitle !== undefined
+         ? subtitle
+         : translate(zh, SECTION_SUBTITLE_KEYS[activeSection]);
+
+   return (
+      <div
+         data-fnx="section-header"
+         className="mb-6 flex flex-wrap items-start justify-between gap-4 border-b border-(--fnx-hairline) pb-4 [&+[data-fnx='group-label']]:mt-0"
+      >
+         <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2.5">
+               <h1 className="text-[21px] font-semibold tracking-[-0.02em] text-(--fnx-fg)">
+                  {title}
+               </h1>
+               {badge && (
+                  <span className="rounded-full border border-(--fnx-hairline) bg-(--fnx-panel) px-2.5 py-0.5 font-mono text-[11px] font-medium text-(--fnx-secondary)">
+                     {badge}
+                  </span>
+               )}
+            </div>
+            {resolvedSubtitle && (
+               <p className="mt-1 text-[13px] leading-relaxed text-(--fnx-muted)">
+                  {resolvedSubtitle}
+               </p>
+            )}
+         </div>
+         {actions && (
+            <div className="flex shrink-0 flex-wrap items-center gap-2 pt-0.5">
+               {actions}
+            </div>
          )}
       </div>
-      {actions && (
-         <div className="flex flex-wrap items-center gap-1.5">{actions}</div>
-      )}
-   </div>
-);
+   );
+};
 
-export const GroupLabel: React.FC<{ children: React.ReactNode }> = ({
-   children,
-}) => (
+export const GroupLabel: React.FC<{
+   children: React.ReactNode;
+   right?: React.ReactNode;
+}> = ({ children, right }) => (
    <div
       data-fnx="group-label"
-      className="mt-9 mb-2 text-[11.5px] font-semibold uppercase tracking-[0.07em] text-(--fnx-muted) first:mt-0"
+      className="mt-7 mb-2.5 flex items-center justify-between gap-2 first:mt-0"
    >
-      {children}
+      <span className="text-[12px] font-medium text-(--fnx-muted)">
+         {children}
+      </span>
+      {right && (
+         <span className="text-[11.5px] text-(--fnx-muted)/85">{right}</span>
+      )}
    </div>
 );
 
@@ -132,7 +172,7 @@ export const SettingCard: React.FC<{
       className={`${
          flush
             ? '[&>*:first-child]:pt-0 [&>*:last-child]:border-b-0 [&>*:last-child]:pb-0'
-            : 'border-t border-(--fnx-hairline)'
+            : 'rounded-[10px] border border-(--fnx-hairline) bg-(--fnx-panel)/88 px-4 [&>*:last-child]:border-b-0'
       } ${className}`}
    >
       {children}
@@ -202,7 +242,7 @@ export function SegmentedControl<T extends string>({
    onChange: (val: T) => void;
 }) {
    return (
-      <div className="inline-flex max-w-full overflow-x-auto rounded-(--r-md) border border-(--fnx-hairline) bg-(--fnx-surface) p-[3px]">
+      <div className="inline-flex max-w-full overflow-x-auto rounded-lg border border-(--fnx-hairline) bg-(--fnx-surface) p-[3px]">
          {options.map((opt) => {
             const active = opt.value === value;
             return (
@@ -210,10 +250,10 @@ export function SegmentedControl<T extends string>({
                   key={opt.value}
                   type="button"
                   onClick={() => onChange(opt.value)}
-                  className={`cursor-pointer whitespace-nowrap rounded-[calc(var(--r-md)-2px)] px-3 py-1 text-[12.5px] font-medium transition-colors ${
+                  className={`cursor-pointer whitespace-nowrap rounded-[6px] px-3 py-1 text-[12px] font-medium transition-colors ${
                      active
-                        ? 'bg-(--fnx-elevated) text-(--fnx-fg) shadow-xs'
-                        : 'text-(--fnx-secondary) hover:text-(--fnx-fg)'
+                        ? 'bg-(--fnx-elevated) text-(--fnx-fg) shadow-[inset_0_1px_0_color-mix(in_srgb,var(--fnx-fg)_8%,transparent)]'
+                        : 'text-(--fnx-muted) hover:text-(--fnx-fg)'
                   }`}
                >
                   {opt.label}
@@ -322,13 +362,13 @@ export const DisclosureSection: React.FC<{
    return (
       <div
          data-fnx="disclosure"
-         className={`mt-6 overflow-hidden rounded-(--r-lg) border border-(--fnx-hairline) bg-(--fnx-surface)/45 ${className}`}
+         className={`mt-6 overflow-hidden rounded-[10px] border border-(--fnx-hairline) bg-(--fnx-panel)/88 ${className}`}
       >
          <button
             type="button"
             onClick={() => setOpen((v) => !v)}
             aria-expanded={open}
-            className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-(--fnx-hover)"
+            className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-(--fnx-elevated)/60"
          >
             <div className="min-w-0 flex-1">
                <div className="flex flex-wrap items-center gap-2">
@@ -358,6 +398,50 @@ export const DisclosureSection: React.FC<{
                {children}
             </div>
          )}
+      </div>
+   );
+};
+
+export interface FooterActionRow {
+   id: string;
+   label: string;
+   hint?: string;
+   danger?: boolean;
+   actions: React.ReactNode;
+}
+
+export const SectionFooterActions: React.FC<{
+   title?: string;
+   rows: FooterActionRow[];
+}> = ({ title, rows }) => {
+   const { zh } = useSettings();
+   if (rows.length === 0) return null;
+   return (
+      <div className="mt-8">
+         <GroupLabel>
+            {title || translate(zh, 'settings.footer.data_and_reset')}
+         </GroupLabel>
+         <SettingCard>
+            {rows.map((row) => (
+               <SettingRow
+                  key={row.id}
+                  label={
+                     <span
+                        className={
+                           row.danger ? 'text-(--fnx-danger)' : undefined
+                        }
+                     >
+                        {row.label}
+                     </span>
+                  }
+                  hint={row.hint}
+               >
+                  <div className="flex flex-wrap items-center gap-2">
+                     {row.actions}
+                  </div>
+               </SettingRow>
+            ))}
+         </SettingCard>
       </div>
    );
 };
