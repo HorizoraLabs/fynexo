@@ -6631,19 +6631,22 @@
          showHudToast(isZh() ? `已执行命令链：${ch.name}` : `Ran command chain: ${ch.name}`);
       };
       executeCommandChainRef = runChainObj;
-      for (let ci = 0; ci < userChains.length && ci < 24; ci++) {
-         const ch = userChains[ci];
-         if (!ch || !ch.name || !Array.isArray(ch.steps) || !ch.steps.length) continue;
-         cmds.push({
-            zh: '命令链：' + ch.name,
-            en: 'Chain: ' + ch.name,
-            kw: ('chain macro 命令链 宏 ' + ch.name + ' ' + ch.steps.join(' ')).toLowerCase(),
-            run: () => runChainObj(ch),
-         });
+      const isMobCmd = isMobilePlatform();
+      if (!isMobCmd) {
+         for (let ci = 0; ci < userChains.length && ci < 24; ci++) {
+            const ch = userChains[ci];
+            if (!ch || !ch.name || !Array.isArray(ch.steps) || !ch.steps.length) continue;
+            cmds.push({
+               zh: '命令链：' + ch.name,
+               en: 'Chain: ' + ch.name,
+               kw: ('chain macro 命令链 宏 ' + ch.name + ' ' + ch.steps.join(' ')).toLowerCase(),
+               run: () => runChainObj(ch),
+            });
+         }
       }
       cmds.push(
-         { zh: '新建浏览窗口', en: 'New browser window', kw: 'new window win 新建 窗口', run: () => sendIpc({ type: 'NEW_WINDOW', incognito: false }) },
-         { zh: '新建独立无痕窗口', en: 'New InPrivate window', kw: 'new incognito private window 无痕 新建 窗口', run: () => sendIpc({ type: 'NEW_WINDOW', incognito: true }) },
+         { desktopOnly: true, zh: '新建浏览窗口', en: 'New browser window', kw: 'new window win 新建 窗口', run: () => sendIpc({ type: 'NEW_WINDOW', incognito: false }) },
+         { desktopOnly: true, zh: '新建独立无痕窗口', en: 'New InPrivate window', kw: 'new incognito private window 无痕 新建 窗口', run: () => sendIpc({ type: 'NEW_WINDOW', incognito: true }) },
          { zh: '切换标准模式（无特殊模式）', en: 'Mode: Standard', kw: 'default standard 标准 模式', run: setMode('default', zh ? '标准' : 'Standard') },
          {
             zh: '开关智能夜间深色', en: 'Toggle Smart Force Dark', kw: 'dark night 夜间 深色',
@@ -6663,15 +6666,16 @@
                showHudToast(config.incognito ? (zh ? '无痕模式已开启' : 'Private mode on') : (zh ? '无痕模式已关闭' : 'Private mode off'));
             },
          },
-         { zh: '打开开发者调试抽屉', en: 'Open Developer Drawer', kw: 'dev drawer console network 调试 开发者 抽屉', run: () => { if (typeof toggleDevDrawerRef === 'function') toggleDevDrawerRef(true); } },
+         { desktopOnly: true, zh: '打开开发者调试抽屉', en: 'Open Developer Drawer', kw: 'dev drawer console network 调试 开发者 抽屉', run: () => { if (typeof toggleDevDrawerRef === 'function') toggleDevDrawerRef(true); } },
          { zh: '点选隐藏页面元素', en: 'Pick element to hide', kw: 'pick hide block element 点选 隐藏 屏蔽 元素', run: () => { if (typeof startVisualElementPickerRef === 'function') startVisualElementPickerRef(); } },
-         { zh: '老板键：一键静音并速隐 / 恢复', en: 'Boss Key: Mute all & quick hide / restore', kw: 'boss key hide panic mute stealth 老板键 速隐 隐藏 静音 隐私', run: () => sendIpc({ type: 'BOSS_KEY_TOGGLE' }) },
+         { desktopOnly: true, zh: '老板键：一键静音并速隐 / 恢复', en: 'Boss Key: Mute all & quick hide / restore', kw: 'boss key hide panic mute stealth 老板键 速隐 隐藏 静音 隐私', run: () => sendIpc({ type: 'BOSS_KEY_TOGGLE' }) },
          { zh: '将当前网页加入稍后阅读', en: 'Save current page to Reading List', kw: 'reading list later read save 稍后阅读 收藏 阅读', run: () => sendIpc({ type: 'ADD_READING_LIST' }) },
          { zh: '打开稍后阅读列表', en: 'Open Reading List', kw: 'reading list later bookmarks 稍后阅读 列表 书签', run: () => sendIpc({ type: 'NAVIGATE', url: 'fynexo://bookmarks#reading' }) },
          { zh: '发送当前标签到其他设备 (云同步)', en: 'Send current tab to cloud devices', kw: 'send tab cloud sync device 发送 标签 设备 同步', run: () => sendIpc({ type: 'SEND_TAB_TO_CLOUD' }) },
          { zh: '打开加密密码库', en: 'Open Encrypted Password Vault', kw: 'password vault autofill login 密码 密码库 自动填充', run: () => sendIpc({ type: 'NAVIGATE', url: 'fynexo://settings#sec-passwords' }) },
-         { zh: '从 Chrome / Edge 导入数据', en: 'Import from Chrome / Edge / Firefox', kw: 'import migrate chrome edge firefox 导入 迁移 书签', run: () => sendIpc({ type: 'NAVIGATE', url: 'fynexo://settings#sec-privacy' }) },
+         { desktopOnly: true, zh: '从 Chrome / Edge 导入数据', en: 'Import from Chrome / Edge / Firefox', kw: 'import migrate chrome edge firefox 导入 迁移 书签', run: () => sendIpc({ type: 'NAVIGATE', url: 'fynexo://settings#sec-privacy' }) },
          {
+            desktopOnly: true,
             zh: '保存当前标签组为工作区', en: 'Save tabs as workspace', kw: 'workspace snapshot save 工作区 快照 保存',
             run: () => {
                if (!openPromptModalRef) return;
@@ -6687,15 +6691,15 @@
                );
             },
          },
-         { zh: '将当前标签移至新窗口', en: 'Move active tab to new window', kw: 'detach move window tab 标签 新窗口 拆出', run: () => sendIpc({ type: 'DETACH_TAB' }) },
-         { zh: '释放浏览器闲置内存', en: 'Flush idle browser RAM', kw: 'ram memory trim flush 内存 释放 清理', run: () => sendIpc({ type: 'FORCE_TRIM_MEMORY' }) },
+         { desktopOnly: true, zh: '将当前标签移至新窗口', en: 'Move active tab to new window', kw: 'detach move window tab 标签 新窗口 拆出', run: () => sendIpc({ type: 'DETACH_TAB' }) },
+         { desktopOnly: true, zh: '释放浏览器闲置内存', en: 'Flush idle browser RAM', kw: 'ram memory trim flush 内存 释放 清理', run: () => sendIpc({ type: 'FORCE_TRIM_MEMORY' }) },
          { zh: '打开性能与内存设置', en: 'Open Performance & Memory Settings', kw: 'performance ram memory eco preset 性能 内存 设置', run: () => sendIpc({ type: 'NAVIGATE', url: 'fynexo://settings#sec-performance' }) },
          { zh: '硬刷新并清理缓存', en: 'Hard reload & clear cache', kw: 'reload refresh cache 刷新 缓存', run: () => performHardCacheBustReload() },
          { zh: '打开下载管理中心', en: 'Open Downloads Manager', kw: 'downloads manager files 下载 管理 文件', run: () => sendIpc({ type: 'NEW_TAB', url: 'fynexo://downloads' }) },
          { zh: '打开笔记中心', en: 'Open Notes', kw: 'notes scratchpad markdown 笔记 备忘 便签', run: () => sendIpc({ type: 'NEW_TAB', url: 'fynexo://notes' }) },
          { zh: '搜索打开的标签页 (Ctrl+Shift+A)', en: 'Search Open Tabs (Ctrl+Shift+A)', kw: 'tabs search switch 标签 搜索 切换', run: () => { if (typeof openModalHudRef === 'function') openModalHudRef('tabs'); } },
          { zh: '原地翻译当前网页', en: 'Translate Page In-Place', kw: 'translate page language 翻译 网页 双语', run: () => triggerPageTranslate() },
-         { zh: '切换双栏分屏视图', en: 'Toggle Split View', kw: 'split view dual pane 分屏 双栏', run: () => sendIpc({ type: 'TOGGLE_SPLIT_VIEW' }) },
+         { desktopOnly: true, zh: '切换双栏分屏视图', en: 'Toggle Split View', kw: 'split view dual pane 分屏 双栏', run: () => sendIpc({ type: 'TOGGLE_SPLIT_VIEW' }) },
          { zh: '截取当前页面为 PNG', en: 'Capture Page Screenshot (PNG)', kw: 'screenshot capture png 截图 截屏', run: () => sendIpc({ type: 'CAPTURE_SCREENSHOT' }) },
          { zh: '截取整页长图 (PNG)', en: 'Capture Full-Page Screenshot (PNG)', kw: 'fullshot full page screenshot scroll png 长图 整页 截图', run: () => sendIpc({ type: 'CAPTURE_FULL_SCREENSHOT' }) },
          { zh: '导出当前文章为 Markdown (.md)', en: 'Export Article as Markdown (.md)', kw: 'markdown md export article 导出 文章 笔记', run: () => triggerExportMarkdown() },
@@ -6707,7 +6711,20 @@
          { zh: '查看当前网页源代码 (Ctrl+U)', en: 'View Page Source (Ctrl+U)', kw: 'view source html 源码 源代码', run: () => { const u = canonicalCurrentUrl(); if (/^https?:\/\//i.test(u)) sendIpc({ type: 'NEW_TAB', url: 'view-source:' + u }); } },
          { zh: '打开偏好设置', en: 'Open Preferences', kw: 'settings preferences 设置 偏好', run: () => togglePreferences() },
       );
-      return cmds.map((c) => ({ kind: 'cmd', title: '> ' + (zh ? c.zh : c.en), kw: (c.zh + ' ' + c.en + ' ' + c.kw).toLowerCase(), hint: zh ? '回车执行' : 'Enter to run', badge: zh ? '命令' : 'Command', run: c.run }));
+      return cmds
+         .filter((c) => !(isMobCmd && c.desktopOnly))
+         .map((c) => {
+            const rawLbl = zh ? c.zh : c.en;
+            const lbl = isMobCmd ? rawLbl.replace(/\s*\(Ctrl\+[^)]+\)/g, '') : rawLbl;
+            return {
+               kind: 'cmd',
+               title: '> ' + lbl,
+               kw: (c.zh + ' ' + c.en + ' ' + c.kw).toLowerCase(),
+               hint: isMobCmd ? (zh ? '点击执行' : 'Tap to run') : (zh ? '回车执行' : 'Enter to run'),
+               badge: zh ? '命令' : 'Command',
+               run: c.run,
+            };
+         });
    }
    function isLikelyUrlOrDomain(raw) {
       const s = String(raw || '').trim();
